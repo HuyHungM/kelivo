@@ -282,6 +282,41 @@ void main() {
   });
 
   test(
+    'the conversation ranking rounds once per conversation, not per purpose',
+    () async {
+      await ledger.insertAll([
+        // c1 converts to 0.5 per purpose, so its purpose rows round to 1 each
+        // while the conversation's own total rounds to 1. c2 converts to 1.5
+        // and rounds to 2, so it ranks first only if the ranking sums the
+        // unrounded cost.
+        event(purpose: UsagePurpose.chat, cost: 1, input: 9000, output: 1000),
+        event(purpose: UsagePurpose.title, cost: 1),
+        UsageEvent(
+          timestamp: day,
+          purpose: UsagePurpose.chat,
+          providerId: 'p1',
+          modelId: 'm1',
+          usage: const TokenUsage(promptTokens: 10, completionTokens: 1),
+          conversationId: 'c2',
+          costMicros: 3,
+          currency: 'USD',
+        ),
+      ]);
+
+      final ranked = await ledger.queryStats(
+        dayStart: null,
+        dayEnd: null,
+        previousDayStart: null,
+        previousDayEnd: null,
+        heatmapStart: DateTime(2026),
+        currency: const UsageCurrency(display: 'CNY', cnyPerUsd: 0.5),
+        conversationLimit: 1,
+      );
+      expect(ranked.conversations.single.conversationId, 'c2');
+    },
+  );
+
+  test(
     'a recovered generation is counted once and can be repriced without tokens',
     () async {
       final generated = UsageEvent(

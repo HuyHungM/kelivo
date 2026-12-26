@@ -559,31 +559,37 @@ class UsageLedgerRepository {
     }
 
     final eventRange = _dayRange(dayStart, dayEnd, column: 'e.local_day');
+    // One pass over the events: per-purpose totals first, then the top
+    // conversations ranked from those totals. The ranking sums the unrounded
+    // per-purpose cost so its rounding matches the per-conversation cost.
     final conversationRows = await _db
         .customSelect(
           '''
-      WITH ranked AS (
-        SELECT e.conversation_id AS id, $eventCost AS cost,
-          SUM(e.input_tokens + e.output_tokens) AS tokens
+      WITH per_purpose AS (
+        SELECT e.conversation_id AS id, e.purpose AS purpose,
+          COUNT(*) AS requests,
+          SUM(e.input_tokens + e.output_tokens) AS tokens,
+          $eventCost AS cost, SUM(${_displayCost(currency, 'e.')}) AS exact
         FROM usage_event_rows e
         ${eventRange.where.isEmpty ? 'WHERE' : '${eventRange.where} AND'}
           e.conversation_id IS NOT NULL
-        GROUP BY e.conversation_id
-        ORDER BY cost DESC, tokens DESC LIMIT ?
+        GROUP BY e.conversation_id, e.purpose
+      ),
+      ranked AS (
+        SELECT id FROM per_purpose GROUP BY id
+        ORDER BY CAST(ROUND(COALESCE(SUM(exact), 0)) AS INTEGER) DESC,
+          SUM(tokens) DESC LIMIT ?
       )
-      SELECT e.conversation_id AS id, c.title AS title, e.purpose AS purpose,
-        COUNT(*) AS requests,
-        SUM(e.input_tokens + e.output_tokens) AS tokens, $eventCost AS cost
-      FROM usage_event_rows e
-      JOIN ranked r ON r.id = e.conversation_id
-      LEFT JOIN conversation_rows c ON c.id = e.conversation_id
-      ${eventRange.where}
-      GROUP BY e.conversation_id, e.purpose;
+      SELECT p.id AS id, c.title AS title, p.purpose AS purpose,
+        p.requests AS requests, p.tokens AS tokens, p.cost AS cost
+      FROM per_purpose p
+      JOIN ranked r ON r.id = p.id
+      LEFT JOIN conversation_rows c ON c.id = p.id
+      ORDER BY p.id, p.purpose;
     ''',
           variables: [
             ...eventRange.variables,
             Variable<int>(conversationLimit),
-            ...eventRange.variables,
           ],
         )
         .get();
