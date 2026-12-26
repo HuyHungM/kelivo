@@ -25,6 +25,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        testInstrumentationRunner = "com.psyche.kelivo.OpenCodeDeviceChecks"
         // Flutter controls APK ABI filtering, including --split-per-abi.
         externalNativeBuild {
             cmake {
@@ -80,6 +81,11 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
     }
+}
+
+// Conscrypt 2.5.2 reflects on InetAddress internals, which JDK 17+ blocks by default.
+tasks.withType<Test>().configureEach {
+    jvmArgs("--add-opens=java.base/java.net=ALL-UNNAMED")
 }
 
 flutter {
