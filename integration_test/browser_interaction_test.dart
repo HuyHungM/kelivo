@@ -21,7 +21,6 @@ import 'package:Kelivo/features/browser/models/browser_models.dart';
 import 'package:Kelivo/features/browser/widgets/browser_surface_controls.dart';
 import 'package:Kelivo/features/browser/pages/browser_mobile_layout.dart';
 import 'package:Kelivo/features/browser/widgets/browser_controls.dart';
-import 'package:Kelivo/features/browser/widgets/native_browser_glass.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 
 // Runs the real platform renderer with isolated settings and browser storage.
@@ -63,10 +62,7 @@ void main() {
 </body>''', tabId: tab.id);
       await service.waitForLoad(tabId: tab.id);
       await tester.pumpAndSettle();
-      if (Platform.isIOS || Platform.isMacOS) {
-        expect(NativeBrowserGlass.isSupported, isTrue);
-        expect(find.byType(NativeBrowserGlass), findsWidgets);
-      } else if (ui.ImageFilter.isShaderFilterSupported) {
+      if (ui.ImageFilter.isShaderFilterSupported) {
         expect(find.byType(AdaptiveGlass), findsWidgets);
       }
 
@@ -273,7 +269,6 @@ void main() {
         },
         'heldMenu': {
           'platform': Platform.operatingSystem,
-          'nativeMaterial': NativeBrowserGlass.isSupported,
           'shaderFilters': ui.ImageFilter.isShaderFilterSupported,
           'crossRowAndFooter': true,
           'releaseExecutesOnce': true,

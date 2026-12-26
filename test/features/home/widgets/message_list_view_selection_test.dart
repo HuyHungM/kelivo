@@ -16,7 +16,6 @@ import 'package:Kelivo/features/home/widgets/message_list_view.dart';
 import 'package:Kelivo/features/home/controllers/scroll_controller.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/app_selection_area.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -26,8 +25,6 @@ import 'package:provider/provider.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 
 const _messageText = 'alpha bravo charlie';
-const _wordSelection = TextSelection(baseOffset: 6, extentOffset: 11);
-const _overlayHeaderHeight = 160.0;
 const _scrollPointerKinds = [
   PointerDeviceKind.touch,
   PointerDeviceKind.stylus,
@@ -233,137 +230,104 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  testWidgets(
-    'touch scrolling preserves a released reply selection',
-    (tester) async {
-      tester.view.physicalSize = const Size(400, 700);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final scroll = ChatAutoFollowScrollController();
-      final ios = defaultTargetPlatform == TargetPlatform.iOS;
-      final inputFocus = await _pumpTimeline(
-        tester,
-        controller: scroll,
-        headerHeight: ios ? _overlayHeaderHeight : 0,
-        content: List.generate(
-          100,
-          (i) => 'anchor$i selectable words on this line.',
-        ).join('\n\n'),
-      );
-      scroll.jumpTo(scroll.position.maxScrollExtent / 2);
+  testWidgets('touch scrolling preserves a released reply selection', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final scroll = ChatAutoFollowScrollController();
+    final inputFocus = await _pumpTimeline(
+      tester,
+      controller: scroll,
+      headerHeight: 0,
+      content: List.generate(
+        100,
+        (i) => 'anchor$i selectable words on this line.',
+      ).join('\n\n'),
+    );
+    scroll.jumpTo(scroll.position.maxScrollExtent / 2);
+    await tester.pumpAndSettle();
+
+    final timeline = find.byType(MessageListView);
+    final bounds = tester.getRect(timeline);
+    final paragraph = renderParagraphs(timeline).firstWhere((paragraph) {
+      final top = paragraph.localToGlobal(Offset.zero).dy;
+      return paragraph.text.toPlainText().startsWith('anchor') &&
+          top > bounds.top + 230 &&
+          top < bounds.top + 350;
+    });
+    final word = paragraph
+        .getBoxesForSelection(
+          const TextSelection(baseOffset: 0, extentOffset: 1),
+        )
+        .first
+        .toRect();
+    Offset selectionPoint() => paragraph.localToGlobal(word.center);
+
+    await tester.longPressAt(selectionPoint());
+    await tester.pumpAndSettle();
+    final selected = paragraph.text.toPlainText().split(' ').first;
+    expect(AppSelectionArea.focusedSelection, selected);
+    final selection = paragraph.selections.toList();
+    expect(selection, isNotEmpty);
+
+    final before = scroll.offset;
+    await tester.dragFrom(
+      selectionPoint() + const Offset(0, 150),
+      const Offset(0, -150),
+    );
+    await tester.pumpAndSettle();
+    expect(scroll.offset, greaterThan(before + 80));
+    expect(bounds.contains(selectionPoint()), isTrue);
+    expect(AppSelectionArea.focusedSelection, selected);
+    expect(paragraph.selections, selection);
+
+    final after = scroll.offset;
+    for (final kind in _scrollPointerKinds) {
+      scroll.jumpTo(after);
       await tester.pumpAndSettle();
-
-      final timeline = find.byType(MessageListView);
-      final bounds = tester.getRect(timeline);
-      final paragraph = renderParagraphs(timeline).firstWhere((paragraph) {
-        final top = paragraph.localToGlobal(Offset.zero).dy;
-        return paragraph.text.toPlainText().startsWith('anchor') &&
-            top > bounds.top + 230 &&
-            top < bounds.top + 350;
-      });
-      final word = paragraph
-          .getBoxesForSelection(
-            const TextSelection(baseOffset: 0, extentOffset: 1),
-          )
-          .first
-          .toRect();
-      Offset selectionPoint() => paragraph.localToGlobal(word.center);
-
-      await tester.longPressAt(selectionPoint());
-      await tester.pumpAndSettle();
-      final selected = paragraph.text.toPlainText().split(' ').first;
-      expect(AppSelectionArea.focusedSelection, selected);
-      final selection = paragraph.selections.toList();
-      expect(selection, isNotEmpty);
-
-      final before = scroll.offset;
-      await tester.dragFrom(
+      final swipe = await tester.startGesture(
         selectionPoint() + const Offset(0, 150),
-        const Offset(0, -150),
+        kind: kind,
       );
+      await tester.pump(kPressTimeout + const Duration(milliseconds: 10));
+      await swipe.moveBy(const Offset(0, 50));
+      await swipe.moveBy(const Offset(0, 70));
+      await swipe.up();
       await tester.pumpAndSettle();
-      expect(scroll.offset, greaterThan(before + 80));
-      expect(bounds.contains(selectionPoint()), isTrue);
-      expect(AppSelectionArea.focusedSelection, selected);
+      expect(scroll.offset, lessThan(after - 60), reason: '$kind swipe');
+      expect(
+        AppSelectionArea.focusedSelection,
+        selected,
+        reason: '$kind swipe',
+      );
       expect(paragraph.selections, selection);
+    }
 
-      final after = scroll.offset;
-      for (final kind in _scrollPointerKinds) {
-        scroll.jumpTo(after);
-        await tester.pumpAndSettle();
-        final swipe = await tester.startGesture(
-          selectionPoint() + const Offset(0, 150),
-          kind: kind,
-        );
-        await tester.pump(kPressTimeout + const Duration(milliseconds: 10));
-        await swipe.moveBy(const Offset(0, 50));
-        await swipe.moveBy(const Offset(0, 70));
-        await swipe.up();
-        await tester.pumpAndSettle();
-        expect(scroll.offset, lessThan(after - 60), reason: '$kind swipe');
-        expect(
-          AppSelectionArea.focusedSelection,
-          selected,
-          reason: '$kind swipe',
-        );
-        expect(paragraph.selections, selection);
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
       }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    Actions.invoke(
+      FocusManager.instance.primaryFocus!.context!,
+      CopySelectionTextIntent.copy,
+    );
+    await tester.pump();
+    expect(copied, selected);
 
-      if (ios) {
-        final handles = find.descendant(
-          of: find.byWidgetPredicate(
-            (widget) =>
-                widget is CompositedTransformFollower &&
-                !widget.showWhenUnlinked &&
-                widget.child is FadeTransition,
-          ),
-          matching: find.byType(RawGestureDetector),
-        );
-        expect(handles.hitTestable(), findsNWidgets(2));
-        final visibleOffset = scroll.offset;
-        await tester.dragFrom(
-          selectionPoint() + const Offset(100, 150),
-          const Offset(0, -110),
-        );
-        await tester.pumpAndSettle();
-        expect(scroll.offset, greaterThan(visibleOffset + 60));
-        expect(bounds.contains(selectionPoint()), isTrue);
-        expect(selectionPoint().dy, lessThan(_overlayHeaderHeight));
-        expect(handles.hitTestable(), findsNothing);
-        expect(AppSelectionArea.focusedSelection, selected);
-        scroll.jumpTo(visibleOffset);
-        await tester.pumpAndSettle();
-        expect(handles.hitTestable(), findsNWidgets(2));
-      }
-
-      String? copied;
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied = (call.arguments as Map)['text'] as String;
-        }
-        return null;
-      });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-      );
-      Actions.invoke(
-        FocusManager.instance.primaryFocus!.context!,
-        CopySelectionTextIntent.copy,
-      );
-      await tester.pump();
-      expect(copied, selected);
-
-      await tester.tap(find.byType(TextField));
-      await tester.pumpAndSettle();
-      expect(inputFocus.hasFocus, isTrue);
-      expect(paragraph.selections, isEmpty);
-    },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.iOS,
-    }),
-  );
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    expect(inputFocus.hasFocus, isTrue);
+    expect(paragraph.selections, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'scrolling another reply keeps the selection after the selected row leaves the viewport',
@@ -372,12 +336,11 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final scroll = ChatAutoFollowScrollController();
-      final ios = defaultTargetPlatform == TargetPlatform.iOS;
       await _pumpTimeline(
         tester,
         controller: scroll,
         iosNativeSelectionMenuEnabled: false,
-        headerHeight: ios ? _overlayHeaderHeight : 0,
+        headerHeight: 0,
         followingReply: List.generate(
           100,
           (i) => 'line$i selectable words on this line.',
@@ -410,7 +373,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(AppSelectionArea.focusedSelection, 'alpha');
       final copyMenu = find.byType(AdaptiveTextSelectionToolbar);
-      if (ios) expect(copyMenu, findsOneWidget);
 
       for (final kind in _scrollPointerKinds) {
         scroll.jumpTo(0);
@@ -446,11 +408,6 @@ void main() {
       scroll.jumpTo(0);
       await tester.pumpAndSettle();
       expect(selected.selections, isNotEmpty);
-      if (ios) {
-        await tester.tapAt(firstWord(selected));
-        await tester.pumpAndSettle();
-        expect(copyMenu, findsOneWidget);
-      }
 
       await tester.longPressAt(firstWord(following));
       await tester.pumpAndSettle();
@@ -460,253 +417,8 @@ void main() {
       );
       expect(selected.selections, isEmpty);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.iOS,
-    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
-
-  for (final role in ['user', 'assistant']) {
-    testWidgets(
-      '$role message supports keyboard copy after double-click and drag selection',
-      (tester) async {
-        final copied = <String>[];
-        final messenger = tester.binding.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(SystemChannels.platform, (
-          call,
-        ) async {
-          if (call.method == 'Clipboard.setData') {
-            copied.add((call.arguments as Map)['text'] as String);
-          }
-          return null;
-        });
-        addTearDown(
-          () =>
-              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-        );
-
-        final scroll = ScrollController();
-        await _pumpTimeline(
-          tester,
-          role: role,
-          controller: scroll,
-          followingReply: 'More conversation text.\n\n' * 40,
-        );
-        final paragraph = renderParagraphs(find.byType(MessageListView))
-            .singleWhere(
-              (paragraph) => paragraph.text.toPlainText() == _messageText,
-            );
-
-        await _selectWord(tester, paragraph, doubleClick: true);
-        expect(paragraph.selections, contains(_wordSelection));
-        await _copySelection(tester);
-        expect(copied, ['bravo']);
-
-        // Start a separate gesture after the double-click tracking expires.
-        await tester.pump(kDoubleTapTimeout);
-        await _selectWord(tester, paragraph, doubleClick: false);
-        expect(paragraph.selections, contains(_wordSelection));
-        await _copySelection(tester);
-        expect(copied, ['bravo', 'bravo']);
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
-        await tester.pumpAndSettle();
-        expect(scroll.offset, greaterThan(0));
-        await _copySelection(tester);
-        expect(copied, ['bravo', 'bravo', 'bravo']);
-      },
-      variant: TargetPlatformVariant.desktop(),
-    );
-  }
-
-  for (final key in [LogicalKeyboardKey.pageUp, LogicalKeyboardKey.pageDown]) {
-    testWidgets(
-      '${key.keyLabel} keeps scrolling after the clicked reply is recycled',
-      (tester) async {
-        final scroll = ChatAutoFollowScrollController();
-        final down = key == LogicalKeyboardKey.pageDown;
-        final longReply = 'More conversation text.\n\n' * 100;
-        var scrollIntents = 0;
-        final inputFocus = await _pumpTimeline(
-          tester,
-          controller: scroll,
-          content: down ? _messageText : longReply,
-          followingReply: down ? longReply : _messageText,
-          onUserScrollIntent: () => scrollIntents++,
-        );
-        if (!down) {
-          scroll.jumpTo(scroll.position.maxScrollExtent);
-          await tester.pumpAndSettle();
-        }
-
-        final clicked = markdownParagraph(tester, _messageText);
-        await tester.tapAt(
-          markdownGlyphCenter(tester, _messageText),
-          kind: PointerDeviceKind.mouse,
-        );
-        await tester.pumpAndSettle();
-        scrollIntents = 0;
-        for (var page = 1; page <= 6; page++) {
-          final before = scroll.offset;
-          await tester.sendKeyEvent(key);
-          await tester.pumpAndSettle();
-          expect(
-            scroll.offset,
-            down ? greaterThan(before) : lessThan(before),
-            reason: 'page $page',
-          );
-          expect(scrollIntents, page);
-        }
-        expect(clicked.attached, isFalse);
-
-        inputFocus.requestFocus();
-        await tester.pumpAndSettle();
-        final before = scroll.offset;
-        await tester.sendKeyEvent(key);
-        await tester.pumpAndSettle();
-        expect(scroll.offset, before);
-      },
-      variant: TargetPlatformVariant.desktop(),
-    );
-  }
-
-  testWidgets(
-    'paging within a reply preserves the anchor for Shift-click selection',
-    (tester) async {
-      await _pumpTimeline(
-        tester,
-        content: List.generate(50, (i) => 'line $i of a long reply').join('\n'),
-      );
-      await tester.tapAt(
-        markdownGlyphCenter(tester, 'line 5 of'),
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
-      await tester.pumpAndSettle();
-
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-      await tester.tapAt(
-        markdownGlyphCenter(tester, 'line 27 of'),
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-      await tester.pumpAndSettle();
-      expect(AppSelectionArea.focusedSelection, contains('line 10 of'));
-    },
-    variant: TargetPlatformVariant.desktop(),
-  );
-
-  testWidgets(
-    'recycling the clicked reply does not return paging to a previous control',
-    (tester) async {
-      final control = FocusNode();
-      addTearDown(control.dispose);
-      var controlPages = 0;
-      final scroll = ChatAutoFollowScrollController();
-      await _pumpTimeline(
-        tester,
-        controller: scroll,
-        followingReply: 'Another reply with an interactive card.',
-        footer: CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.pageDown): () =>
-                controlPages++,
-          },
-          child: Focus(focusNode: control, child: const SizedBox(height: 3000)),
-        ),
-      );
-      control.requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
-      expect(controlPages, 1);
-
-      await tester.tapAt(
-        markdownGlyphCenter(tester, _messageText),
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pumpAndSettle();
-      for (var page = 0; page < 4; page++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
-        await tester.pumpAndSettle();
-      }
-      expect(controlPages, 1);
-      expect(scroll.offset, greaterThan(scroll.position.viewportDimension * 2));
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
-  );
-
-  testWidgets(
-    'clicking the list background moves focus from the composer and enables paging',
-    (tester) async {
-      var scrollIntents = 0;
-      final scroll = ScrollController();
-      final inputFocus = await _pumpTimeline(
-        tester,
-        controller: scroll,
-        content: 'More conversation text.\n\n' * 40,
-        onUserScrollIntent: () => scrollIntents++,
-      );
-      expect(inputFocus.hasFocus, isTrue);
-
-      // The list's top padding is outside the message selection region.
-      await tester.tapAt(
-        tester.getTopLeft(find.byType(MessageListView)) + const Offset(4, 4),
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pump();
-      expect(inputFocus.hasFocus, isFalse);
-
-      scrollIntents = 0;
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.pageDown);
-      await tester.pumpAndSettle();
-      expect(scroll.offset, greaterThan(0));
-      expect(scrollIntents, 1);
-      final beforeRepeat = scroll.offset;
-      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.pageDown);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.pageDown);
-      await tester.pumpAndSettle();
-      expect(scroll.offset, greaterThan(beforeRepeat));
-      expect(scrollIntents, 2);
-    },
-    variant: TargetPlatformVariant.desktop(),
-  );
-}
-
-Future<void> _copySelection(WidgetTester tester) async {
-  final modifier = defaultTargetPlatform == TargetPlatform.macOS
-      ? LogicalKeyboardKey.metaLeft
-      : LogicalKeyboardKey.controlLeft;
-  await tester.sendKeyDownEvent(modifier);
-  await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
-  await tester.sendKeyUpEvent(modifier);
-  await tester.pump();
-}
-
-Future<void> _selectWord(
-  WidgetTester tester,
-  RenderParagraph paragraph, {
-  required bool doubleClick,
-}) async {
-  final word = paragraph.getBoxesForSelection(_wordSelection).first.toRect();
-  final start = paragraph.localToGlobal(
-    doubleClick ? word.center : Offset(word.left + 1, word.center.dy),
-  );
-  final mouse = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
-  await tester.pump(const Duration(milliseconds: 16));
-  if (doubleClick) {
-    await mouse.up();
-    await tester.pump(const Duration(milliseconds: 50));
-    await mouse.down(start);
-  } else {
-    await mouse.moveTo(
-      paragraph.localToGlobal(Offset(word.right - 1, word.center.dy)),
-    );
-  }
-  await tester.pump(const Duration(milliseconds: 16));
-  await mouse.up();
-  await tester.pump(const Duration(milliseconds: 16));
-  await mouse.removePointer();
 }
 
 Future<FocusNode> _pumpTimeline(

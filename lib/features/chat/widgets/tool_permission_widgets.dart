@@ -180,14 +180,9 @@ class ToolPermissionRow extends StatelessWidget {
         detailColor: full ? context.appColors.warning : null,
         trailing: ToolsSheetRow.chevron(context),
         onTap: () {
-          final box = rowContext.findRenderObject() as RenderBox?;
-          final anchor = box == null
-              ? Offset.zero
-              : box.localToGlobal(Offset(box.size.width, box.size.height));
           unawaited(
-            showAdaptiveActionMenu(
+            showMobileActionSheet(
               context,
-              anchor: anchor,
               title: l10n.toolPermissionTitle,
               items: [
                 for (final candidate in ToolPermissionMode.values)

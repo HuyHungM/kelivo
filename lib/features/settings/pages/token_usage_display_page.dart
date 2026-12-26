@@ -105,7 +105,7 @@ class TokenUsageDisplayPage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               heading(l.codeBlockPreviewButton, first: true),
-              const TokenUsagePreview(desktop: false),
+              const TokenUsagePreview(),
               heading(l.tokenUsagePosition),
               SectionCard(
                 radius: 14,

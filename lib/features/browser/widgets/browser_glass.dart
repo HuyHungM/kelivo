@@ -3,7 +3,6 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -11,7 +10,6 @@ import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../models/browser_models.dart';
-import 'native_browser_glass.dart';
 
 /// A page-local material choice, captured with the browser's overlay routes.
 /// This deliberately does not alter the rest of Kelivo's theme.
@@ -37,37 +35,9 @@ class BrowserGlassScope extends InheritedTheme {
       BrowserGlassScope(style: style, child: child);
 }
 
-/// Identifies the scene a material samples. Flutter-only pages must not create
-/// UIKit backdrop hosts: those split Flutter's foreground into native overlay
-/// slices and cannot move atomically with a route or a tab-card transition.
-class BrowserGlassBackdrop extends InheritedTheme {
-  const BrowserGlassBackdrop({
-    super.key,
-    required this.native,
-    required super.child,
-  });
-
-  final bool native;
-
-  static bool nativeOf(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<BrowserGlassBackdrop>()
-          ?.native ??
-      true;
-
-  @override
-  bool updateShouldNotify(BrowserGlassBackdrop oldWidget) =>
-      native != oldWidget.native;
-
-  @override
-  Widget wrap(BuildContext context, Widget child) =>
-      BrowserGlassBackdrop(native: native, child: child);
-}
-
-/// Optical browser chrome. UIKit composites system glass on iOS 26 or blur on
-/// earlier versions over WKWebView. Impeller refracts the Flutter scene
-/// (including Android's texture WebView).
-/// Neither path takes WebView screenshots. Contents remain sharp above it.
+/// Optical Android browser chrome. Impeller refracts the Flutter scene,
+/// including the texture WebView, without taking WebView screenshots.
+/// Contents remain sharp above it.
 class BrowserGlass extends StatefulWidget {
   const BrowserGlass({
     super.key,
@@ -100,15 +70,9 @@ class BrowserGlass extends StatefulWidget {
   static Future<void>? _shaderWarmUp;
 
   /// Preload the small browser renderer before its first visible transition.
-  /// Native Apple material and software test renderers do not load shaders.
-  static Future<void> prewarm({bool nativeBackdrop = true}) {
-    if ((nativeBackdrop && NativeBrowserGlass.isSupported) ||
-        !ImageFilter.isShaderFilterSupported) {
-      return Future<void>.value();
-    }
-    return _shaderWarmUp ??= defaultTargetPlatform == TargetPlatform.windows
-        ? LightweightLiquidGlass.preWarm()
-        : LiquidGlassWidgets.preloadPremiumGlass();
+  static Future<void> prewarm() {
+    if (!ImageFilter.isShaderFilterSupported) return Future<void>.value();
+    return _shaderWarmUp ??= LiquidGlassWidgets.preloadPremiumGlass();
   }
 
   @override
@@ -130,42 +94,31 @@ class _BrowserGlassState extends State<BrowserGlass>
   bool _readyReported = false;
   bool _readyScheduled = false;
   bool _reduceMotion = false;
-  bool _nativeBackdrop = true;
   int _materialGeneration = 0;
   int _readyGeneration = 0;
 
   bool get _targetSolid => _style == BrowserSurfaceStyle.solid;
   bool get _canReportReady => _targetSolid ? _cover.value == 1 : _opticalReady;
 
-  bool _usesNative(BrowserSurfaceStyle? style) =>
-      style != null && _nativeBackdrop && NativeBrowserGlass.isSupported;
-
   bool _usesShader(BrowserSurfaceStyle? style) =>
-      style == BrowserSurfaceStyle.liquid && !_usesNative(style);
+      style == BrowserSurfaceStyle.liquid;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final contrast = MediaQuery.highContrastOf(context);
-    final nativeBackdrop = BrowserGlassBackdrop.nativeOf(context);
-    final rendererChanged =
-        NativeBrowserGlass.isSupported && _nativeBackdrop != nativeBackdrop;
-    _nativeBackdrop = nativeBackdrop;
     final requested = contrast
         ? BrowserSurfaceStyle.solid
         : BrowserGlassScope.of(context);
     // Unsupported software renderers deliberately use opaque Flutter paint.
     final style =
         requested == BrowserSurfaceStyle.liquid &&
-            !_usesNative(requested) &&
             !ImageFilter.isShaderFilterSupported
         ? BrowserSurfaceStyle.solid
         : requested;
     final reduceMotion = contrast || MediaQuery.disableAnimationsOf(context);
     final firstPresentation = _style == null;
-    if (style == _style && reduceMotion == _reduceMotion && !rendererChanged) {
-      return;
-    }
+    if (style == _style && reduceMotion == _reduceMotion) return;
     _style = style;
     _reduceMotion = reduceMotion;
     _readyGeneration++;
@@ -178,10 +131,7 @@ class _BrowserGlassState extends State<BrowserGlass>
         _cover.animateTo(1, duration: _transitionDuration);
       }
     } else {
-      final sameRenderer =
-          !rendererChanged &&
-          _opticalStyle != null &&
-          (_usesNative(style) || _opticalStyle == style);
+      final sameRenderer = _opticalStyle != null && _opticalStyle == style;
       if (!sameRenderer) {
         _materialGeneration++;
         _opticalReady = false;
@@ -189,7 +139,7 @@ class _BrowserGlassState extends State<BrowserGlass>
         // A fresh/reattached optical host must not flash an opaque plate.
         // Keep the cover only when the user explicitly changes from solid;
         // the optical renderer supplies its own translucent preparation paint.
-        if (firstPresentation || rendererChanged) _cover.value = 0;
+        if (firstPresentation) _cover.value = 0;
       }
       _opticalStyle = style;
       if (_opticalReady) _revealOpticalSurface();
@@ -247,7 +197,7 @@ class _BrowserGlassState extends State<BrowserGlass>
 
   Future<void> _prepareFlutterSurface(int generation) async {
     await (_usesShader(_opticalStyle)
-        ? BrowserGlass.prewarm(nativeBackdrop: _nativeBackdrop)
+        ? BrowserGlass.prewarm()
         : Future<void>.value());
     if (!mounted || generation != _materialGeneration) return;
     await WidgetsBinding.instance.endOfFrame;
@@ -284,7 +234,6 @@ class _BrowserGlassState extends State<BrowserGlass>
     final opacity = widget.opacity;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final contrast = MediaQuery.highContrastOf(context);
-    final style = _style!;
     final interaction = _BrowserGlassInteraction.of(context, opticsOnly: true);
     // Touch uses the shared, clipped highlight below. The material itself is
     // not independently brightened on top of that legacy-style response.
@@ -292,13 +241,10 @@ class _BrowserGlassState extends State<BrowserGlass>
         ? 0.0
         : interaction.intensity.clamp(0.0, 1.0);
     final isClear = clear || !blur;
-    final windowsGlass = defaultTargetPlatform == TargetPlatform.windows;
     final corners = BorderRadius.circular(radius);
 
     final materialGeneration = _materialGeneration;
-    if (_opticalStyle != null &&
-        !_usesNative(_opticalStyle) &&
-        !_opticalPreparationScheduled) {
+    if (_opticalStyle != null && !_opticalPreparationScheduled) {
       _opticalPreparationScheduled = true;
       unawaited(_prepareFlutterSurface(materialGeneration));
     }
@@ -311,56 +257,31 @@ class _BrowserGlassState extends State<BrowserGlass>
     }
 
     Widget surface;
-    if (_usesNative(_opticalStyle)) {
-      // The native view owns its mask. An Opacity or Clip ancestor would
-      // isolate UIKit's backdrop and prevent it from sampling the webpage.
-      surface = NativeBrowserGlass(
-        key: ValueKey(materialGeneration),
-        radius: radius,
-        style: _opticalStyle!.name,
-        elevated: elevated,
-        dark: dark,
-        clear: isClear,
-        intensity: opticalIntensity * .4,
-        opacity: opacity,
-        onReady: () => _materialReady(materialGeneration),
-      );
-    } else if (_usesShader(_opticalStyle)) {
+    if (_usesShader(_opticalStyle)) {
       surface = GlassTheme(
         data: GlassThemeData(
           brightness: dark ? Brightness.dark : Brightness.light,
         ),
         child: AdaptiveGlass(
           shape: LiquidRoundedSuperellipse(borderRadius: radius),
-          // Match the glass library's Windows quality cap: its multi-pass
-          // SDF renderer can block ANGLE's raster thread on the first paint.
-          // Standard retains the lightweight glass shader and live blur.
-          quality: windowsGlass ? GlassQuality.standard : GlassQuality.premium,
+          quality: GlassQuality.premium,
           platformViewBackdrop: false,
           useOwnLayer: true,
           clipExpansion: const EdgeInsets.all(18),
           settings: LiquidGlassSettings(
             visibility: opacity,
-            // Match the native legacy backdrop's theme wash. Using a much
-            // lower tint here made the same button gray on Flutter wallpaper
-            // and white over a WKWebView.
             glassColor:
                 (dark ? const Color(0xFF121212) : const Color(0xFFFAFAFA))
                     .withValues(alpha: isClear ? .47 : .62),
             bodyMode: GlassBodyMode.clear,
             lensModel: GlassLensModel.edgeWarp,
-            // Explicit standard quality expects pre-calibrated values; use
-            // AdaptiveGlass's existing premium-to-standard scale factors.
-            thickness:
-                ((isClear ? 24 : 30) + opticalIntensity * 8) *
-                (windowsGlass ? .4 : 1),
+            thickness: (isClear ? 24 : 30) + opticalIntensity * 8,
             blur: isClear ? 0 : 2,
             refractiveIndex: 1.20 + opticalIntensity * .04,
             chromaticAberration: 0,
             lightAngle:
                 -.75 + (interaction.touch ? 0 : interaction.position.dx * .32),
-            lightIntensity:
-                (.42 + opticalIntensity * .45) * (windowsGlass ? .6 : 1),
+            lightIntensity: .42 + opticalIntensity * .45,
             ambientStrength: .15,
             ambientRim: .07,
             saturation: 1.08,
@@ -389,7 +310,7 @@ class _BrowserGlassState extends State<BrowserGlass>
       surface = const SizedBox.expand();
     }
 
-    if (_opticalStyle != null && !_usesNative(_opticalStyle)) {
+    if (_opticalStyle != null) {
       // A zero shader visibility still submits the backdrop/refraction passes.
       // Skip painting fully hidden Flutter materials while retaining their
       // prepared renderers, without introducing a separate backdrop render pass.
@@ -427,9 +348,7 @@ class _BrowserGlassState extends State<BrowserGlass>
       ),
     );
 
-    final hasShadow =
-        elevated &&
-        (!_usesNative(style) || style != BrowserSurfaceStyle.liquid);
+    final hasShadow = elevated;
     final content = Stack(
       clipBehavior: Clip.none,
       children: [
@@ -493,30 +412,12 @@ class _BrowserGlassState extends State<BrowserGlass>
       ],
     );
     return RepaintBoundary(
-      child: defaultTargetPlatform == TargetPlatform.android
-          ? CustomPaint(
-              painter: hasShadow
-                  ? _BrowserSurfaceShadow(radius, (dark ? .19 : .10) * opacity)
-                  : null,
-              child: content,
-            )
-          : DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: corners,
-                boxShadow: hasShadow
-                    ? [
-                        BoxShadow(
-                          color: Colors.black.withValues(
-                            alpha: (dark ? .19 : .10) * opacity,
-                          ),
-                          blurRadius: 22,
-                          offset: const Offset(0, 6),
-                        ),
-                      ]
-                    : null,
-              ),
-              child: content,
-            ),
+      child: CustomPaint(
+        painter: hasShadow
+            ? _BrowserSurfaceShadow(radius, (dark ? .19 : .10) * opacity)
+            : null,
+        child: content,
+      ),
     );
   }
 }
@@ -538,30 +439,9 @@ class BrowserControlFeedback extends StatelessWidget {
     final interaction = _BrowserGlassInteraction.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final intensity = interaction.intensity.clamp(0.0, 1.0);
-    final desktop = switch (defaultTargetPlatform) {
-      TargetPlatform.macOS ||
-      TargetPlatform.windows ||
-      TargetPlatform.linux => true,
-      _ => false,
-    };
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        if (desktop)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                key: const ValueKey('browserControlHitFootprint'),
-                // macOS platform-view hit testing uses foreground paint
-                // regions, not Flutter's gesture bounds. Keep the full local
-                // control painted even when only its small icon is visible.
-                decoration: BoxDecoration(
-                  color: const Color(0x01000000),
-                  borderRadius: BorderRadius.circular(radius),
-                ),
-              ),
-            ),
-          ),
         if (intensity > 0)
           Positioned.fill(
             child: IgnorePointer(
@@ -722,10 +602,6 @@ class _BrowserPressState extends State<BrowserPress>
   bool _deferPress = false;
 
   bool get _reduceMotion => MediaQuery.disableAnimationsOf(context);
-  bool get _mobile =>
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
-
   // A surface inside a scrolling page is a tap target, not a competing pan.
   bool get _canDrag => widget.draggable && Scrollable.maybeOf(context) == null;
 
@@ -823,10 +699,9 @@ class _BrowserPressState extends State<BrowserPress>
     setState(() {
       _origin = event.position;
       _touch =
-          _mobile &&
           (event.kind == PointerDeviceKind.touch ||
-              event.kind == PointerDeviceKind.stylus ||
-              event.kind == PointerDeviceKind.invertedStylus);
+          event.kind == PointerDeviceKind.stylus ||
+          event.kind == PointerDeviceKind.invertedStylus);
       _dragAccepted = false;
       _longPressAccepted = false;
       _allowTap = true;
@@ -935,9 +810,9 @@ class _BrowserPressState extends State<BrowserPress>
   Widget build(BuildContext context) {
     final hasLongPress =
         widget.onLongPress != null || widget.onLongPressStart != null;
-    final menuLongPress = _mobile && widget.onLongPressStart != null;
+    final menuLongPress = widget.onLongPressStart != null;
     final actionable = widget.onTap != null || hasLongPress;
-    final motion = _touch && _mobile && !_reduceMotion;
+    final motion = _touch && !_reduceMotion;
     return Semantics(
       label: widget.semanticLabel,
       button: actionable,
@@ -980,7 +855,7 @@ class _BrowserPressState extends State<BrowserPress>
                       ..onLongPressStart = _startLongPress
                       ..onLongPressEnd = _endLongPress,
                   ),
-            if (_mobile && widget.enabled && _canDrag)
+            if (widget.enabled && _canDrag)
               _BrowserPanGestureRecognizer:
                   GestureRecognizerFactoryWithHandlers<
                     _BrowserPanGestureRecognizer
@@ -1331,9 +1206,6 @@ class _BrowserSurfaceShadow extends CustomPainter {
 
 ImageFilter _frostedFilter(double opacity) {
   final sigma = 20 * opacity;
-  if (defaultTargetPlatform != TargetPlatform.android) {
-    return ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
-  }
   // Blur a smaller intermediate while preserving the same effective radius.
   // A fixed small kernel avoids large Gaussian passes and changing kernels
   // throughout an optical fade. The foreground and webpage stay full resolution.

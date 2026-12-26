@@ -60,13 +60,16 @@ void main() {
 
   test('useRealProcess runs echo on macOS/Linux', () async {
     if (!(Platform.isMacOS || Platform.isLinux)) return;
+    final temp = await Directory.systemTemp.createTemp('kelivo-fake-runtime-');
+    addTearDown(() => temp.delete(recursive: true));
     final runtime = FakeWorkspaceRuntime(useRealProcess: true);
     final events = await runtime
         .run(
           CommandRequest(
             runId: 'echo1',
             command: 'printf hello',
-            cwd: Directory.systemTemp.path,
+            cwd: '/workspace',
+            mounts: [Mount(host: temp.path, guest: '/workspace')],
             timeout: const Duration(seconds: 5),
           ),
         )
@@ -85,9 +88,5 @@ void main() {
     expect(status.engine, 'fake');
     expect(status.ready, isTrue);
     expect(FakeWorkspaceRuntime().supportsPty, isFalse);
-    expect(
-      () => FakeWorkspaceRuntime().openInSystemTerminal('/tmp'),
-      throwsA(isA<UnsupportedError>()),
-    );
   });
 }

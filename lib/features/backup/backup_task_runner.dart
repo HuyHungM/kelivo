@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import 'package:provider/provider.dart';
@@ -8,7 +7,6 @@ import '../../core/providers/backup_provider.dart';
 import '../../core/providers/backup_reminder_provider.dart';
 import '../../core/providers/settings_provider.dart';
 import '../../core/services/backup/backup_cancel_token.dart';
-import '../../core/services/backup/backup_file_export.dart';
 import '../../core/services/backup/backup_task_progress.dart';
 import '../../core/services/backup/data_sync.dart';
 import '../../core/services/native_file_save.dart';
@@ -134,52 +132,33 @@ Future<void> exportLocalBackup(
             ),
           );
           final name = file.uri.pathSegments.last;
-          if (Platform.isAndroid || Platform.isIOS) {
-            final saved = await NativeFileSave.saveFileFromPath(
-              sourcePath: file.path,
-              fileName: name,
-              requireOutsideAppContainer: Platform.isIOS,
-              dialogTitle: l10n.backupPageChooseBackupFolder,
-              whenCancelled: handle.cancelToken.whenCancelled,
-              onProgress: (written, total) {
-                if (written == total) {
-                  handle.report(
-                    const BackupProgress(
-                      phase: BackupPhase.finalizing,
-                      processed: 0,
-                      cancellable: false,
-                    ),
-                  );
-                } else {
-                  handle.report(
-                    BackupProgress(
-                      phase: BackupPhase.saving,
-                      processed: written,
-                      total: total,
-                      unit: BackupProgressUnit.bytes,
-                    ),
-                  );
-                }
-              },
-            );
-            if (!saved) throw const BackupCancelledException();
-          } else {
-            final path = await FilePicker.platform.saveFile(
-              dialogTitle: l10n.backupPageExportToFile,
-              fileName: name,
-              type: FileType.custom,
-              allowedExtensions: [
-                name.endsWith('.kbackup') ? 'kbackup' : 'zip',
-              ],
-            );
-            if (path == null) throw const BackupCancelledException();
-            await saveBackupToPath(
-              file,
-              path,
-              cancelToken: handle.cancelToken,
-              onProgress: handle.report,
-            );
-          }
+          final saved = await NativeFileSave.saveFileFromPath(
+            sourcePath: file.path,
+            fileName: name,
+            dialogTitle: l10n.backupPageChooseBackupFolder,
+            whenCancelled: handle.cancelToken.whenCancelled,
+            onProgress: (written, total) {
+              if (written == total) {
+                handle.report(
+                  const BackupProgress(
+                    phase: BackupPhase.finalizing,
+                    processed: 0,
+                    cancellable: false,
+                  ),
+                );
+              } else {
+                handle.report(
+                  BackupProgress(
+                    phase: BackupPhase.saving,
+                    processed: written,
+                    total: total,
+                    unit: BackupProgressUnit.bytes,
+                  ),
+                );
+              }
+            },
+          );
+          if (!saved) throw const BackupCancelledException();
           await onSaved?.call();
         },
       );
@@ -202,10 +181,9 @@ Future<void> runExternalBackup(
   }
   final root = Navigator.of(context, rootNavigator: true);
   final l10n = AppLocalizations.of(context)!;
-  final local = target == BackupDestination.local;
   await runBackupTask(
     context,
-    title: local ? l10n.backupAutoLocalNow : l10n.backupPageBackupNow,
+    title: l10n.backupPageBackupNow,
     backgroundLabel: l10n.localSnapshotRunInBackground,
     backgroundedMessage: l10n.backupRunningInBackground,
     task: (handle) => auto.run(
@@ -220,9 +198,7 @@ Future<void> runExternalBackup(
       if (result.isSuccess) {
         showAppSnackBar(
           overlay.context,
-          message: local
-              ? l10n.backupAutoSucceeded
-              : l10n.backupPageBackupUploaded,
+          message: l10n.backupPageBackupUploaded,
           type: NotificationType.success,
         );
       } else if (detached) {

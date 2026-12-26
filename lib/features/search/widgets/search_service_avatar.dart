@@ -87,14 +87,12 @@ class SearchServiceAvatarButton extends StatefulWidget {
     required this.service,
     required this.avatar,
     required this.onChanged,
-    required this.desktop,
     this.enabled = true,
   });
 
   final SearchServiceOptions service;
   final AvatarConfig? avatar;
   final ValueChanged<AvatarConfig?> onChanged;
-  final bool desktop;
   final bool enabled;
 
   @override
@@ -109,8 +107,6 @@ class _SearchServiceAvatarButtonState extends State<SearchServiceAvatarButton> {
     try {
       await showAvatarPicker(
         context,
-        desktop: widget.desktop,
-        anchorKey: _anchor,
         current: widget.avatar,
         onSelected: (avatar) => widget.onChanged(avatar),
         validateImageUrl: IconCache.isWebUri,
@@ -124,12 +120,12 @@ class _SearchServiceAvatarButtonState extends State<SearchServiceAvatarButton> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final size = widget.desktop ? 28.0 : 38.0;
+    final size = 38.0;
     return IosIconButton(
       key: _anchor,
       enabled: widget.enabled,
       onTap: _pick,
-      minSize: widget.desktop ? 34 : 44,
+      minSize: 44,
       padding: EdgeInsets.zero,
       tooltip: AppLocalizations.of(context)!.searchServiceEditorChangeIcon,
       builder: (color) => Stack(

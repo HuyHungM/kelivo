@@ -172,7 +172,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.pumpWidget(const SizedBox());
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
   testWidgets('loading is covered and the page stays alive throughout exit', (
@@ -234,7 +234,7 @@ void main() {
     } finally {
       semantics.dispose();
     }
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('disposing the entire Navigator closes its native session', (
     tester,
@@ -265,7 +265,7 @@ void main() {
       UiWebSandbox.emptyDocument,
     );
     expect(finished, isTrue);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   testWidgets(
     'a replacement waits for the previous native teardown and route',
     (tester) async {
@@ -307,6 +307,6 @@ void main() {
       await second;
       await tester.pumpWidget(const SizedBox());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 }

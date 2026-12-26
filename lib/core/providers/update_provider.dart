@@ -7,22 +7,12 @@ import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../services/app_exit_flush.dart';
 import '../services/update/update_downloader.dart';
 import '../services/update/update_installer.dart';
 import '../services/update/update_manifest.dart';
 import '../services/update/update_source.dart';
 
-enum UpdatePhase {
-  idle,
-  available,
-  downloading,
-  failed,
-  ready,
-  unreadable,
-  manual,
-  installing,
-}
+enum UpdatePhase { idle, available, downloading, failed, ready, installing }
 
 enum UpdateCheck { idle, checking, current, found, failed }
 
@@ -32,7 +22,6 @@ class UpdateProvider extends ChangeNotifier {
     UpdateDownloader? downloader,
     UpdateInstaller? installer,
     this.detectPlatform = UpdatePlatform.detect,
-    this.quit = _quit,
   }) : source = source ?? UpdateSource(UpdateHttp()),
        downloader = downloader ?? UpdateDownloader(UpdateHttp()),
        installer = installer ?? UpdateInstaller();
@@ -41,11 +30,6 @@ class UpdateProvider extends ChangeNotifier {
   final UpdateDownloader downloader;
   final UpdateInstaller installer;
   final Future<UpdatePlatform> Function() detectPlatform;
-  final Future<void> Function() quit;
-  static Future<void> _quit() async {
-    await AppExitFlush.shutdown();
-    exit(0);
-  }
 
   static const _snapshotKey = 'kelivo_update_release';
   static const _installedKey = 'kelivo_update_installed';
@@ -66,7 +50,6 @@ class UpdateProvider extends ChangeNotifier {
   DateTime? lastCheck;
   bool openFailed = false;
   bool _confirmingInstall = false;
-  bool restarting = false;
   bool _packageMissing = false;
   String? _invalidName;
   bool get invalidPackage =>
@@ -74,10 +57,6 @@ class UpdateProvider extends ChangeNotifier {
   bool get external => platform.target.external || _packageMissing;
   bool get visible => phase != UpdatePhase.idle && release != null;
   double get progress => total > 0 ? (received / total).clamp(0.0, 1.0) : 0;
-  int Function()? activeReplyCount;
-  int get replies => activeReplyCount?.call() ?? 0;
-  Timer? _restartTimer;
-  bool get waitingForReplies => _restartTimer != null;
   Future<void>? _initializing;
   // An explicit action owns the cached package while the server is being queried.
   int _actionRevision = 0;
@@ -103,10 +82,7 @@ class UpdateProvider extends ChangeNotifier {
     final saved = _prefs.getString(_snapshotKey);
     if (saved == null) {
       if (lastCheck != null && !platform.target.external) {
-        await downloader.cleanObsolete(
-          null,
-          runningImage: platform.appImagePath,
-        );
+        await downloader.cleanObsolete(null);
       }
       _notify();
       return;
@@ -146,10 +122,7 @@ class UpdateProvider extends ChangeNotifier {
       await _prefs.remove(_snapshotKey);
     }
     if (!platform.target.external) {
-      await downloader.cleanObsolete(
-        _file?.path,
-        runningImage: platform.appImagePath,
-      );
+      await downloader.cleanObsolete(_file?.path);
     }
     _notify();
   }
@@ -201,7 +174,7 @@ class UpdateProvider extends ChangeNotifier {
         final failed = await File('${file.path}.failed').exists();
         phase = !failed && await installer.canInstall(platform)
             ? UpdatePhase.ready
-            : UpdatePhase.manual;
+            : UpdatePhase.failed;
         return;
       }
       received = await downloader.partialLength(file);
@@ -214,7 +187,7 @@ class UpdateProvider extends ChangeNotifier {
     phase = UpdatePhase.available;
   }
 
-  Future<void> checkForUpdates({bool manual = false, String? country}) async {
+  Future<void> checkForUpdates({bool manual = false}) async {
     try {
       await initialize();
     } catch (e) {
@@ -227,19 +200,14 @@ class UpdateProvider extends ChangeNotifier {
         check == UpdateCheck.checking ||
         _transfer != null ||
         _confirmingInstall ||
-        phase == UpdatePhase.installing ||
-        waitingForReplies) {
+        phase == UpdatePhase.installing) {
       return;
     }
     final revision = _actionRevision;
     check = UpdateCheck.checking;
     _notify();
     try {
-      final result = await source.check(
-        platform,
-        currentVersion,
-        country: country,
-      );
+      final result = await source.check(currentVersion);
       if (_disposed || revision != _actionRevision) return;
       final info = result.available;
       if (info == null ||
@@ -340,13 +308,10 @@ class UpdateProvider extends ChangeNotifier {
         file == null ||
         _transfer != null ||
         _applyingCheck ||
-        !(phase == UpdatePhase.available ||
-            phase == UpdatePhase.failed ||
-            phase == UpdatePhase.unreadable)) {
+        !(phase == UpdatePhase.available || phase == UpdatePhase.failed)) {
       return;
     }
     _actionRevision++;
-    final freshCopy = phase == UpdatePhase.unreadable;
     final token = _transfer = CancelToken();
     openFailed = false;
     secondsLeft = null;
@@ -355,7 +320,6 @@ class UpdateProvider extends ChangeNotifier {
     final watch = Stopwatch()..start();
     int? initial;
     try {
-      if (freshCopy) await _rememberRejected(info.filename(platform)!);
       if (invalidPackage) {
         await downloader.removePackage(file, mustRemove: true);
         await _clearRejected();
@@ -405,26 +369,6 @@ class UpdateProvider extends ChangeNotifier {
 
   void cancelDownload() => _transfer?.cancel();
 
-  bool get _canRestart =>
-      phase == UpdatePhase.ready || phase == UpdatePhase.unreadable;
-
-  void waitForReplies() {
-    if (!_canRestart || waitingForReplies || _applyingCheck) return;
-    _actionRevision++;
-    _restartTimer = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (replies != 0) return;
-      cancelWaiting();
-      unawaited(install(afterReplies: true));
-    });
-    _notify();
-  }
-
-  void cancelWaiting() {
-    _restartTimer?.cancel();
-    _restartTimer = null;
-    _notify();
-  }
-
   Future<bool> _openLink(Uri url) async {
     try {
       return await installer.openLink(url);
@@ -436,17 +380,16 @@ class UpdateProvider extends ChangeNotifier {
   Future<bool> openInstalledRelease() =>
       _openLink(UpdateManifest.releasePage(currentVersion));
 
-  Future<void> openRelease({bool store = false}) async {
-    openFailed = !await _openLink(
-      store ? UpdateManifest.appStore : UpdateManifest.downloadPage,
-    );
+  Future<void> openRelease() async {
+    openFailed = !await _openLink(UpdateManifest.downloadPage);
     _notify();
   }
 
   Future<void> confirmInstall(Future<void> Function() confirm) async {
-    if (_confirmingInstall ||
+    if (_disposed ||
+        _confirmingInstall ||
         _applyingCheck ||
-        !(_canRestart || phase == UpdatePhase.manual)) {
+        phase != UpdatePhase.ready) {
       return;
     }
     _actionRevision++;
@@ -462,25 +405,18 @@ class UpdateProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> install({
-    bool interruptReplies = false,
-    bool afterReplies = false,
-  }) async {
+  Future<void> install() async {
     final file = _file;
     final info = release;
-    if (info == null ||
+    if (_disposed ||
+        info == null ||
         file == null ||
         _applyingCheck ||
-        !(_canRestart || phase == UpdatePhase.manual)) {
+        phase != UpdatePhase.ready) {
       return;
     }
-    final manual = phase == UpdatePhase.manual;
-    final android = platform.target == UpdateTarget.android;
-    if (!manual && !android && replies > 0 && !interruptReplies) return;
     _actionRevision++;
-    cancelWaiting();
     phase = UpdatePhase.installing;
-    restarting = !manual && !android;
     openFailed = false;
     _notify();
     try {
@@ -493,41 +429,14 @@ class UpdateProvider extends ChangeNotifier {
         phase = UpdatePhase.failed;
         return;
       }
-      if (manual || android) {
-        final opened = platform.target.isLinuxManualPackage
-            ? await installer.openPackageOrFolder(file)
-            : await installer.openPackage(file);
-        openFailed = !opened;
-        phase = manual ? UpdatePhase.manual : UpdatePhase.ready;
-      } else if (await installer.handoff(
-        platform,
-        file,
-        info.version,
-        mayRestart: () => interruptReplies || replies == 0,
-      )) {
-        await quit();
-      } else {
-        phase = UpdatePhase.ready;
-        if (afterReplies) waitForReplies();
-      }
-    } on UpdateImageUnavailable catch (e) {
-      debugPrint('Update mount: $e');
-      phase = UpdatePhase.unreadable;
-    } on InvalidUpdatePackage catch (e) {
-      debugPrint('Update rejected: $e');
-      phase = UpdatePhase.failed;
-      received = 0;
-      try {
-        await _rememberRejected(info.filename(platform)!);
-      } finally {
-        await downloader.removePackage(file);
-      }
+      if (_disposed) return;
+      openFailed = !await installer.openPackage(file);
+      phase = UpdatePhase.ready;
     } catch (e) {
       debugPrint('Update install: $e');
-      openFailed = manual || android;
-      phase = android ? UpdatePhase.ready : UpdatePhase.manual;
+      openFailed = true;
+      phase = UpdatePhase.ready;
     } finally {
-      restarting = false;
       _notify();
     }
   }
@@ -549,7 +458,6 @@ class UpdateProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _restartTimer?.cancel();
     _transfer?.cancel();
     super.dispose();
   }

@@ -29,7 +29,11 @@ void main() {
       final files = root
           .listSync(recursive: true)
           .whereType<File>()
-          .map((f) => f.path.substring(root.path.length + 1))
+          .map(
+            (f) => f.path
+                .substring(root.path.length + 1)
+                .replaceAll(Platform.pathSeparator, '/'),
+          )
           .toSet();
       expect(files, assets.keys.toSet());
       for (final entry in assets.entries) {

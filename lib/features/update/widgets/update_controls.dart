@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../core/providers/update_provider.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../../theme/app_semantic_colors.dart';
@@ -29,14 +28,6 @@ ResizeImage updateDetailsIcon(BuildContext context) => ResizeImage(
       .ceil(),
 );
 
-bool desktopUpdateLayout(BuildContext context) =>
-    switch (Theme.of(context).platform) {
-      TargetPlatform.macOS ||
-      TargetPlatform.windows ||
-      TargetPlatform.linux => true,
-      _ => ResponsiveHelper.isDesktop(context),
-    };
-
 Color updatePanelSurface(BuildContext context) {
   final cs = Theme.of(context).colorScheme;
   const graphite = Color(0xff2a2a2b);
@@ -57,7 +48,6 @@ Color updatePanelFill(BuildContext context) {
 }
 
 const updateSheetRadius = BorderRadius.vertical(top: Radius.circular(28));
-const updateDialogRadius = BorderRadius.all(Radius.circular(20));
 
 String updateSize(int bytes) => '${(bytes / 1000000).toStringAsFixed(1)} MB';
 String updateProgress(UpdateProvider u) =>
@@ -102,7 +92,6 @@ class UpdateButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final desktop = desktopUpdateLayout(context);
     final (background, foreground) = switch ((primary, tonal, outlineColor)) {
       (_, _, final Color color) => (Colors.transparent, color),
       (true, _, _) => (cs.primary, cs.onPrimary),
@@ -114,18 +103,11 @@ class UpdateButton extends StatelessWidget {
         ),
       ),
     };
-    final (height, radius, fontSize, padding) = switch ((
-      card,
-      dense,
-      wide,
-      desktop,
-    )) {
-      (true, _, _, true) => (28.0, 14.0, 12.0, 12.0),
-      (true, _, _, false) => (36.0, 18.0, 14.0, 16.0),
-      (_, true, _, _) => (32.0, 12.0, 14.0, 14.0),
-      (_, _, true, _) => (48.0, 14.0, 16.0, 16.0),
-      (_, _, _, true) => (36.0, 12.0, 14.0, primary || tonal ? 16.0 : 8.0),
-      (_, _, _, false) => (44.0, 12.0, 15.0, primary || tonal ? 16.0 : 8.0),
+    final (height, radius, fontSize, padding) = switch ((card, dense, wide)) {
+      (true, _, _) => (36.0, 18.0, 14.0, 16.0),
+      (_, true, _) => (32.0, 12.0, 14.0, 14.0),
+      (_, _, true) => (48.0, 14.0, 16.0, 16.0),
+      _ => (44.0, 12.0, 15.0, primary || tonal ? 16.0 : 8.0),
     };
     final glyph = icon == null
         ? null

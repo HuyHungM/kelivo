@@ -7,7 +7,6 @@ import 'package:provider/provider.dart';
 import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
-import 'package:Kelivo/desktop/desktop_settings_page.dart';
 import 'package:Kelivo/features/provider/pages/provider_detail_page.dart';
 import 'package:Kelivo/features/provider/widgets/provider_test_details.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
@@ -31,38 +30,18 @@ class _Chat extends ChatService {
   }
 }
 
-class _PendingTestClient extends Fake implements HttpClient {
-  final release = Completer<void>();
-  bool started = false;
-
-  @override
-  Future<HttpClientRequest> openUrl(String method, Uri url) async {
-    started = true;
-    await release.future;
-    throw const HttpException('HTTP 403 Old request');
-  }
-
-  @override
-  Duration? connectionTimeout;
-  @override
-  set idleTimeout(Duration value) {}
-  @override
-  void close({bool force = false}) {}
-}
-
 const _id = 'TestProvider';
 const _models = ['Vendor/Alpha', 'Vendor/Beta', 'Vendor/Gamma'];
 
 Future<(SettingsProvider, _Chat)> _mount(
   WidgetTester tester, {
-  bool desktop = false,
   bool config = false,
   double width = 390,
   Map<String, dynamic> modelOverrides = const {
     'Vendor/Beta': {'contextWindow': 32768},
   },
 }) async {
-  tester.view.physicalSize = Size(desktop ? 960 : width, 850);
+  tester.view.physicalSize = Size(width, 850);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final preferences = createBusinessTestPreferences();
@@ -97,18 +76,11 @@ Future<(SettingsProvider, _Chat)> _mount(
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('en'),
         builder: (context, child) => AppSnackBarOverlay(child: child!),
-        home: desktop
-            ? const Scaffold(
-                body: DesktopProviderDetailPane(
-                  providerKey: _id,
-                  displayName: 'My relay',
-                ),
-              )
-            : ProviderDetailPage(
-                keyName: _id,
-                displayName: 'My relay',
-                initialTabIndex: config ? 0 : 1,
-              ),
+        home: ProviderDetailPage(
+          keyName: _id,
+          displayName: 'My relay',
+          initialTabIndex: config ? 0 : 1,
+        ),
       ),
     ),
   );
@@ -442,26 +414,6 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  testWidgets('desktop filters by display name, model key and upstream ID', (
-    tester,
-  ) async {
-    await _mount(
-      tester,
-      desktop: true,
-      modelOverrides: {
-        _models[1]: {'name': 'Writer', 'apiModelId': 'gateway/route-2'},
-      },
-    );
-    await _tap(tester, find.byKey(const ValueKey('search-icon')));
-    final field = find.byKey(const ValueKey('search-field'));
-    for (final query in ['wriTer', 'BeTa', 'ROUTE-2']) {
-      await tester.enterText(field, query);
-      await tester.pumpAndSettle();
-      expect(find.text('Writer'), findsOneWidget);
-      expect(find.text(_models.first), findsNothing);
-    }
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
-
   testWidgets('fal search matches curated names and saved endpoint names', (
     tester,
   ) async {
@@ -632,105 +584,5 @@ void main() {
       expect(find.text('Deselect all'), findsOneWidget);
       expect(settings.getProviderConfig(_id).models, _models);
     },
-  );
-
-  testWidgets(
-    'desktop minus cleans references and offers undo above the pane',
-    (tester) async {
-      final (settings, chat) = await _mount(tester, desktop: true);
-      final remove = find.byKey(
-        ValueKey('desktop-provider-model-remove-${_models[1]}'),
-      );
-      await _tap(tester, remove);
-      expect(settings.getProviderConfig(_id).models, [
-        _models.first,
-        _models.last,
-      ]);
-      expect(chat.cleared, [(_id, _models[1])]);
-      expect(find.text('Removed Vendor/Beta'), findsOneWidget);
-      await _tap(tester, find.text('Undo'));
-      expect(settings.getProviderConfig(_id).models, _models);
-      expect(settings.getProviderConfig(_id).modelOverrides[_models[1]], {
-        'contextWindow': 32768,
-      });
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
-
-  testWidgets(
-    'desktop ignores an older result when the test model changes mid-request',
-    (tester) async {
-      await _mount(tester, desktop: true);
-      await _tap(tester, find.byTooltip('Test'));
-      await _tap(tester, find.text('Select Model'));
-      await _tap(tester, find.text(_models.first).hitTestable().last);
-      Finder inDialog(Finder f) =>
-          find.descendant(of: find.byType(Dialog), matching: f);
-      final button = inDialog(find.text('Test'));
-      final client = _PendingTestClient();
-      await HttpOverrides.runZoned(() async {
-        await tester.tap(button);
-        await tester.pump();
-      }, createHttpClient: (_) => client);
-      expect(client.started, isTrue);
-      await tester.tap(inDialog(find.text(_models.first)));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      await _tap(tester, find.text(_models[1]).hitTestable().last);
-      await _tapFailingRequest(tester, button);
-      client.release.complete();
-      await tester.pumpAndSettle();
-      expect(find.textContaining('403'), findsNothing);
-      expect(inDialog(find.textContaining('401')), findsWidgets);
-      await _tap(tester, find.text('Cancel'));
-      expect(find.textContaining('401'), findsOneWidget);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
-
-  testWidgets(
-    'desktop test result remains next to Test after closing the dialog',
-    (tester) async {
-      const name = 'My Writer';
-      final (settings, _) = await _mount(
-        tester,
-        desktop: true,
-        modelOverrides: {
-          _models.first: {'name': name},
-        },
-      );
-      await _tap(tester, find.byTooltip('Test'));
-      await _tap(tester, find.text('Select Model'));
-      await _tap(tester, find.text(name).hitTestable().last);
-      expect(
-        find.descendant(of: find.byType(Dialog), matching: find.text(name)),
-        findsOneWidget,
-      );
-      await _tapFailingRequest(
-        tester,
-        find.descendant(of: find.byType(Dialog), matching: find.text('Test')),
-      );
-      await _tap(tester, find.text('Cancel'));
-      expect(find.byType(Dialog), findsNothing);
-      expect(find.text(name), findsNWidgets(2)); // Model list and test result.
-      await settings.setProviderConfig(
-        _id,
-        settings
-            .getProviderConfig(_id)
-            .copyWith(
-              modelOverrides: {
-                _models.first: {'name': 'Renamed'},
-              },
-            ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Renamed'), findsNWidgets(2));
-      expect(find.text('Test failed'), findsOneWidget);
-      expect(
-        tester.getCenter(find.text('Test failed')).dy,
-        closeTo(tester.getCenter(find.text('Test')).dy, 3),
-      );
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 }

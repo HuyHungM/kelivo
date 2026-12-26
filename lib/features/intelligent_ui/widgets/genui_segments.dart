@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:Kelivo/shared/responsive/screen_type_helper.dart';
 import 'genui_theme.dart';
 
 /// Compact painted segments with independent, full-sized touch targets.
@@ -32,10 +31,7 @@ class GenUiSegments extends StatelessWidget {
               (style.height ?? 1.3) +
           10,
     );
-    final touchHeight = math.max(
-      ResponsiveHelper.isDesktop(context) ? 32.0 : 44.0,
-      visualHeight,
-    );
+    final touchHeight = math.max(44.0, visualHeight);
     final inset = (touchHeight - visualHeight) / 2;
     final radius = BorderRadius.circular(theme.controlRadius);
     Widget segment(int i) => Semantics(

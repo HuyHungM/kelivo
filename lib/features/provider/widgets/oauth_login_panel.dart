@@ -47,6 +47,7 @@ class OAuthLoginPanel extends StatefulWidget {
     super.key,
     this.provider,
     this.providerId,
+    this.onLoginChanged,
     this.onConnected,
     this.onViewDetails,
     this.autoStart = false,
@@ -56,6 +57,9 @@ class OAuthLoginPanel extends StatefulWidget {
   final ProviderOAuthService? service;
   final OAuthProvider? provider;
   final String? providerId;
+
+  /// Keep the panel mounted while login runs or its error is visible.
+  final ValueChanged<bool>? onLoginChanged;
   final ValueChanged<ProviderConfig>? onConnected;
   final ValueChanged<String>? onViewDetails;
 
@@ -96,6 +100,15 @@ class _OAuthLoginPanelState extends State<OAuthLoginPanel> {
   Future<void> _login(OAuthProvider provider, {bool? deviceCode}) async {
     if (_active != null) return;
     final cancellation = OAuthCancellation();
+    if (provider == OAuthProvider.nous) {
+      unawaited(
+        cancellation.whenSaving.then((_) {
+          if (mounted && identical(cancellation, _cancellation)) {
+            setState(() => _prompt = null);
+          }
+        }),
+      );
+    }
     final useDeviceCode =
         deviceCode ??
         (provider != OAuthProvider.chatgpt && provider != OAuthProvider.claude);
@@ -108,6 +121,7 @@ class _OAuthLoginPanelState extends State<OAuthLoginPanel> {
       _invalidAuthorizationCode = false;
       _cancellation = cancellation;
     });
+    widget.onLoginChanged?.call(true);
     try {
       final connected = await _service.login(
         provider: provider,
@@ -139,6 +153,8 @@ class _OAuthLoginPanelState extends State<OAuthLoginPanel> {
           _cancellation = null;
           _switchingToDeviceCode = false;
         });
+        // A failed save can report its error before settings rolls back.
+        if (_error == null) widget.onLoginChanged?.call(false);
         if (switchToDeviceCode) {
           unawaited(_login(OAuthProvider.chatgpt, deviceCode: true));
         }
@@ -182,6 +198,7 @@ class _OAuthLoginPanelState extends State<OAuthLoginPanel> {
     final l = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     if (_active case final active?) {
+      final saving = _cancellation!.isSaving;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 8),
         child: Column(
@@ -193,7 +210,7 @@ class _OAuthLoginPanelState extends State<OAuthLoginPanel> {
             ),
             const SizedBox(height: 20),
             Text(
-              l.oauthWaiting(active.displayName),
+              saving ? l.oauthSaving : l.oauthWaiting(active.displayName),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 17,
@@ -202,6 +219,10 @@ class _OAuthLoginPanelState extends State<OAuthLoginPanel> {
             ),
             const SizedBox(height: 20),
             if (_prompt?.userCode case final code?) ...[
+              if (_prompt?.verificationUri case final uri?) ...[
+                SelectableText(uri.toString(), textAlign: TextAlign.center),
+                const SizedBox(height: 12),
+              ],
               Text(
                 l.oauthCodeHint,
                 style: TextStyle(
@@ -294,12 +315,13 @@ class _OAuthLoginPanelState extends State<OAuthLoginPanel> {
               ),
               const SizedBox(height: 12),
             ],
-            IosTileButton(
-              label: l.oauthCancel,
-              icon: LucideIcons.x,
-              foregroundColor: cs.error,
-              onTap: _cancel,
-            ),
+            if (!saving)
+              IosTileButton(
+                label: l.oauthCancel,
+                icon: LucideIcons.x,
+                foregroundColor: cs.error,
+                onTap: _cancel,
+              ),
           ],
         ),
       );
@@ -401,6 +423,7 @@ class _OAuthLoginPanelState extends State<OAuthLoginPanel> {
                               OAuthProvider.grok => 'xAI',
                               OAuthProvider.kimi => 'Kimi Code',
                               OAuthProvider.claude => 'Claude Code',
+                              OAuthProvider.nous => 'Hermes',
                             },
                             style: TextStyle(
                               fontSize: 12,

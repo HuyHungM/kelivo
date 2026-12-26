@@ -37,7 +37,7 @@ void main() {
 
   for (final (platform, size, fontScale) in [
     (TargetPlatform.iOS, const Size(390, 700), 1.0),
-    (TargetPlatform.macOS, const Size(1100, 760), 1.8),
+    (TargetPlatform.android, const Size(1200, 900), 1.8),
   ]) {
     testWidgets(
       'opening browser history stays at the bottom on ${platform.name}',

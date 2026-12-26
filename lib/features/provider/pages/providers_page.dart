@@ -1,4 +1,3 @@
-import 'oauth_provider_detail_page.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../icons/lucide_adapter.dart';
@@ -457,10 +456,9 @@ class _ProvidersPageState extends State<ProvidersPage> {
               onSelectAll: () {
                 setState(() {
                   // Select all deletable (non-built-in) providers
-                  final baseKeys = {for (final p in base) p.keyName};
                   final deletable = [
                     for (final key in visibleProviderKeys)
-                      if (!baseKeys.contains(key)) key,
+                      if (!SettingsProvider.isBuiltInProvider(key)) key,
                   ];
                   final allSelected =
                       deletable.isNotEmpty &&
@@ -496,52 +494,8 @@ class _ProvidersPageState extends State<ProvidersPage> {
   }
 
   List<_Provider> _providers({required AppLocalizations l10n}) => [
-    _p('OpenAI', 'OpenAI', enabled: true, models: 0),
-    _p('Gemini', 'Gemini', enabled: true, models: 0),
-    _p('STA1N API', 'STA1N API', enabled: false, models: 0),
     _p('OpenRouter', 'OpenRouter', enabled: true, models: 0),
-    _p('KelivoIN', 'KelivoIN', enabled: true, models: 0),
-    _p('10dian-API', '10dian-API', enabled: false, models: 0),
-    _p('Sean AI', 'Sean AI', enabled: true, models: 0),
-    _p('DeepSeek', 'DeepSeek', enabled: false, models: 0),
-    _p(
-      l10n.providersPageSiliconFlowName,
-      'SiliconFlow',
-      enabled: true,
-      models: 0,
-    ),
-    _p('AIhubmix', 'AIhubmix', enabled: false, models: 0),
-    _p('LAYSO AI', 'LAYSO AI', enabled: false, models: 0),
-    _p('x6.ai', 'x6.ai', enabled: false, models: 0),
-    _p('随想AI中转站', '随想AI中转站', enabled: false, models: 0),
-    _p('Mumu API', 'Mumu API', enabled: false, models: 0),
-    _p('芯云', '芯云', enabled: false, models: 0),
-    _p('MaruCode', 'MaruCode', enabled: false, models: 0),
-    _p('砂糖酒馆', '砂糖酒馆', enabled: false, models: 0),
-    _p('Vercel AI Gateway', 'Vercel', enabled: false, models: 0),
-    _p(l10n.providersPageAliyunName, 'Aliyun', enabled: false, models: 0),
-    _p(l10n.providersPageZhipuName, 'Zhipu AI', enabled: false, models: 0),
-    _p('Claude', 'Claude', enabled: false, models: 0),
-    // _p(zh ? '腾讯混元' : 'Hunyuan', 'Hunyuan', enabled: false, models: 0),
-    // _p('InternLM', 'InternLM', enabled: true, models: 0),
-    // _p('Kimi', 'Kimi', enabled: false, models: 0),
-    _p('Grok', 'Grok', enabled: false, models: 0),
-    // _p('302.AI', '302.AI', enabled: false, models: 0),
-    // _p(zh ? '阶跃星辰' : 'StepFun', 'StepFun', enabled: false, models: 0),
-    // _p('MiniMax', 'MiniMax', enabled: true, models: 0),
-    _p(l10n.providersPageByteDanceName, 'ByteDance', enabled: false, models: 0),
-    _p('fal', 'fal', enabled: false, models: 0),
-    // _p(zh ? '豆包' : 'Doubao', 'Doubao', enabled: true, models: 0),
-    // _p(zh ? '阿里云' : 'Alibaba Cloud', 'Alibaba Cloud', enabled: true, models: 0),
-    // _p('Meta', 'Meta', enabled: false, models: 0),
-    // _p('Mistral', 'Mistral', enabled: true, models: 0),
-    // _p('Perplexity', 'Perplexity', enabled: true, models: 0),
-    // _p('Cohere', 'Cohere', enabled: true, models: 0),
-    // _p('Gemma', 'Gemma', enabled: true, models: 0),
-    // _p('Cloudflare', 'Cloudflare', enabled: true, models: 0),
-    //  _p('AIHubMix', 'AIHubMix', enabled: false, models: 0),
-    // _p('Ollama', 'Ollama', enabled: true, models: 0),
-    // _p('GitHub', 'GitHub', enabled: false, models: 0),
+    _p('OpenCode Free', 'OpenCode Free', enabled: true, models: 0),
   ];
 
   List<_ProviderGroupingRowVM> _buildProviderGroupingRows({
@@ -686,10 +640,8 @@ class _ProvidersPageState extends State<ProvidersPage> {
     final assistantProvider = context.read<AssistantProvider>();
     final settingsProvider = context.read<SettingsProvider>();
     final chatService = context.read<ChatService>();
-    // Skip built-in providers (default ones)
-    final builtInKeys = {for (final p in _providers(l10n: l10n)) p.keyName};
     final keysToDelete = _selected
-        .where((k) => !builtInKeys.contains(k))
+        .where((key) => !SettingsProvider.isBuiltInProvider(key))
         .toList(growable: false);
 
     if (keysToDelete.isEmpty) {
@@ -1269,6 +1221,7 @@ class _ProviderRow extends StatelessWidget {
 
     final needsLogin =
         cfg.isOAuth &&
+        !cfg.hasAuthConflict &&
         (cfg.oauthCredentials == null || cfg.oauthCredentials!.requiresLogin);
     final statusBg = needsLogin
         ? cs.error.withValues(alpha: .12)
@@ -1289,12 +1242,11 @@ class _ProviderRow extends StatelessWidget {
         } else {
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => cfg.isOAuth
-                  ? OAuthProviderDetailPage(providerId: provider.keyName)
-                  : ProviderDetailPage(
-                      keyName: provider.keyName,
-                      displayName: provider.name,
-                    ),
+              builder: (context) => ProviderDetailPage.forProvider(
+                context,
+                keyName: provider.keyName,
+                displayName: provider.name,
+              ),
             ),
           );
         }

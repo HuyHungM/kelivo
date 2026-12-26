@@ -604,7 +604,7 @@ void main() {
   });
 
   previewTest(
-    'a hidden desktop pane does not capture background load completion',
+    'a hidden browser viewport does not capture background load completion',
     (tester) async {
       final tab = await service.createTab(url: 'https://one.example');
       var index = 0;

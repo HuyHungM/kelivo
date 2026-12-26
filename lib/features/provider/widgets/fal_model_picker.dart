@@ -16,16 +16,14 @@ import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/model_tag_wrap.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/snackbar.dart';
-import '../../../theme/app_semantic_colors.dart';
 import '../../../utils/brand_assets.dart';
 import '../../media/widgets/creation_controls.dart';
 import 'fal_catalog_notice.dart';
 
 Future<void> showFalModelPicker(
   BuildContext context,
-  ProviderConfig config, {
-  required bool desktop,
-}) async {
+  ProviderConfig config,
+) async {
   final lifetime = CancelToken();
   final client = providerHttpClient(
     config,
@@ -35,35 +33,24 @@ Future<void> showFalModelPicker(
   );
   final picker = FalModelPicker(
     config: config,
-    desktop: desktop,
     catalog: FalModelDiscovery.forProvider(client, config),
   );
   try {
-    if (desktop) {
-      await showDialog<void>(
-        context: context,
-        builder: (context) => Dialog(
-          backgroundColor: context.overlaySurface,
-          child: SizedBox(width: 590, height: 580, child: picker),
+    await showFormSheet<void>(
+      context,
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-      );
-    } else {
-      await showFormSheet<void>(
-        context,
-        builder: (context) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: SafeArea(
-            top: false,
-            child: SizedBox(
-              height: MediaQuery.sizeOf(context).height * .72,
-              child: picker,
-            ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * .72,
+            child: picker,
           ),
         ),
-      );
-    }
+      ),
+    );
   } finally {
     lifetime.cancel();
     client.close();
@@ -74,11 +61,9 @@ class FalModelPicker extends StatefulWidget {
   const FalModelPicker({
     super.key,
     required this.config,
-    required this.desktop,
     required this.catalog,
   });
   final ProviderConfig config;
-  final bool desktop;
   final FalModelDiscovery catalog;
   @override
   State<FalModelPicker> createState() => _FalModelPickerState();
@@ -256,7 +241,7 @@ class _FalModelPickerState extends State<FalModelPicker> {
           ),
           CreationSearchBox(
             hint: l10n.providerDetailPageFilterHint,
-            mobile: !widget.desktop,
+            mobile: true,
             onChanged: _search,
           ),
           const SizedBox(height: 8),

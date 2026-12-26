@@ -1015,9 +1015,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get assistantEditClearButton => 'Temizle';
 
   @override
-  String get desktopNavChatTooltip => 'Sohbet';
-
-  @override
   String get desktopNavTranslateTooltip => 'Çeviri';
 
   @override
@@ -1027,13 +1024,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get desktopNavGlobalSearchTooltip => 'Genel Arama';
 
   @override
-  String get desktopNavThemeToggleTooltip => 'Tema';
-
-  @override
   String get desktopNavSettingsTooltip => 'Ayarlar';
-
-  @override
-  String get desktopAvatarMenuUseEmoji => 'Emoji kullan';
 
   @override
   String get cameraPermissionDeniedMessage =>
@@ -1041,12 +1032,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get openSystemSettings => 'Ayarları Aç';
-
-  @override
-  String get desktopAvatarMenuChangeFromImage => 'Görselden değiştir…';
-
-  @override
-  String get desktopAvatarMenuReset => 'Avatarı sıfırla';
 
   @override
   String get assistantEditAvatarChooseImage => 'Görsel Seç';
@@ -1533,21 +1518,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get assistantSettingsAddSheetSave => 'Kaydet';
-
-  @override
-  String get desktopAssistantsListTitle => 'Asistanlar';
-
-  @override
-  String get desktopSidebarTabAssistants => 'Asistanlar';
-
-  @override
-  String get desktopSidebarTabTopics => 'Konular';
-
-  @override
-  String get desktopTrayMenuShowWindow => 'Pencereyi Göster';
-
-  @override
-  String get desktopTrayMenuExit => 'Çıkış';
 
   @override
   String get hotkeyToggleAppVisibility => 'Uygulamayı Göster/Gizle';
@@ -3463,6 +3433,21 @@ class AppLocalizationsTr extends AppLocalizations {
   String get chatInputBarMoreTooltip => 'Ekle';
 
   @override
+  String get chatInputBarAttachmentsTooltip => 'Ekle';
+
+  @override
+  String get chatInputBarActionsMoreTooltip => 'Daha fazla';
+
+  @override
+  String get chatInputBarSendTooltip => 'Mesaj gönder';
+
+  @override
+  String get chatInputBarStopTooltip => 'Oluşturmayı durdur';
+
+  @override
+  String get chatInputBarQueueTooltip => 'Mesajı sıraya ekle';
+
+  @override
   String get chatInputBarVoiceInputTooltip => 'Sesli giriş';
 
   @override
@@ -5287,15 +5272,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get shareProviderSheetShareButton => 'Paylaş';
 
   @override
-  String get desktopProviderContextMenuShare => 'Paylaş';
-
-  @override
-  String get desktopProviderShareCopyText => 'Kodu kopyala';
-
-  @override
-  String get desktopProviderShareCopyQr => 'QR kodu kopyala';
-
-  @override
   String get providerDetailPageApiBaseUrlLabel => 'API Temel URL\'si';
 
   @override
@@ -6198,23 +6174,6 @@ class AppLocalizationsTr extends AppLocalizations {
       'Otomatik olarak Konulara geç';
 
   @override
-  String get desktopDisplaySettingsFullWidthChatTitle =>
-      'Tam genişlikte sohbet';
-
-  @override
-  String get desktopDisplaySettingsFullWidthChatSubtitle =>
-      'Mesajları ve giriş kutusunu sohbet alanını dolduracak şekilde genişlet.';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionTitle => 'Konu konumu';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionLeft => 'Sol';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionRight => 'Sağ';
-
-  @override
   String get displaySettingsPageNewChatOnLaunchSubtitle =>
       'Başlatmada otomatik olarak yeni sohbet oluştur';
 
@@ -6254,9 +6213,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get displaySettingsPageThemeColorTitle => 'Tema Rengi';
 
   @override
-  String get desktopSettingsFontsTitle => 'Yazı Tipleri';
-
-  @override
   String get linuxHideTitleBarTitle => 'Sistem başlık çubuğunu gizle';
 
   @override
@@ -6269,20 +6225,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get desktopShowWindowPinButton => 'Pencere sabitleme düğmesini göster';
-
-  @override
-  String get desktopShowWindowPinButtonDescription =>
-      'Sabitleme, düğmeyi gizleseniz bile siz sabitlemeyi kaldırana veya Kelivo\'dan çıkana kadar sürer.';
-
-  @override
-  String get desktopPinWindow => 'Pencereyi üstte tut';
-
-  @override
-  String get desktopUnpinWindow => 'Pencere sabitlemesini kaldır';
-
-  @override
-  String get desktopWindowPinError =>
-      'Pencerenin her zaman üstte olma durumu değiştirilemedi.';
 
   @override
   String get linuxHideTitleBarDescription =>
@@ -6303,19 +6245,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'Kapatırken tepsiye küçült';
 
   @override
-  String get desktopFontAppLabel => 'Uygulama Yazı Tipi';
-
-  @override
-  String get desktopFontCodeLabel => 'Kod Yazı Tipi';
-
-  @override
   String get desktopFontFamilySystemDefault => 'Sistem Varsayılanı';
 
   @override
   String get desktopFontFamilyMonospaceDefault => 'Eş aralıklı';
-
-  @override
-  String get desktopFontFilterHint => 'Yazı tiplerini filtrele…';
 
   @override
   String get displaySettingsPageAppFontTitle => 'Uygulama Yazı Tipi';
@@ -6332,9 +6265,6 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get fontPickerImportFailed =>
       'Bu yazı tipi uygulanamadı. Geçerli bir TTF veya OTF dosyası seçin.';
-
-  @override
-  String get desktopFontLoading => 'Yazı tipleri yükleniyor…';
 
   @override
   String get displaySettingsPageFontLocalFileLabel => 'Yerel dosya';
@@ -7904,10 +7834,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get assistantEditPresetRoleAssistant => 'Asistan';
 
   @override
-  String get desktopTtsPleaseAddProvider =>
-      'Lütfen önce bir TTS sağlayıcısı ekleyin';
-
-  @override
   String get settingsPageNetworkProxy => 'Ağ Proxy\'si';
 
   @override
@@ -8027,10 +7953,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String autoRetryCountdown(int seconds, int attempt, int maxRetries) {
     return 'Yeniden denemeye $seconds sn ($attempt/$maxRetries)';
   }
-
-  @override
-  String get desktopShowProviderInModelCapsule =>
-      'Model kapsülünde sağlayıcıyı göster';
 
   @override
   String get messageWebViewOpenInBrowser => 'Tarayıcıda Aç';
@@ -11471,12 +11393,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get terminalTitle => 'Terminal';
-
-  @override
-  String get terminalOpenInSystem => 'Sistem terminalinde aç';
-
-  @override
-  String get terminalHostDirectory => 'Ana makine dizini';
 
   @override
   String get terminalBindWorkspaceFirst => 'Önce bir çalışma alanı bağlayın';
@@ -18113,28 +18029,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get workspaceEnvNativeShellSave => 'Kaydet';
 
   @override
-  String get desktopAutostartTitle => 'Başlangıçta başlat';
-
-  @override
-  String get desktopAutostartDescription =>
-      'Bu bilgisayarda oturum açtığınızda Kelivo\'yu başlat.';
-
-  @override
-  String get desktopAutostartHiddenTitle => 'Otomatik başlatmada tepsiye gizle';
-
-  @override
-  String get desktopAutostartHiddenDescription =>
-      'Başlangıçta başlatma ve tepsi simgesi gerektirir. Kelivo\'yu elle açtığınızda pencere yine görünür.';
-
-  @override
-  String get desktopAutostartUnsupported =>
-      'Başlangıçta başlatma için macOS 13 veya üstü gerekir.';
-
-  @override
-  String get desktopAutostartError =>
-      'Başlangıç ayarı uygulanamadı. Sistem başlangıç veya oturum açma öğeleri ayarlarında bu uygulamayı kontrol edip tekrar deneyin.';
-
-  @override
   String get compressionOutputBudget => 'Toplam çıktı sınırı (token)';
 
   @override
@@ -18586,9 +18480,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get backupAutoDestinationS3 => 'S3';
 
   @override
-  String get backupAutoDestinationLocal => 'Yerel klasör';
-
-  @override
   String get backupAutoNeedRemoteHint => 'Önce WebDAV veya S3 ayarlayın.';
 
   @override
@@ -18618,9 +18509,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get backupAutoLocalRetentionUnlimited => 'Sınır yok';
-
-  @override
-  String get backupAutoLocalNow => 'Şimdi bu klasöre yedekle';
 
   @override
   String get backupAutoLocalDirUnavailable =>

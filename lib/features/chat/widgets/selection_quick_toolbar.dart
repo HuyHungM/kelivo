@@ -1,13 +1,11 @@
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../theme/app_font_weights.dart';
 import '../../../theme/app_semantic_colors.dart';
 
-String get quoteKeyboardHint =>
-    defaultTargetPlatform == TargetPlatform.macOS ? '⌘L' : 'Ctrl+L';
+String get quoteKeyboardHint => 'Ctrl+L';
 
 class SelectionQuickToolbar extends StatelessWidget {
   const SelectionQuickToolbar({

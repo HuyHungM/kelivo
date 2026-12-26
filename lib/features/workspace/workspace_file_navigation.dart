@@ -14,11 +14,8 @@ import '../../icons/lucide_adapter.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/widgets/ios_tactile.dart';
 import '../../shared/widgets/snackbar.dart';
-import '../settings/widgets/custom_theme_widgets.dart';
 import 'widgets/files/file_browser.dart';
-import 'widgets/files/file_browser_ops.dart';
 import 'widgets/preview/file_preview.dart';
-import 'workspace_layout.dart';
 import '../browser/browser_navigation.dart';
 import 'workspace_navigation.dart';
 
@@ -117,8 +114,7 @@ Future<void> openWorkspaceLinkedFile(
   };
   if (entry is File &&
       parsed?.kind == KelivoLinkKind.workspaceFile &&
-      ['.html', '.htm'].contains(p.extension(entry.path).toLowerCase()) &&
-      !Platform.isLinux) {
+      ['.html', '.htm'].contains(p.extension(entry.path).toLowerCase())) {
     try {
       await openBrowserPage(
         context,
@@ -180,8 +176,7 @@ Future<void> _showDirectory(
               ?.guestPath,
   );
   final useGuestPaths =
-      WorkspaceModelPaths.useGuestPaths &&
-      (link.conversationId == null || link.conversationId == currentId);
+      link.conversationId == null || link.conversationId == currentId;
   final name = title ?? p.basename(directory.path);
   final browser = FileBrowser(
     root: directory,
@@ -194,21 +189,6 @@ Future<void> _showDirectory(
           )
         : host,
   );
-  if (useDesktopWorkspaceLayout(context)) {
-    return showAppDialog<void>(
-      context,
-      maxWidth: 760,
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.8,
-        child: Column(
-          children: [
-            AppDialogHeader(title: name),
-            Expanded(child: browser),
-          ],
-        ),
-      ),
-    );
-  }
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (context) => Scaffold(

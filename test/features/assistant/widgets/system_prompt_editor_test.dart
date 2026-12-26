@@ -170,7 +170,7 @@ void main() {
       expect(await draft.snapshot(), '');
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(
@@ -212,7 +212,7 @@ void main() {
       expect(await draft.snapshot() == window, isTrue);
       expect(draft.pageCount, 1);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(
@@ -250,7 +250,7 @@ void main() {
       expect(await draft.snapshot() == source, isTrue);
       expect(draft.field.selection.isCollapsed, isTrue);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('a paste that creates the first page boundary is undoable', (
@@ -270,7 +270,7 @@ void main() {
     expect(await draft.snapshot(), 'old');
     await chord(tester, LogicalKeyboardKey.keyZ, shift: true);
     expect(await draft.snapshot() == large, isTrue);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('automatic splitting waits for an IME composition-only commit', (
     tester,

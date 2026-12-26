@@ -97,7 +97,7 @@ void main() {
       await _drag(tester, reverse ? end : start, reverse ? start : end);
       expect(selected, expected, reason: 'reverse=$reverse');
     }
-  }, variant: TargetPlatformVariant.desktop());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('touch selection crosses a code block', (tester) async {
     const source = 'Before\n\n```text\n  alpha\n    beta\n```\n\nAfter';

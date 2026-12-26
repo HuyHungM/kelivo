@@ -23,7 +23,7 @@ void main() {
     if (await tmp.exists()) await tmp.delete(recursive: true);
   });
 
-  group('sandboxed', () {
+  group('guest paths', () {
     late WorkspacePaths paths;
 
     setUp(() {
@@ -35,7 +35,6 @@ void main() {
     });
 
     test('maps guest prefixes and relative paths', () {
-      expect(paths.sandboxed, isTrue);
       expect(paths.modelRoot, '/workspace');
       expect(paths.modelSessionDir, '/chat');
       expect(paths.modelSkillsDir, '/skills');
@@ -120,93 +119,6 @@ void main() {
     });
   });
 
-  group('native', () {
-    late WorkspacePaths paths;
-
-    setUp(() {
-      paths = WorkspacePaths.native(
-        workspaceHostRoot: workspace.path,
-        sessionHostDir: session.path,
-        skillsHostDir: skills.path,
-      );
-    });
-
-    test('uses real host paths and classifies zones', () {
-      expect(paths.sandboxed, isFalse);
-      expect(paths.modelRoot, p.canonicalize(workspace.path));
-      expect(paths.mounts, isEmpty);
-
-      final inside = paths.resolve('lib/a.dart', cwd: workspace.path);
-      expect(inside.zone, WorkspaceZone.workspace);
-      expect(
-        inside.hostPath,
-        p.canonicalize(p.join(workspace.path, 'lib', 'a.dart')),
-      );
-      expect(inside.modelPath, inside.hostPath);
-
-      final chat = paths.resolve(
-        p.join(session.path, 'outputs', 'x.txt'),
-        cwd: workspace.path,
-      );
-      expect(chat.zone, WorkspaceZone.chat);
-
-      final skill = paths.resolve(
-        p.join(skills.path, 'x'),
-        cwd: workspace.path,
-      );
-      expect(skill.zone, WorkspaceZone.skills);
-
-      final outside = paths.resolve('/etc/passwd', cwd: workspace.path);
-      expect(outside.zone, WorkspaceZone.outside);
-      expect(WorkspacePaths.isWritableZone(outside.zone), isFalse);
-    });
-
-    test('normalizes native outside traversal for the authorization layer', () {
-      final climb = List.filled(
-        p.split(workspace.path).length + 2,
-        '..',
-      ).join('/');
-      expect(
-        paths.resolve('$climb/etc', cwd: workspace.path).zone,
-        WorkspaceZone.outside,
-      );
-    });
-
-    test('normalizeCwd keeps native external paths for authorization', () {
-      expect(paths.normalizeCwd(null), p.canonicalize(workspace.path));
-      expect(
-        paths.normalizeCwd(p.join(session.path, 'out')),
-        p.canonicalize(p.join(session.path, 'out')),
-      );
-      final climb = List<String>.filled(24, '..').join('/');
-      expect(paths.normalizeCwd('$climb/etc'), p.canonicalize('/etc'));
-    });
-
-    test('system temp is outside the conversation temporary zone', () {
-      expect(paths.tmpHostRoot, p.join(session.path, 'tmp'));
-      expect(
-        paths.resolve('../x.txt', cwd: workspace.path).zone,
-        WorkspaceZone.outside,
-      );
-    });
-
-    test('allows .. that stays inside the workspace zone', () {
-      final resolved = paths.resolve('sub/../file.txt', cwd: workspace.path);
-      expect(resolved.zone, WorkspaceZone.workspace);
-      expect(
-        resolved.hostPath,
-        p.canonicalize(p.join(workspace.path, 'file.txt')),
-      );
-    });
-
-    test('absolute tmp-zone path without .. resolves to tmp', () {
-      final tmpFile = p.join(paths.tmpHostRoot, 'scratch.txt');
-      final resolved = paths.resolve(tmpFile, cwd: workspace.path);
-      expect(resolved.zone, WorkspaceZone.tmp);
-      expect(resolved.hostPath, p.canonicalize(tmpFile));
-    });
-  });
-
   test(
     'resolveReal reclassifies a symlink that escapes the workspace',
     () async {
@@ -219,26 +131,6 @@ void main() {
       await link.create(outsideFile.path);
 
       final paths = IOOverrides.runZoned(
-        () => WorkspacePaths.native(
-          workspaceHostRoot: workspace.path,
-          sessionHostDir: session.path,
-          skillsHostDir: skills.path,
-        ),
-        getSystemTempDirectory: () => scratch,
-      );
-
-      final lexical = paths.resolve('escape', cwd: workspace.path);
-      expect(lexical.zone, WorkspaceZone.workspace);
-
-      final real = await paths.resolveReal('escape', cwd: workspace.path);
-      expect(real.zone, WorkspaceZone.outside);
-      expect(
-        p.canonicalize(real.hostPath),
-        p.canonicalize(await outsideFile.resolveSymbolicLinks()),
-      );
-
-      // Same escape through the sandboxed guest path.
-      final sandboxed = IOOverrides.runZoned(
         () => WorkspacePaths.sandboxed(
           workspaceHostRoot: workspace.path,
           sessionHostDir: session.path,
@@ -246,16 +138,17 @@ void main() {
         ),
         getSystemTempDirectory: () => scratch,
       );
-      final sandboxedLexical = sandboxed.resolve(
+      final lexical = paths.resolve('/workspace/escape', cwd: '/workspace');
+      expect(lexical.zone, WorkspaceZone.workspace);
+      final real = await paths.resolveReal(
         '/workspace/escape',
         cwd: '/workspace',
       );
-      expect(sandboxedLexical.zone, WorkspaceZone.workspace);
-      final sandboxedReal = await sandboxed.resolveReal(
-        '/workspace/escape',
-        cwd: '/workspace',
+      expect(real.zone, WorkspaceZone.outside);
+      expect(
+        p.canonicalize(real.hostPath),
+        p.canonicalize(await outsideFile.resolveSymbolicLinks()),
       );
-      expect(sandboxedReal.zone, WorkspaceZone.outside);
     },
   );
 }

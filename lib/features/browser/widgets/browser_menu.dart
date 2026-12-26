@@ -13,7 +13,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../core/services/haptics.dart';
 import 'browser_glass.dart';
-import 'browser_scroll_configuration.dart';
 
 enum BrowserMenuGroup { navigation, page, library, application }
 
@@ -95,7 +94,6 @@ Future<T?> showBrowserMenu<T>(
   required String title,
   required List<BrowserMenuEntry<T>> items,
   required Rect anchorRect,
-  required bool desktop,
   Widget? sourceContent,
   Rect? Function()? resolveAnchor,
   VoidCallback? onTransitionStart,
@@ -108,12 +106,12 @@ Future<T?> showBrowserMenu<T>(
     to: Navigator.of(context, rootNavigator: true).context,
   );
   final reduced = MediaQuery.disableAnimationsOf(context);
-  final contact = !desktop && heldPointer != null
+  final contact = heldPointer != null
       ? _HeldMenuPointer(heldPointer, pressPosition ?? anchorRect.center)
       : null;
   Rect lastAnchor = anchorRect;
   Rect currentAnchor(Animation<double> animation) {
-    if (desktop || animation is! _TouchMenuAnimation || !animation.reversing) {
+    if (animation is! _TouchMenuAnimation || !animation.reversing) {
       return anchorRect;
     }
     final resolved = resolveAnchor?.call();
@@ -150,7 +148,6 @@ Future<T?> showBrowserMenu<T>(
           child: _BrowserMenuPanel<T>(
             title: title,
             items: items,
-            desktop: desktop,
             sourceContent: sourceContent,
             animation: animation,
             onSelected: select,
@@ -162,7 +159,6 @@ Future<T?> showBrowserMenu<T>(
                 !_MenuPosition(
                   anchor: anchorRect,
                   insets: insets,
-                  desktop: desktop,
                   progress: 1,
                 )._below(
                   Rect.fromLTRB(
@@ -174,15 +170,12 @@ Future<T?> showBrowserMenu<T>(
                 ),
           ),
           builder: (context, child) {
-            final progress = _menuProgress(animation, desktop: desktop);
+            final progress = _menuProgress(animation);
             return CustomSingleChildLayout(
               delegate: _MenuPosition(
                 anchor: currentAnchor(animation),
                 insets: insets,
-                desktop: desktop,
-                progress: desktop || (reduced && transitionStarted)
-                    ? 1
-                    : progress,
+                progress: reduced && transitionStarted ? 1 : progress,
               ),
               child: child,
             );
@@ -191,7 +184,7 @@ Future<T?> showBrowserMenu<T>(
       },
     ),
   );
-  if (!desktop) {
+  {
     final host = context.findAncestorStateOfType<_BrowserMenuHostState>();
     if (host == null) {
       contact?.dispose();
@@ -208,24 +201,6 @@ Future<T?> showBrowserMenu<T>(
       builder: panel,
     );
   }
-  return showGeneralDialog<T>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: title,
-    // A zero-alpha barrier lets native WebViews receive macOS clicks.
-    barrierColor: const Color(0x01000000),
-    transitionDuration: Duration(milliseconds: reduced ? 0 : 110),
-    pageBuilder: (context, animation, _) => BrowserScrollConfiguration(
-      child: panel(
-        context,
-        animation,
-        (value) => Navigator.of(context).pop(value),
-        null,
-        true,
-      ),
-    ),
-    transitionBuilder: (_, _, _, child) => child,
-  );
 }
 
 /// Owns touch menus within the browser page. Its portal preserves the held
@@ -460,25 +435,19 @@ class _TouchMenuAnimation extends Animation<double>
   double get value {
     final start = _reverseStart;
     if (start == null) {
-      return _motionProgress(
-        parent.value,
-        desktop: false,
-        reverse: false,
-      ).clamp(0.0, 1.0);
+      return _motionProgress(parent.value, reverse: false).clamp(0.0, 1.0);
     }
     if (start == 0) return 0;
     final remaining = (parent.value / start).clamp(0.0, 1.0);
-    return _reverseProgress! *
-        _motionProgress(remaining, desktop: false, reverse: true);
+    return _reverseProgress! * _motionProgress(remaining, reverse: true);
   }
 }
 
-double _menuProgress(Animation<double> animation, {required bool desktop}) =>
+double _menuProgress(Animation<double> animation) =>
     animation is _TouchMenuAnimation
     ? animation.value
     : _motionProgress(
         animation.value,
-        desktop: desktop,
         reverse: animation.status == AnimationStatus.reverse,
       );
 
@@ -489,18 +458,13 @@ final _mobileSpring = SpringSimulation(
   0,
 );
 
-double _motionProgress(
-  double value, {
-  required bool desktop,
-  required bool reverse,
-}) {
+double _motionProgress(double value, {required bool reverse}) {
   if (value == 0 || value == 1) return value;
   if (reverse) {
     // Closing must respond immediately and settle at the button. Evaluating
     // the opening curve backwards would linger at full size then snap shut.
-    return 1 - _motionProgress(1 - value, desktop: desktop, reverse: false);
+    return 1 - _motionProgress(1 - value, reverse: false);
   }
-  if (desktop) return Curves.easeOutCubic.transform(value);
   // A small spatial spring, not a large scale-up of the entire overlay.
   return _mobileSpring.x(value * .25) / _mobileSpring.x(.25);
 }
@@ -509,15 +473,12 @@ class _MenuPosition extends SingleChildLayoutDelegate {
   const _MenuPosition({
     required this.anchor,
     required this.insets,
-    required this.desktop,
     required this.progress,
   });
 
   final Rect anchor;
   final EdgeInsets insets;
-  final bool desktop;
   final double progress;
-  static const double _gap = 7;
 
   Rect _available(Size size) => Rect.fromLTRB(
     insets.left,
@@ -527,16 +488,10 @@ class _MenuPosition extends SingleChildLayoutDelegate {
   );
 
   bool _below(Rect available) {
-    final below = desktop
-        ? available.bottom - anchor.bottom - _gap
-        : available.bottom - anchor.top;
-    final above = desktop
-        ? anchor.top - available.top - _gap
-        : anchor.bottom - available.top;
-    final preferred = desktop ? below : above;
-    final alternate = desktop ? above : below;
-    if (preferred >= math.min(300, available.height * .55)) return desktop;
-    return preferred >= alternate ? desktop : !desktop;
+    final below = available.bottom - anchor.top;
+    final above = anchor.bottom - available.top;
+    if (above >= math.min(300, available.height * .55)) return false;
+    return above < below;
   }
 
   @override
@@ -544,14 +499,11 @@ class _MenuPosition extends SingleChildLayoutDelegate {
     final available = _available(constraints.biggest);
     final below = _below(available);
     final space = below
-        ? available.bottom - (desktop ? anchor.bottom + _gap : anchor.top)
-        : (desktop ? anchor.top - _gap : anchor.bottom) - available.top;
-    final width = math.min(
-      desktop ? 256.0 : math.max(250.0, anchor.width),
-      available.width,
-    );
+        ? available.bottom - anchor.top
+        : anchor.bottom - available.top;
+    final width = math.min(math.max(250.0, anchor.width), available.width);
     return BoxConstraints(
-      minWidth: desktop ? width : 0,
+      minWidth: 0,
       maxWidth: width,
       maxHeight: math.max(0, math.min(available.height, math.max(80, space))),
     );
@@ -565,36 +517,26 @@ class _MenuPosition extends SingleChildLayoutDelegate {
       available.left,
       math.max(available.left, available.right - childSize.width),
     );
-    final y =
-        (below
-                ? (desktop ? anchor.bottom + _gap : anchor.top)
-                : (desktop ? anchor.top - _gap : anchor.bottom) -
-                      childSize.height)
-            .clamp(
-              available.top,
-              math.max(available.top, available.bottom - childSize.height),
-            );
+    final y = (below ? anchor.top : anchor.bottom - childSize.height).clamp(
+      available.top,
+      math.max(available.top, available.bottom - childSize.height),
+    );
     // The small lens lifts off the trigger, then settles into the panel. The
     // same spatial path brings it back to the trigger on dismissal.
-    if (!desktop) {
-      final lift = 48 * math.sin(math.pi * progress);
-      return Offset(
-        x.toDouble(),
-        (y + (below ? lift : -lift)).clamp(
-          available.top,
-          math.max(available.top, available.bottom - childSize.height),
-        ),
-      );
-    }
-    final travel = 3.0 * (1 - progress);
-    return Offset(x.toDouble(), y + (below ? -travel : travel));
+    final lift = 48 * math.sin(math.pi * progress);
+    return Offset(
+      x.toDouble(),
+      (y + (below ? lift : -lift)).clamp(
+        available.top,
+        math.max(available.top, available.bottom - childSize.height),
+      ),
+    );
   }
 
   @override
   bool shouldRelayout(_MenuPosition oldDelegate) =>
       anchor != oldDelegate.anchor ||
       insets != oldDelegate.insets ||
-      desktop != oldDelegate.desktop ||
       progress != oldDelegate.progress;
 }
 
@@ -602,7 +544,6 @@ class _BrowserMenuPanel<T> extends StatefulWidget {
   const _BrowserMenuPanel({
     required this.title,
     required this.items,
-    required this.desktop,
     required this.animation,
     this.sourceContent,
     required this.sourceSize,
@@ -618,7 +559,6 @@ class _BrowserMenuPanel<T> extends StatefulWidget {
   final bool alignBottom;
   final String title;
   final List<BrowserMenuEntry<T>> items;
-  final bool desktop;
   final Widget? sourceContent;
   final ValueChanged<T?> onSelected;
   final _HeldMenuPointer? contact;
@@ -647,13 +587,11 @@ class _SubmenuPosition extends SingleChildLayoutDelegate {
     required this.parent,
     required this.source,
     required this.insets,
-    required this.desktop,
     required this.progress,
     required this.rootProgress,
   });
   final Rect parent, source;
   final EdgeInsets insets;
-  final bool desktop;
   final double progress;
   final double rootProgress;
 
@@ -667,9 +605,9 @@ class _SubmenuPosition extends SingleChildLayoutDelegate {
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     final available = _available(constraints.biggest);
-    final width = math.min(desktop ? 256.0 : 250.0, available.width);
+    final width = math.min(250.0, available.width);
     return BoxConstraints(
-      minWidth: desktop ? width : 0,
+      minWidth: 0,
       maxWidth: width,
       maxHeight: available.height,
     );
@@ -678,18 +616,11 @@ class _SubmenuPosition extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final available = _available(size);
-    final rightSpace = available.right - parent.right;
-    final leftSpace = parent.left - available.left;
-    final right = rightSpace >= childSize.width + 7 || rightSpace >= leftSpace;
-    final x = desktop
-        ? (right ? parent.right + 7 : parent.left - childSize.width - 7)
-        : parent.center.dx - childSize.width / 2;
+    final x = parent.center.dx - childSize.width / 2;
     // Align the child header with the row that opened it. During whole-menu
     // dismissal the two material layers converge on the same source lens.
-    final y = desktop
-        ? source.top - 6
-        : ui.lerpDouble(parent.top, source.top - 8, rootProgress)!;
-    final travel = (desktop ? 3 : 12) * (1 - progress);
+    final y = ui.lerpDouble(parent.top, source.top - 8, rootProgress)!;
+    final travel = 12 * (1 - progress);
     final top = available.top;
     final bottom = math.max(top, available.bottom - childSize.height);
     return Offset(
@@ -697,7 +628,7 @@ class _SubmenuPosition extends SingleChildLayoutDelegate {
         available.left,
         math.max(available.left, available.right - childSize.width),
       ),
-      desktop ? y.clamp(top, bottom) + travel : (y + travel).clamp(top, bottom),
+      (y + travel).clamp(top, bottom),
     );
   }
 
@@ -706,7 +637,6 @@ class _SubmenuPosition extends SingleChildLayoutDelegate {
       parent != oldDelegate.parent ||
       source != oldDelegate.source ||
       insets != oldDelegate.insets ||
-      desktop != oldDelegate.desktop ||
       progress != oldDelegate.progress ||
       rootProgress != oldDelegate.rootProgress;
 }
@@ -720,7 +650,7 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
   final _submenuPortal = OverlayPortalController();
   late final _submenuAnimation = AnimationController(
     vsync: this,
-    duration: Duration(milliseconds: widget.desktop ? 110 : 200),
+    duration: Duration(milliseconds: 200),
   );
   late final _submenuMotion = CurvedAnimation(
     parent: _submenuAnimation,
@@ -728,9 +658,6 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
     reverseCurve: Curves.easeInOutCubic,
   );
   LocalHistoryEntry? _submenuHistory;
-  Timer? _hoverOpenTimer;
-  Timer? _hoverCloseTimer;
-  Offset? _corridorOrigin;
   final _keys = <Object, GlobalKey>{};
   final _targets = <GlobalKey, _MenuTarget>{};
   final _backKey = Object();
@@ -742,8 +669,6 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
   final _submenuSurfaceKey = GlobalKey();
   final _submenuSelectionSpace = GlobalKey();
   GlobalKey? _highlighted;
-  GlobalKey? _desktopHoverPrimary;
-  GlobalKey? _desktopHoverSecondary;
   Rect? _selectionRect;
   bool _selectionIsSecondary = false;
   final _scroll = ScrollController();
@@ -770,15 +695,10 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
     _sourceHeld = _pointer != null;
     _pointerOrigin = widget.contact?.origin ?? Offset.zero;
     widget.contact?.attach(_trackPointer);
-    if (widget.desktop) {
-      GestureBinding.instance.pointerRouter.addGlobalRoute(_trackHover);
-    }
   }
 
   void _beginSelection(PointerDownEvent event) {
-    if (widget.desktop ||
-        _pointer != null ||
-        _targetAt(event.position) == null) {
+    if (_pointer != null || _targetAt(event.position) == null) {
       return;
     }
     _sourceHeld = false;
@@ -918,12 +838,7 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
   @override
   void dispose() {
     _disposing = true;
-    _hoverOpenTimer?.cancel();
-    _hoverCloseTimer?.cancel();
     _submenuHistory?.remove();
-    if (widget.desktop) {
-      GestureBinding.instance.pointerRouter.removeGlobalRoute(_trackHover);
-    }
     _submenuMotion.dispose();
     _submenuAnimation.dispose();
     _primaryFocus.dispose();
@@ -937,8 +852,6 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
 
   void _back({bool restoreSourceFocus = true}) {
     if (!_secondary || _disposing) return;
-    _hoverOpenTimer?.cancel();
-    _hoverCloseTimer?.cancel();
     final history = _submenuHistory;
     _submenuHistory = null;
     setState(() {
@@ -947,13 +860,7 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
       _selectionRect = null;
     });
     history?.remove();
-    if (restoreSourceFocus) {
-      _submenuSourceFocus.requestFocus();
-    } else if (_desktopHoverPrimary == null) {
-      // A pointer exit must not reselect the source row. Keep keyboard
-      // dismissal available on the menu when the pointer left both panels.
-      _primaryFocus.requestFocus();
-    }
+    if (restoreSourceFocus) _submenuSourceFocus.requestFocus();
     if (MediaQuery.disableAnimationsOf(context)) {
       _submenuAnimation.value = 0;
     } else {
@@ -972,18 +879,14 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
         !widget.items.any((entry) => entry.secondary)) {
       return;
     }
-    _hoverOpenTimer?.cancel();
-    _hoverCloseTimer?.cancel();
     setState(() {
       _secondary = true;
       _submenuMounted = true;
       _highlighted = null;
       _selectionRect = null;
     });
-    if (!widget.desktop) {
-      _submenuHistory = LocalHistoryEntry(onRemove: _back);
-      ModalRoute.of(context)?.addLocalHistoryEntry(_submenuHistory!);
-    }
+    _submenuHistory = LocalHistoryEntry(onRemove: _back);
+    ModalRoute.of(context)?.addLocalHistoryEntry(_submenuHistory!);
     _submenuPortal.show();
     if (_submenuReady) _startSubmenu();
   }
@@ -1008,61 +911,6 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
       box.getTransformTo(null),
       Offset.zero & box.size,
     );
-  }
-
-  void _hoverSubmenuSource(bool entered, Offset position) {
-    if (!widget.desktop) return;
-    if (entered) {
-      _corridorOrigin = position;
-      _hoverCloseTimer?.cancel();
-      _hoverOpenTimer?.cancel();
-      if (!_secondary) {
-        _hoverOpenTimer = Timer(
-          const Duration(milliseconds: 160),
-          _openSubmenu,
-        );
-      }
-    } else {
-      _hoverOpenTimer?.cancel();
-      if (!_protectsHover(position)) _scheduleHoverClose();
-    }
-  }
-
-  void _scheduleHoverClose() {
-    if (!_secondary || _hoverCloseTimer?.isActive == true) return;
-    _hoverCloseTimer = Timer(
-      const Duration(milliseconds: 320),
-      () => _back(restoreSourceFocus: false),
-    );
-  }
-
-  void _trackHover(PointerEvent event) {
-    if (!mounted || event is! PointerHoverEvent || !_secondary) return;
-    if (_protectsHover(event.position)) {
-      _hoverCloseTimer?.cancel();
-    } else {
-      _scheduleHoverClose();
-    }
-  }
-
-  bool _protectsHover(Offset point) {
-    final sourceKey = _keys[_submenuKey];
-    final source = sourceKey == null ? null : _bounds(sourceKey);
-    final menu = _bounds(_submenuSurfaceKey);
-    if (source == null || menu == null) return false;
-    if (source.contains(point)) {
-      _corridorOrigin = point;
-      return true;
-    }
-    if (menu.inflate(4).contains(point)) return true;
-    final origin = _corridorOrigin ?? source.center;
-    final edge = menu.center.dx > source.center.dx ? menu.left : menu.right;
-    final corridor = Path()
-      ..moveTo(origin.dx, origin.dy)
-      ..lineTo(edge, menu.top - 12)
-      ..lineTo(edge, menu.bottom + 12)
-      ..close();
-    return corridor.contains(point);
   }
 
   Widget _contents(BuildContext context, {required bool secondary}) {
@@ -1094,38 +942,15 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
         semanticLabel: semanticLabel,
         icon: icon,
         trailing: trailing,
-        desktop: widget.desktop,
         vertical: vertical,
         autofocus: autofocus,
-        selected:
-            _highlighted == key ||
-            (widget.desktop &&
-                (secondary ? _desktopHoverSecondary : _desktopHoverPrimary) ==
-                    key) ||
-            (id == _submenuKey && _secondary && _desktopHoverPrimary == null),
+        selected: _highlighted == key || (id == _submenuKey && _secondary),
         onTap: activate,
-        onHover: widget.desktop
-            ? (entered, position) {
-                final previous = secondary
-                    ? _desktopHoverSecondary
-                    : _desktopHoverPrimary;
-                if (entered && previous != key || !entered && previous == key) {
-                  setState(() {
-                    if (secondary) {
-                      _desktopHoverSecondary = entered ? key : null;
-                    } else {
-                      _desktopHoverPrimary = entered ? key : null;
-                    }
-                  });
-                }
-                if (id == _submenuKey) _hoverSubmenuSource(entered, position);
-              }
-            : null,
         focusNode: id == _submenuKey ? _submenuSourceFocus : null,
       );
     }
 
-    final footer = widget.desktop || secondary
+    final footer = secondary
         ? <BrowserMenuEntry<T>>[]
         : widget.items
               .where((entry) => entry.footer && !entry.secondary)
@@ -1137,7 +962,7 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
         )
         .toList();
     final groups = <List<Widget>>[];
-    if (secondary && !widget.desktop) {
+    if (secondary) {
       groups.add([
         row(
           id: _backKey,
@@ -1157,7 +982,6 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
             id: entry,
             label: entry.label,
             icon: entry.icon,
-            autofocus: secondary && widget.desktop && entry == entries.first,
             activate: () => widget.onSelected(entry.value),
           ),
         if (!secondary &&
@@ -1206,21 +1030,21 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
               : 'browserMenuCursorFootprint',
         ),
         decoration: BoxDecoration(
-          color: widget.desktop ? const Color(0x01000000) : Colors.transparent,
-          borderRadius: BorderRadius.circular(widget.desktop ? 16 : 25),
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(25),
         ),
         child: DefaultTextStyle(
           style: TextStyle(
             fontFamily: appTextStyle.fontFamily,
             fontFamilyFallback: appTextStyle.fontFamilyFallback,
             color: colors.onSurface,
-            fontSize: widget.desktop ? 13 : 16,
+            fontSize: 16,
             decoration: TextDecoration.none,
           ),
           child: SingleChildScrollView(
             controller: secondary ? _submenuScroll : _scroll,
             child: Padding(
-              padding: EdgeInsets.all(widget.desktop ? 6 : 8),
+              padding: EdgeInsets.all(8),
               child: Stack(
                 key: secondary ? _submenuSelectionSpace : _selectionSpace,
                 children: [
@@ -1266,7 +1090,7 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
                           Padding(
                             padding: EdgeInsets.symmetric(
                               vertical: 4,
-                              horizontal: widget.desktop ? 8 : 4,
+                              horizontal: 4,
                             ),
                             child: SizedBox(
                               height: .5,
@@ -1336,13 +1160,10 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
             ignoring:
                 !widget.transitionStarted ||
                 (_sourceHeld && _pointer != null) ||
-                (!widget.desktop && _secondary),
+                _secondary,
             child: ExcludeSemantics(
-              excluding: !widget.desktop && _secondary,
-              child: ExcludeFocus(
-                excluding: !widget.desktop && _secondary,
-                child: content,
-              ),
+              excluding: _secondary,
+              child: ExcludeFocus(excluding: _secondary, child: content),
             ),
           ),
           builder: (context, child) {
@@ -1350,24 +1171,17 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
                 ? 0.0
                 : reduced
                 ? 1.0
-                : _menuProgress(
-                    widget.animation,
-                    desktop: widget.desktop,
-                  ).clamp(0.0, 1.0);
+                : _menuProgress(widget.animation).clamp(0.0, 1.0);
             final sourceSize = widget.sourceSize();
             final currentWidth =
                 sourceSize.width +
                 (constraints.maxWidth - sourceSize.width) * progress;
             final corners = _smoothRange(progress, .85, 1);
-            final radius = widget.desktop
-                ? 16.0
-                : corners == 0
+            final radius = corners == 0
                 ? 1000.0
                 : currentWidth / 2 + (25 - currentWidth / 2) * corners;
             final sigma = 8 * (1 - _smoothRange(progress, .7, 1));
-            final depth = widget.desktop
-                ? 0.0
-                : _submenuMotion.value * progress;
+            final depth = _submenuMotion.value * progress;
             return Transform.translate(
               offset: Offset(0, -14 * depth),
               child: Transform.scale(
@@ -1381,73 +1195,64 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
                   child: BrowserGlass(
                     key: const ValueKey('browserMenuSurface'),
                     radius: radius,
-                    opacity: !widget.transitionStarted
-                        ? 0
-                        : widget.desktop
-                        ? progress
-                        : 1,
+                    opacity: !widget.transitionStarted ? 0 : 1,
                     onReady: widget.onReady,
-                    child: widget.desktop
-                        ? child!
-                        : Stack(
-                            children: [
-                              _MenuMorph(
-                                progress: progress,
-                                initialSize: sourceSize,
-                                radius: radius,
-                                child: ImageFiltered(
-                                  key: const ValueKey('browserMenuContentBlur'),
-                                  // Android already composites the WebView
-                                  // and menu on competing render paths. Keep
-                                  // the geometry/fade, without an extra large
-                                  // offscreen blur of the menu's sharp text.
-                                  enabled:
-                                      Theme.of(context).platform !=
-                                          TargetPlatform.android &&
-                                      sigma > .01,
-                                  imageFilter: ui.ImageFilter.blur(
-                                    sigmaX: sigma,
-                                    sigmaY: sigma,
-                                  ),
-                                  child: Opacity(
-                                    opacity: _smoothRange(progress, .1, .5),
-                                    child: Opacity(
-                                      key: const ValueKey(
-                                        'browserMenuParentContent',
+                    child: Stack(
+                      children: [
+                        _MenuMorph(
+                          progress: progress,
+                          initialSize: sourceSize,
+                          radius: radius,
+                          child: ImageFiltered(
+                            key: const ValueKey('browserMenuContentBlur'),
+                            // Android already composites the WebView
+                            // and menu on competing render paths. Keep
+                            // the geometry/fade, without an extra large
+                            // offscreen blur of the menu's sharp text.
+                            enabled:
+                                Theme.of(context).platform !=
+                                    TargetPlatform.android &&
+                                sigma > .01,
+                            imageFilter: ui.ImageFilter.blur(
+                              sigmaX: sigma,
+                              sigmaY: sigma,
+                            ),
+                            child: Opacity(
+                              opacity: _smoothRange(progress, .1, .5),
+                              child: Opacity(
+                                key: const ValueKey('browserMenuParentContent'),
+                                opacity: 1 - .28 * depth,
+                                child: child,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (widget.transitionStarted && progress < .25)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: Opacity(
+                                opacity: 1 - _smoothRange(progress, 0, .25),
+                                child: Center(
+                                  child: ExcludeSemantics(
+                                    child: SizedBox.fromSize(
+                                      size: sourceSize,
+                                      child: Center(
+                                        child:
+                                            widget.sourceContent ??
+                                            Icon(
+                                              LucideIcons.ellipsis,
+                                              size: 22,
+                                              color: colors.onSurface,
+                                            ),
                                       ),
-                                      opacity: 1 - .28 * depth,
-                                      child: child,
                                     ),
                                   ),
                                 ),
                               ),
-                              if (widget.transitionStarted && progress < .25)
-                                Positioned.fill(
-                                  child: IgnorePointer(
-                                    child: Opacity(
-                                      opacity:
-                                          1 - _smoothRange(progress, 0, .25),
-                                      child: Center(
-                                        child: ExcludeSemantics(
-                                          child: SizedBox.fromSize(
-                                            size: sourceSize,
-                                            child: Center(
-                                              child:
-                                                  widget.sourceContent ??
-                                                  Icon(
-                                                    LucideIcons.ellipsis,
-                                                    size: 22,
-                                                    color: colors.onSurface,
-                                                  ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
+                            ),
                           ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1462,19 +1267,12 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
     if (!_submenuMounted) return const SizedBox.shrink();
     final media = MediaQuery.of(context);
     final child = _keyboard(
-      MouseRegion(
-        cursor: SystemMouseCursors.basic,
-        onEnter: (_) => _hoverCloseTimer?.cancel(),
-        onExit: (event) {
-          if (!_protectsHover(event.position)) _scheduleHoverClose();
-        },
-        child: Listener(
-          onPointerDown: _beginSelection,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {},
-            child: _contents(context, secondary: true),
-          ),
+      Listener(
+        onPointerDown: _beginSelection,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
+          child: _contents(context, secondary: true),
         ),
       ),
       secondary: true,
@@ -1483,10 +1281,7 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
       animation: Listenable.merge([widget.animation, _submenuMotion]),
       child: child,
       builder: (context, child) {
-        final rootProgress = _menuProgress(
-          widget.animation,
-          desktop: widget.desktop,
-        ).clamp(0.0, 1.0);
+        final rootProgress = _menuProgress(widget.animation).clamp(0.0, 1.0);
         final p = _submenuMotion.value;
         final sourceKey = _keys[_submenuKey];
         final parent = _bounds(_surfaceKey) ?? Rect.zero;
@@ -1504,7 +1299,6 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
                 delegate: _SubmenuPosition(
                   parent: parent,
                   source: source,
-                  desktop: widget.desktop,
                   progress: p,
                   rootProgress: rootProgress,
                   insets: EdgeInsets.fromLTRB(
@@ -1516,27 +1310,25 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
                   ),
                 ),
                 child: Transform.scale(
-                  scale: widget.desktop ? 1 : .96 + .04 * p,
+                  scale: .96 + .04 * p,
                   alignment: Alignment.bottomCenter,
                   child: KeyedSubtree(
                     key: _submenuSurfaceKey,
                     child: BrowserGlass(
                       key: const ValueKey('browserSubmenuSurface'),
-                      radius: widget.desktop ? 16 : 25,
+                      radius: 25,
                       opacity: (p * rootProgress).clamp(0.0, 1.0),
                       onReady: _startSubmenu,
-                      child: widget.desktop
-                          ? child!
-                          : _MenuMorph(
-                              progress: rootProgress,
-                              initialSize: widget.sourceSize(),
-                              radius: 25,
-                              child: Opacity(
-                                key: const ValueKey('browserSubmenuContent'),
-                                opacity: _smoothRange(p, .35, 1),
-                                child: child!,
-                              ),
-                            ),
+                      child: _MenuMorph(
+                        progress: rootProgress,
+                        initialSize: widget.sourceSize(),
+                        radius: 25,
+                        child: Opacity(
+                          key: const ValueKey('browserSubmenuContent'),
+                          opacity: _smoothRange(p, .35, 1),
+                          child: child!,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1564,7 +1356,7 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () {
-                if (_secondary && !widget.desktop) _back();
+                if (_secondary) _back();
               },
               child: _primarySurface(context),
             ),
@@ -1581,20 +1373,18 @@ class _BrowserMenuPanelState<T> extends State<_BrowserMenuPanel<T>>
 // frames, erasing rows that are still outside the visible child panel.
 
 /// Menu selection uses a quiet highlight and keyboard focus, without dragging,
-/// elastic scaling or Material ink. Desktop menus must stay stationary.
+/// elastic scaling or Material ink.
 class _MenuRow extends StatefulWidget {
   const _MenuRow({
     super.key,
     required this.label,
     required this.icon,
-    required this.desktop,
     required this.onTap,
     this.semanticLabel,
     this.trailing,
     this.autofocus = false,
     this.vertical = false,
     this.selected = false,
-    this.onHover,
     this.focusNode,
   });
 
@@ -1602,12 +1392,10 @@ class _MenuRow extends StatefulWidget {
   final String? semanticLabel;
   final IconData icon;
   final IconData? trailing;
-  final bool desktop;
   final bool autofocus;
   final bool vertical;
   final bool selected;
   final VoidCallback onTap;
-  final void Function(bool entered, Offset position)? onHover;
   final FocusNode? focusNode;
 
   @override
@@ -1617,9 +1405,6 @@ class _MenuRow extends StatefulWidget {
 class _MenuRowState extends State<_MenuRow> {
   final _ownedFocus = FocusNode();
   FocusNode get _focus => widget.focusNode ?? _ownedFocus;
-  bool _pressed = false;
-  bool _hovered = false;
-  bool _focused = false;
 
   @override
   void dispose() {
@@ -1630,15 +1415,8 @@ class _MenuRowState extends State<_MenuRow> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final highlighted = _pressed || _hovered || _focused || widget.selected;
     return MouseRegion(
       cursor: SystemMouseCursors.basic,
-      onEnter: (event) {
-        if (widget.desktop) _focus.requestFocus();
-        widget.onHover?.call(true, event.position);
-      },
-      onHover: (event) => widget.onHover?.call(true, event.position),
-      onExit: (event) => widget.onHover?.call(false, event.position),
       child: Semantics(
         button: true,
         selected: widget.selected,
@@ -1648,8 +1426,6 @@ class _MenuRowState extends State<_MenuRow> {
         child: FocusableActionDetector(
           focusNode: _focus,
           autofocus: widget.autofocus,
-          onShowFocusHighlight: (value) => setState(() => _focused = value),
-          onShowHoverHighlight: (value) => setState(() => _hovered = value),
           mouseCursor: SystemMouseCursors.basic,
           shortcuts: const {
             SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -1666,31 +1442,20 @@ class _MenuRowState extends State<_MenuRow> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             excludeFromSemantics: true,
-            onTapDown: widget.desktop
-                ? (_) => setState(() => _pressed = true)
-                : null,
-            onTapCancel: widget.desktop
-                ? () => setState(() => _pressed = false)
-                : null,
-            onTapUp: widget.desktop
-                ? (_) => setState(() => _pressed = false)
-                : null,
-            onTap: widget.desktop ? widget.onTap : null,
+            onTap: null,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: widget.desktop && highlighted
-                    ? colors.onSurface.withValues(alpha: .075)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(widget.desktop ? 16 : 22),
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(22),
               ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  minHeight: widget.vertical ? 64 : (widget.desktop ? 32 : 44),
+                  minHeight: widget.vertical ? 64 : 44,
                 ),
                 child: Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: widget.vertical ? 2 : (widget.desktop ? 8 : 16),
-                    vertical: widget.desktop ? 5 : 9,
+                    horizontal: widget.vertical ? 2 : 16,
+                    vertical: 9,
                   ),
                   child: widget.vertical
                       ? Column(
@@ -1715,16 +1480,14 @@ class _MenuRowState extends State<_MenuRow> {
                           children: [
                             Icon(
                               widget.icon,
-                              size: widget.desktop ? 16 : 20,
+                              size: 20,
                               color: colors.onSurface,
                             ),
-                            SizedBox(width: widget.desktop ? 9 : 12),
+                            SizedBox(width: 12),
                             Expanded(
                               child: Text(
                                 widget.label,
-                                style: TextStyle(
-                                  fontSize: widget.desktop ? 13 : 16,
-                                ),
+                                style: TextStyle(fontSize: 16),
                               ),
                             ),
                             if (widget.trailing != null) ...[

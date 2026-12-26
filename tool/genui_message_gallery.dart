@@ -9,7 +9,7 @@ import 'package:Kelivo/features/intelligent_ui/host/gallery/message_gallery.dart
 
 /// Isolated native fixture: production message/list/focus widgets, in-memory
 /// storage, no credentials or model requests. Never imported by the app entry.
-/// flutter run -d macos -t tool/genui_message_gallery.dart
+/// flutter run -d android -t tool/genui_message_gallery.dart
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Prevent even device-local SettingsProvider keys from reaching installed

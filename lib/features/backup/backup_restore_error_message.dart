@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import '../../core/services/backup/backup_archive_limits.dart';
-import '../../core/services/backup/backup_folder_access.dart';
 import '../../core/services/backup/backup_secure_password_store.dart';
 import '../../core/providers/external_backup_auto_provider.dart';
 
@@ -75,40 +74,15 @@ BackupTaskFailure describeBackupTaskFailure(
 }
 
 String backupRestoreErrorMessage(AppLocalizations localizations, Object error) {
-  if (error is BackupMacKeychainAccessError) {
-    return switch (error.reason) {
-      MacBackupAuthorization.locked =>
-        localizations.backupMacKeychainNeedsUnlock,
-      MacBackupAuthorization.denied =>
-        localizations.backupMacKeychainAccessDenied,
-      MacBackupAuthorization.cancelled => localizations.backupProgressCancelled,
-    };
-  }
   if (error is BackupKeychainUnavailable) {
     return localizations.backupAutoKeychainUnavailable;
-  }
-  if (error is BackupFolderError) {
-    return switch (error) {
-      BackupFolderError.invalid => localizations.backupAutoLocalFolderInvalid,
-      BackupFolderError.unavailable =>
-        localizations.backupAutoLocalDirUnavailable,
-      BackupFolderError.permission =>
-        localizations.backupAutoLocalDirPermission,
-      BackupFolderError.full => localizations.backupAutoLocalDirFull,
-      BackupFolderError.bookmark => localizations.backupAutoLocalBookmarkLost,
-    };
   }
   if (error is BackupDestinationError) {
     return switch (error) {
       BackupDestinationError.remote => localizations.backupAutoNeedRemoteHint,
       BackupDestinationError.destination =>
         localizations.backupAutoNeedDestinationHint,
-      BackupDestinationError.folder => localizations.backupAutoNeedFolderHint,
     };
-  }
-  if (error is PlatformException &&
-      error.code == 'backup_destination_inside_app') {
-    return localizations.backupPageChooseExternalFolder;
   }
   if (error is PlatformException &&
       error.code == 'backup_destination_needs_new_file') {
@@ -149,9 +123,7 @@ String backupRestoreErrorMessage(AppLocalizations localizations, Object error) {
 String automaticBackupErrorMessage(AppLocalizations l10n, Object error) {
   if (error is BackupDecryptionException) return l10n.backupAutoFailedPassword;
   final reason = backupRestoreErrorMessage(l10n, error);
-  return error is BackupFolderError ||
-          error is BackupDestinationError ||
-          error is BackupKeychainUnavailable
+  return error is BackupDestinationError || error is BackupKeychainUnavailable
       ? reason
       : l10n.backupAutoFailed(reason);
 }

@@ -8,6 +8,7 @@ import 'package:image/image.dart' as image_lib;
 import 'package:Kelivo/core/models/chat_message.dart';
 import 'package:Kelivo/core/models/message_part.dart';
 import 'package:Kelivo/features/chat/widgets/message_export_sheet.dart';
+import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/utils/mcp_structured_image.dart';
 
 Uint8List _solidPng({
@@ -51,6 +52,42 @@ Uint8List _blankPaddedPng({
 }
 
 void main() {
+  for (final size in [const Size(390, 844), const Size(1280, 800)]) {
+    testWidgets('Android message export uses a sheet at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showMessageExportSheet(
+                  context,
+                  ChatMessage(
+                    role: 'user',
+                    content: 'Export me',
+                    conversationId: 'conversation',
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
+
   testWidgets('export capture root keeps the captured theme', (tester) async {
     final exportTheme = ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
@@ -121,10 +158,10 @@ void main() {
     expect(transform.transform.getTranslation().y, -40);
   });
 
-  test('desktop export image config keeps enough source pixels for text', () {
-    final config = exportImageRenderConfigForTesting(isDesktop: true);
+  test('Android export image config keeps enough source pixels for text', () {
+    final config = exportImageRenderConfigForTesting();
 
-    expect(config.width * config.pixelRatio, greaterThanOrEqualTo(2160));
+    expect(config.width * config.pixelRatio, greaterThanOrEqualTo(1440));
     expect(config.pixelRatio, greaterThanOrEqualTo(3.0));
   });
 

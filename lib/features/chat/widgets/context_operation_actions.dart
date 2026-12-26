@@ -8,10 +8,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/models/context_operation.dart';
 import '../../../core/models/chat_message.dart';
 import '../../../core/models/compress_context_options.dart';
-import '../../../utils/platform_utils.dart';
 import '../../../core/services/chat/chat_service.dart';
 import '../../../core/services/chat/context_compression_service.dart';
-import '../../../desktop/desktop_context_menu.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../../../shared/widgets/ios_tactile.dart';
@@ -62,8 +60,8 @@ Future<bool> confirmContextImpact(
   if (!context.mounted) return false;
   final active = operations.where((op) => !op.revoked).toList();
   final first = active.indexWhere((op) => affectedIds.contains(op.id));
-  return await showDialog<bool>(
-        context: context,
+  return await showContextDialog<bool>(
+        context,
         builder: (_) => FutureBuilder<List<CompressionBudget?>>(
           future: budgets,
           builder: (_, snapshot) => ContextImpactDialog(
@@ -421,7 +419,7 @@ Future<void> showContextOperationDetails(
               rangeLabel: range,
               budget: budgetSnapshot.data?.first,
               undoBudget: budgetSnapshot.data?.last,
-              showHeader: PlatformUtils.isDesktopTarget,
+              showHeader: false,
               statusLabel: hidden
                   ? l10n.contextOperationHidden
                   : superseded
@@ -668,24 +666,7 @@ Future<void> showContextCompressionMenu(
         onTap: () => showCompressionErrorDetails(context, task.error!),
       ),
   ];
-  if (PlatformUtils.isDesktopTarget) {
-    await showDesktopContextMenuAt(
-      context,
-      globalPosition: anchor,
-      items: [
-        DesktopContextMenuItem(label: details),
-        for (final item in items)
-          DesktopContextMenuItem(
-            icon: item.icon,
-            label: item.label,
-            danger: item.destructive,
-            onTap: item.onTap,
-          ),
-      ],
-    );
-  } else {
-    await showMobileActionSheet(context, title: details, items: items);
-  }
+  await showMobileActionSheet(context, title: details, items: items);
 }
 
 Future<void> showCompressionErrorDetails(BuildContext context, String error) =>
@@ -696,8 +677,6 @@ Future<void> showCompressionErrorDetails(BuildContext context, String error) =>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (PlatformUtils.isDesktopTarget)
-            Text(AppLocalizations.of(context)!.ttsServicesDialogErrorTitle),
           Flexible(
             child: SingleChildScrollView(
               child: CompressionErrorNotice(error: error, showOriginal: true),
@@ -785,8 +764,6 @@ Future<void> showCompressionReview(
       builder: (detailContext) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (PlatformUtils.isDesktopTarget)
-            Text(AppLocalizations.of(context)!.contextViewGenerated),
           Flexible(
             child: SingleChildScrollView(child: SelectableText(task.summary)),
           ),
@@ -818,7 +795,7 @@ Future<void> showCompressionReview(
   }
 
   final canEdit = task.phase == CompressionPhase.review && !operation.isNative;
-  if (!PlatformUtils.isDesktopTarget && canEdit) {
+  if (canEdit) {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ContextSummaryEditorPage(
@@ -836,9 +813,8 @@ Future<void> showCompressionReview(
     title: AppLocalizations.of(context)!.contextTaskReview,
     builder: (detailContext) => ContextOperationContent(
       operation: operation,
-      initiallyEditing: canEdit,
       budget: task.budget,
-      showHeader: PlatformUtils.isDesktopTarget,
+      showHeader: false,
       onClose: () => Navigator.of(detailContext).pop(),
       estimateSummary: estimate,
       onSave: canEdit ? save : null,
@@ -858,66 +834,58 @@ Future<void> _showContextContent(
   double maxWidth = 560,
   required WidgetBuilder builder,
 }) async {
-  if (PlatformUtils.isDesktopTarget) {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) =>
-          ContextDialog(maxWidth: maxWidth, child: builder(dialogContext)),
-    );
-  } else {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: context.overlaySurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * .85,
-      ),
-      builder: (sheetContext) {
-        final cs = Theme.of(sheetContext).colorScheme;
-        return SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 8, 10, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: AppFontWeights.emphasis,
-                          color: cs.onSurface,
-                        ),
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: false,
+    backgroundColor: context.overlaySurface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    clipBehavior: Clip.antiAlias,
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * .85,
+    ),
+    builder: (sheetContext) {
+      final cs = Theme.of(sheetContext).colorScheme;
+      return SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 10, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: AppFontWeights.emphasis,
+                        color: cs.onSurface,
                       ),
                     ),
-                    IosIconButton(
-                      icon: LucideIcons.x,
-                      size: 20,
-                      padding: const EdgeInsets.all(10),
-                      color: cs.onSurfaceVariant,
-                      semanticLabel: AppLocalizations.of(
-                        sheetContext,
-                      )!.commonClose,
-                      onTap: () => Navigator.of(sheetContext).pop(),
-                    ),
-                  ],
-                ),
+                  ),
+                  IosIconButton(
+                    icon: LucideIcons.x,
+                    size: 20,
+                    padding: const EdgeInsets.all(10),
+                    color: cs.onSurfaceVariant,
+                    semanticLabel: AppLocalizations.of(
+                      sheetContext,
+                    )!.commonClose,
+                    onTap: () => Navigator.of(sheetContext).pop(),
+                  ),
+                ],
               ),
-              Flexible(child: builder(sheetContext)),
-            ],
-          ),
-        );
-      },
-    );
-  }
+            ),
+            Flexible(child: builder(sheetContext)),
+          ],
+        ),
+      );
+    },
+  );
 }

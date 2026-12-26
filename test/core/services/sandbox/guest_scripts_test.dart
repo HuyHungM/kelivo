@@ -2,9 +2,16 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:Kelivo/core/models/environment_state.dart';
+import 'package:Kelivo/core/providers/environment_provider.dart';
 import 'package:Kelivo/core/services/sandbox/guest_scripts.dart';
+import 'package:Kelivo/core/services/sandbox/mirror_service.dart';
+import 'package:Kelivo/core/services/sandbox/mirror_speed_test.dart';
+
+import '../../../support/business_test_harness.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('applyAptMirror golden', () {
     expect(
       GuestScripts.applyAptMirror(
@@ -100,9 +107,9 @@ void main() {
           'arm64',
           distro: distro,
           codename: distro == 'debian' ? 'trixie' : 'jammy',
-        ).replaceAll('/etc/', '${dir.path}/etc/');
-        await _runSh(script);
-        await _runSh(script);
+        ).replaceAll('/etc/', './etc/');
+        await _runSh(script, dir);
+        await _runSh(script, dir);
         expect(await legacy.exists(), isFalse);
         expect(
           await File('${legacy.path}.kelivo-bak').readAsString(),
@@ -124,6 +131,51 @@ void main() {
     );
   }
 
+  for (final category in [MirrorCategory.apt, MirrorCategory.pip]) {
+    test(
+      '${category.name} applies and restores the official guest file',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('kelivo_mirrors_');
+        addTearDown(() => dir.delete(recursive: true));
+        final env = EnvironmentProvider(
+          preferences: createBusinessTestPreferences(),
+        );
+        addTearDown(env.dispose);
+        await env.loaded;
+        final mirrors = MirrorService(
+          env: env,
+          speedTest: MirrorSpeedTest(),
+          runInGuest: (script) async {
+            await _runSh(script.replaceAll('/etc/', './etc/'), dir);
+            return 0;
+          },
+        );
+        final apt = category == MirrorCategory.apt;
+        final file = File(
+          '${dir.path}/etc/${apt ? 'apt/sources.list.d/ubuntu.sources' : 'pip.conf'}',
+        );
+        final mirror = MirrorService.findEntry(
+          category,
+          id: '${category.name}.tuna',
+        )!;
+        await mirrors.restoreOfficial(category);
+        final original = await file.readAsString();
+        final official = MirrorService.officialEntry(category).baseUri;
+        expect(original, contains(official.toString()));
+        await mirrors.apply(category, mirror.baseUri);
+        final applied = await file.readAsString();
+        expect(applied, contains(mirror.baseUri.toString()));
+        expect(applied, isNot(contains(official.toString())));
+        expect(await File('${file.path}.bak').exists(), isFalse);
+        expect(await File('${file.path}.kelivo-created').exists(), isFalse);
+        expect(env.mirrors[category]?.mirrorId, mirror.id);
+        await mirrors.restoreOfficial(category);
+        expect(await file.readAsString(), original);
+        expect(env.mirrors[category]?.useMirror, isFalse);
+      },
+    );
+  }
+
   test(
     'source replacement writes official content even with an old backup',
     () async {
@@ -133,19 +185,32 @@ void main() {
       await File(path).writeAsString('https://old-mirror.test/\n');
       await File('$path.bak').writeAsString('https://another-mirror.test/\n');
       await _runSh(
-        GuestScripts.writeFile(path: path, body: 'https://official.test/\n'),
+        GuestScripts.writeFile(
+          path: './repositories',
+          body: 'https://official.test/\n',
+        ),
+        dir,
       );
       expect(await File(path).readAsString(), 'https://official.test/\n');
       await _runSh(
-        GuestScripts.writeFile(path: path, body: 'https://new-mirror.test/\n'),
+        GuestScripts.writeFile(
+          path: './repositories',
+          body: 'https://new-mirror.test/\n',
+        ),
+        dir,
       );
       expect(await File(path).readAsString(), 'https://new-mirror.test/\n');
     },
   );
 }
 
-Future<void> _runSh(String script) async {
-  final result = await Process.run('/bin/sh', ['-c', script]);
+Future<void> _runSh(String script, Directory dir) async {
+  const gitSh = r'C:\Program Files\Git\bin\sh.exe';
+  final result = await Process.run(
+    Platform.isWindows && File(gitSh).existsSync() ? gitSh : 'sh',
+    ['-c', script],
+    workingDirectory: dir.path,
+  );
   expect(
     result.exitCode,
     0,

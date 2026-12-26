@@ -24,20 +24,17 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+  for (final width in [420.0, 1200.0]) {
     for (final key in [
       StorageUsageCategoryKey.sessionFiles,
       StorageUsageCategoryKey.creations,
     ]) {
       testWidgets(
-        '$platform $key browses real files without a database record',
+        'Android $key browses real files without a database record at $width',
         (tester) async {
-          debugDefaultTargetPlatformOverride = platform;
+          debugDefaultTargetPlatformOverride = TargetPlatform.android;
           try {
-            tester.view.physicalSize = Size(
-              platform == TargetPlatform.android ? 420 : 1200,
-              900,
-            );
+            tester.view.physicalSize = Size(width, 900);
             tester.view.devicePixelRatio = 1;
             addTearDown(tester.view.resetPhysicalSize);
             addTearDown(tester.view.resetDevicePixelRatio);

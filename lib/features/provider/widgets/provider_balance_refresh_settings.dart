@@ -6,14 +6,12 @@ import 'package:provider/provider.dart';
 
 import '../../../core/models/provider_balance_refresh_interval.dart';
 import '../../../core/providers/settings_provider.dart';
-import '../../../desktop/widgets/desktop_select_dropdown.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_form_text_field.dart';
 import '../../../shared/widgets/ios_settings_rows.dart';
 import '../../../shared/widgets/ios_text_button.dart';
 import '../../../shared/widgets/option_sheet.dart';
-import '../../../theme/app_semantic_colors.dart';
 import '../../settings/widgets/custom_theme_widgets.dart';
 
 enum _RefreshScope { provider, global }
@@ -25,12 +23,10 @@ class ProviderBalanceRefreshSettings extends StatefulWidget {
     super.key,
     required this.providerKey,
     required this.providerDisplayName,
-    this.desktopRow,
   });
 
   final String providerKey;
   final String providerDisplayName;
-  final Widget Function(String label, Widget control)? desktopRow;
 
   @override
   State<ProviderBalanceRefreshSettings> createState() =>
@@ -142,9 +138,7 @@ class _ProviderBalanceRefreshSettingsState
         ),
         if (global)
           IosSwitchRow(
-            padding: EdgeInsets.symmetric(
-              vertical: widget.desktopRow == null ? 2 : 6,
-            ),
+            padding: const EdgeInsets.symmetric(vertical: 2),
             focusable: true,
             label: replyTitle,
             value: settings.balanceRefreshOnReply,
@@ -199,27 +193,6 @@ class _ProviderBalanceRefreshSettingsState
     required List<OptionSheetItem<T>> options,
     required FutureOr<void> Function(T) onSelected,
   }) {
-    final desktopRow = widget.desktopRow;
-    if (desktopRow != null) {
-      return desktopRow(
-        label,
-        SizedBox(
-          width: double.infinity,
-          child: DesktopSelectDropdown<T>(
-            value: value,
-            options: [
-              for (final option in options)
-                DesktopSelectOption(value: option.value, label: option.label),
-            ],
-            semanticLabel: label,
-            wrapTriggerLabel: true,
-            triggerFillColor: context.appColors.surfaceFill,
-            onSelected: onSelected,
-          ),
-        ),
-      );
-    }
-
     final cs = Theme.of(context).colorScheme;
     return IosNavRow(
       label: label,

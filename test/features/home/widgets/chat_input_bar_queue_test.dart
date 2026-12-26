@@ -315,6 +315,17 @@ void main() {
       ),
     );
 
+    expect(
+      find.ancestor(
+        of: find.byIcon(Lucide.ArrowUp),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              widget.properties.tooltip == 'Send message',
+        ),
+      ),
+      findsOneWidget,
+    );
     await tapSendButton(tester);
 
     expect(controller.text, 'keep me');
@@ -350,11 +361,33 @@ void main() {
 
       expect(find.byKey(const ValueKey('stop')), findsOneWidget);
       expect(find.byIcon(Lucide.ArrowUp), findsNothing);
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('stop')),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics &&
+                widget.properties.tooltip == 'Stop generating',
+          ),
+        ),
+        findsOneWidget,
+      );
 
       await tester.enterText(find.byType(TextField), 'draft');
       await tester.pumpAndSettle();
       expect(find.byIcon(Lucide.ArrowUp), findsOneWidget);
       expect(find.byKey(const ValueKey('stop')), findsNothing);
+      expect(
+        find.ancestor(
+          of: find.byIcon(Lucide.ArrowUp),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics &&
+                widget.properties.tooltip == 'Queue message',
+          ),
+        ),
+        findsOneWidget,
+      );
 
       await tester.enterText(find.byType(TextField), ' \n ');
       await tester.pumpAndSettle();
@@ -852,8 +885,11 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byTooltip('Reasoning Strength'), findsOneWidget);
-    expect(find.text('low'), findsNothing);
+    expect(find.byTooltip('Reasoning Strength'), findsNothing);
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reasoning Strength'), findsOneWidget);
+    expect(find.text('Reasoning Strength · low'), findsNothing);
   });
 
   testWidgets('reasoning button shows level badge when enabled', (
@@ -882,8 +918,10 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byTooltip('Reasoning Strength'), findsOneWidget);
-    expect(find.text('low'), findsOneWidget);
+    expect(find.byTooltip('Reasoning Strength'), findsNothing);
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reasoning Strength · low'), findsOneWidget);
   });
 }
 

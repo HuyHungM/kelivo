@@ -8,7 +8,6 @@ import '../../../core/database/business_repository.dart';
 import '../../../core/models/conversation.dart';
 import '../../safe_launch/safe_launch.dart';
 import '../../safe_launch/safe_launch_page.dart';
-import '../../../core/providers/update_provider.dart';
 import '../../media/pages/media_creation_page.dart';
 import '../../media/providers/media_creation_controller.dart';
 import '../services/composer_document_route.dart';
@@ -36,21 +35,17 @@ import '../../chat/widgets/quote_interaction_scope.dart';
 import '../../../core/models/quote_ref.dart';
 import '../../../core/services/chat/chat_service.dart';
 import 'dart:async';
-import '../../../desktop/hotkeys/chat_action_bus.dart';
-import 'dart:io' show Platform;
+import '../services/chat_action_bus.dart';
 import 'package:flutter/foundation.dart'
-    show kIsWeb, mapEquals, setEquals, ValueListenable;
+    show defaultTargetPlatform, mapEquals, setEquals, ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
     show MissingPluginException, Clipboard, ClipboardData;
-import '../../../shared/widgets/desktop_file_drop_target.dart';
 import 'package:provider/provider.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../main.dart';
 import '../../../shared/widgets/interactive_drawer.dart';
 import '../../../shared/widgets/visible_route_theme.dart';
 import '../../../shared/widgets/selection_back_scope.dart';
-import '../../../shared/responsive/breakpoints.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../favorites/message_favorite_actions.dart';
 import '../../../core/providers/message_favorites_provider.dart';
@@ -69,16 +64,6 @@ import '../../../core/models/compress_context_options.dart';
 import '../../../core/services/android_process_text.dart';
 import '../../../core/services/incoming_share_service.dart';
 import '../../../utils/platform_utils.dart';
-import '../../../desktop/search_provider_popover.dart';
-import '../../../desktop/reasoning_level_popover.dart';
-import '../../../desktop/context_usage_popover.dart';
-import '../../../desktop/tools_popover.dart';
-import '../../../desktop/workspace_dialog.dart';
-import '../../../desktop/skills_popover.dart';
-import '../../../desktop/mini_map_popover.dart';
-import '../../../desktop/quick_phrase_popover.dart';
-import '../../../desktop/instruction_injection_popover.dart';
-import '../../../desktop/world_book_popover.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../chat/widgets/bottom_tools_sheet.dart';
 import '../../chat/widgets/chat_tools_sheet.dart';
@@ -95,7 +80,6 @@ import '../../quick_phrase/pages/quick_phrases_page.dart';
 import '../../quick_phrase/widgets/quick_phrase_menu.dart';
 import '../../workspace/widgets/skills/conversation_skills_sheet.dart';
 import '../widgets/chat_input_bar.dart';
-import '../widgets/mini_map_search.dart';
 import '../widgets/mini_map_sheet.dart';
 import '../widgets/instruction_injection_sheet.dart';
 import '../widgets/world_book_sheet.dart';
@@ -109,18 +93,17 @@ import '../widgets/chat_selection_app_bar.dart';
 import '../widgets/chat_selection_action_bar.dart';
 import '../widgets/user_message_edit_overlay.dart';
 import '../utils/model_display_helper.dart';
-import '../utils/chat_layout_constants.dart';
 import '../controllers/home_page_controller.dart';
 import '../controllers/scroll_controller.dart' as scroll_ctrl;
 import 'home_mobile_layout.dart';
-import 'home_desktop_layout.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
 
 enum HomeSurface { chat, creation }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.safeChat});
+  const HomePage({super.key, this.safeChat, this.routeObserver});
   final SafeChatStart? safeChat;
+  final RouteObserver<ModalRoute<dynamic>>? routeObserver;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -200,22 +183,21 @@ class _HomePageState extends State<HomePage>
   final ValueNotifier<int> _assistantPickerCloseTick = ValueNotifier<int>(0);
   final FocusNode _inputFocus = FocusNode();
   final QuoteEditingController _inputController = QuoteEditingController();
-  final ChatInputBarController _mediaController = ChatInputBarController();
+  final ChatInputBarController _mediaController = ChatInputBarController()
+    ..restoringDraft = true;
   scroll_ctrl.ChatAutoFollowScrollController _scrollController =
       scroll_ctrl.ChatAutoFollowScrollController();
   String? _scrollConversationId;
   final GlobalKey _inputBarKey = GlobalKey();
   final GlobalKey _reasoningButtonKey = GlobalKey();
   final GlobalKey _selectionMiniMapKey = GlobalKey();
-  final GlobalKey _selectionActionBarKey = GlobalKey();
-  bool _scrollNavHovering = false;
   double _lastViewInsetBottom = 0;
   StreamSubscription<String>? _processTextSub;
   IncomingShareService? _incomingShares;
   // Only live Android sends have a target. Restored inbox items must never
   // attach to whichever editor happens to be focused after a restart.
   final _shareTargets = <String, ChatInputBarController>{};
-  late Future<void> _chatReady;
+  late Future<Conversation?> _chatReady;
   bool _readingIncomingShares = false;
   bool _readWholeShareInbox = false;
   final _recoveryShares = <({Conversation target, Set<String> ids})>[];
@@ -227,9 +209,6 @@ class _HomePageState extends State<HomePage>
 
   late HomePageController _controller;
   ModalRoute<dynamic>? _homeRoute;
-  UpdateProvider? _updates;
-  int _activeUpdateReplies() =>
-      _controller.chatController.loadingConversationIds.length;
   late final QuoteInteractionController _quoteInteractions;
   bool _quoteSyncScheduled = false;
   (String?, int)? _quoteSourceVersion;
@@ -409,7 +388,7 @@ class _HomePageState extends State<HomePage>
         : AppSelectionArea.focusedSelection;
     final wasOpen = _find.opened;
     _find.open(selection: selected?.trim().isEmpty == true ? null : selected);
-    if (!wasOpen && !PlatformUtils.isDesktop) setState(() {});
+    if (!wasOpen) setState(() {});
     _findField.value = TextEditingValue(
       text: _find.query,
       selection: TextSelection(baseOffset: 0, extentOffset: _find.query.length),
@@ -422,7 +401,7 @@ class _HomePageState extends State<HomePage>
 
   void _closeConversationFind() {
     _find.close();
-    if (!PlatformUtils.isDesktop) setState(() {});
+    setState(() {});
     _controller.uiSearchNavigation.clear();
     _findRevision?.removeListener(_onFindHistoryChanged);
     _findRevision = null;
@@ -453,22 +432,18 @@ class _HomePageState extends State<HomePage>
       onOpen: _openConversationFind,
       child: SafeArea(
         bottom: false,
-        child: SizedBox(
-          height: kToolbarHeight,
-          child: _conversationFindBar(desktop: false),
-        ),
+        child: SizedBox(height: kToolbarHeight, child: _conversationFindBar()),
       ),
     ),
   );
 
-  ConversationFindBar _conversationFindBar({required bool desktop}) =>
-      ConversationFindBar(
-        find: _find,
-        field: _findField,
-        focusNode: _findFocus,
-        compact: desktop,
-        onClose: _closeConversationFind,
-      );
+  ConversationFindBar _conversationFindBar() => ConversationFindBar(
+    find: _find,
+    field: _findField,
+    focusNode: _findFocus,
+    compact: false,
+    onClose: _closeConversationFind,
+  );
 
   void _syncQuoteHighlights() {
     if (_quoteSyncScheduled) return;
@@ -568,8 +543,6 @@ class _HomePageState extends State<HomePage>
       readHomeRoute: () => _homeRoute,
     );
 
-    _updates = context.read<UpdateProvider?>();
-    _updates?.activeReplyCount = _activeUpdateReplies;
     _find = ConversationFindController(
       search: _searchConversation,
       onReveal: _revealFind,
@@ -587,7 +560,10 @@ class _HomePageState extends State<HomePage>
       sourceExists: (id) => context.read<ChatService>().messageExists(id),
     );
     _inputController.addListener(_syncQuoteHighlights);
-    _controller.onRevealConversation = () => _drawerController.jumpTo(0);
+    _controller.onRevealConversation = () {
+      _drawerController.jumpTo(0);
+      _openChatSurface();
+    };
     _controller.addListener(_onControllerChanged);
     _drawerController.addListener(_onDrawerValueChanged);
 
@@ -595,27 +571,25 @@ class _HomePageState extends State<HomePage>
       safeStart: widget.safeChat,
     );
     widget.safeChat?.trackInitialization(initial);
-    if (PlatformUtils.isMobile) {
-      SafeLaunchShortcut.listen(_requestSafeMenu);
-      unawaited(
-        initial.then<void>(
-          (_) {
-            if (mounted &&
-                widget.safeChat != null &&
-                !_safeMenuOpen &&
-                identical(_chatReady, initial)) {
-              return _finishAndroidSafeDraft(_controller.currentConversation);
-            }
-          },
-          onError: (Object error, StackTrace stack) {
-            if (!mounted || !identical(_chatReady, initial)) return;
-            debugPrint('Chat startup failed: $error\n$stack');
-            final failed = widget.safeChat;
-            if (failed != null) _requestSafeMenu(failedStart: failed);
-          },
-        ),
-      );
-    }
+    SafeLaunchShortcut.listen(_requestSafeMenu);
+    unawaited(
+      initial.then<void>(
+        (fresh) {
+          if (mounted &&
+              widget.safeChat != null &&
+              !_safeMenuOpen &&
+              identical(_chatReady, initial)) {
+            return _finishAndroidSafeDraft(fresh);
+          }
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!mounted || !identical(_chatReady, initial)) return;
+          debugPrint('Chat startup failed: $error\n$stack');
+          final failed = widget.safeChat;
+          if (failed != null) _requestSafeMenu(failedStart: failed);
+        },
+      ),
+    );
     _navigationSub = ChatActionBus.instance.navigationStream.listen(
       _handleChatNavigation,
     );
@@ -623,11 +597,9 @@ class _HomePageState extends State<HomePage>
     _initIncomingShares();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _lastViewInsetBottom = View.of(context).viewInsets.bottom;
-      }
-      _controller.measureInputBar();
       if (!mounted) return;
+      _lastViewInsetBottom = View.of(context).viewInsets.bottom;
+      _controller.measureInputBar();
       context.read<WorldBookProvider>().initialize();
     });
   }
@@ -635,9 +607,15 @@ class _HomePageState extends State<HomePage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncChatVisibility();
+  }
+
+  void _syncChatVisibility() {
     // Modal routes disable tickers only after an opaque route covers us.
     // Keep streaming visible behind translucent dialogs and bottom sheets.
-    _controller.onHomeVisibilityChanged(TickerMode.valuesOf(context).enabled);
+    _controller.onHomeVisibilityChanged(
+      TickerMode.valuesOf(context).enabled && _surface == HomeSurface.chat,
+    );
   }
 
   @override
@@ -652,9 +630,7 @@ class _HomePageState extends State<HomePage>
     final nextInset = View.of(context).viewInsets.bottom;
     final keyboardOpening = nextInset > _lastViewInsetBottom + 0.5;
     _lastViewInsetBottom = nextInset;
-    if (!keyboardOpening ||
-        _surface != HomeSurface.chat ||
-        !PlatformUtils.isMobileTarget) {
+    if (!keyboardOpening || _surface != HomeSurface.chat) {
       return;
     }
     _controller.scrollCtrl.pinBottomDuringViewportResizeIfNeeded();
@@ -672,7 +648,7 @@ class _HomePageState extends State<HomePage>
 
   @override
   void dispose() {
-    if (PlatformUtils.isMobile) SafeLaunchShortcut.listen(null);
+    SafeLaunchShortcut.removeListener(_requestSafeMenu);
     unawaited(_navigationSub?.cancel());
     try {
       WidgetsBinding.instance.removeObserver(this);
@@ -686,18 +662,17 @@ class _HomePageState extends State<HomePage>
     _findFocus.dispose();
     _findField.dispose();
     _chatFocus.dispose();
-    if (_updates?.activeReplyCount == _activeUpdateReplies) {
-      _updates?.activeReplyCount = null;
-    }
     _controller.removeListener(_onControllerChanged);
     _drawerController.removeListener(_onDrawerValueChanged);
     _controller.dispose();
+    _drawerController.dispose();
+    _assistantPickerCloseTick.dispose();
     _inputController.removeListener(_syncQuoteHighlights);
     _quoteInteractions.dispose();
     _inputFocus.dispose();
     _inputController.dispose();
     _scrollController.dispose();
-    routeObserver.unsubscribe(this);
+    widget.routeObserver?.unsubscribe(this);
     super.dispose();
   }
 
@@ -851,6 +826,7 @@ class _HomePageState extends State<HomePage>
   }
 
   void _onControllerChanged() {
+    _flushProcessText();
     _syncFindSession();
     _observeCompression();
     final conversationId = _controller.currentConversation?.id;
@@ -888,24 +864,34 @@ class _HomePageState extends State<HomePage>
   }
 
   void _initProcessText() {
-    if (!PlatformUtils.isAndroid) return;
+    if (defaultTargetPlatform != TargetPlatform.android) return;
     AndroidProcessText.ensureInitialized();
     _processTextSub = AndroidProcessText.stream.listen(_handleProcessText);
     AndroidProcessText.getInitialText().then((text) {
-      if (text != null &&
-          mounted &&
-          widget.safeChat == null &&
-          !_safeMenuOpen) {
-        _handleProcessText(text);
+      if (text != null && mounted && widget.safeChat == null) {
+        _handleProcessText(text, destination: _startupProcessOwner);
       }
     });
   }
 
   bool _safeMenuOpen = false;
   late bool _waitingForSafeDraft =
-      PlatformUtils.isAndroid && widget.safeChat != null;
-  // An explicit Android text selection made during recovery belongs to the new draft.
-  StringBuffer? _recoveryProcessText;
+      defaultTargetPlatform == TargetPlatform.android &&
+      widget.safeChat != null;
+  // Only selections received before a destination is known can follow Safe Launch.
+  String? _startupProcessOwner;
+  final _pendingProcessText = <String?, StringBuffer>{};
+  final _loadingProcessText = <String>{};
+
+  void _assignProcessText(String id) {
+    _startupProcessOwner ??= id;
+    final unassigned = _pendingProcessText.remove(null);
+    if (unassigned != null) {
+      final later = _pendingProcessText[id];
+      if (later != null) unassigned.write(later);
+      _pendingProcessText[id] = unassigned;
+    }
+  }
 
   void _requestSafeMenu({SafeChatStart? failedStart}) {
     if (_safeMenuOpen || !mounted) return;
@@ -914,7 +900,7 @@ class _HomePageState extends State<HomePage>
     _readWholeShareInbox = false;
     _recoveryShares.clear();
     _shareTargets.clear();
-    _waitingForSafeDraft = PlatformUtils.isAndroid;
+    _waitingForSafeDraft = defaultTargetPlatform == TargetPlatform.android;
     _chatNavigationSerial++;
     _controller.setSafeLaunchMenuOpen(true);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -930,9 +916,8 @@ class _HomePageState extends State<HomePage>
             context.read<BusinessPreferences>(),
           ),
           onStart: (id) async {
-            await (_chatReady = _controller.startSafeChat(id));
+            fresh = await (_chatReady = _controller.startSafeChat(id));
             if (!mounted) return;
-            fresh = _controller.currentConversation;
             _drawerController.jumpTo(0);
             _openChatSurface();
           },
@@ -949,14 +934,17 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _finishAndroidSafeDraft(Conversation? fresh) async {
-    if (!PlatformUtils.isAndroid || fresh == null) return;
+    if (defaultTargetPlatform != TargetPlatform.android || fresh == null) {
+      return;
+    }
+    final generation = _shareRecoveryGeneration;
+    _assignProcessText(fresh.id);
     final input = await SafeLaunchShortcut.takeAndroidDraftInput();
     if (!mounted) return;
-    final selected = _recoveryProcessText ?? StringBuffer();
-    selected.write(input.text);
-    _recoveryProcessText = null;
-    _waitingForSafeDraft = _safeMenuOpen;
-    if (selected.isNotEmpty) _handleProcessText(selected.toString());
+    if (generation == _shareRecoveryGeneration) {
+      _waitingForSafeDraft = _safeMenuOpen;
+    }
+    _handleProcessText(input.text, destination: fresh.id);
     if (input.shareIds.isNotEmpty) {
       _recoveryShares.add((target: fresh, ids: input.shareIds.toSet()));
     }
@@ -965,24 +953,19 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  // The drawer keeps its last value after a switch to the wide layout.
-  bool get _chatDrawerClosed =>
-      MediaQuery.sizeOf(context).width >= AppBreakpoints.tablet ||
-      _drawerController.isClosed;
-
   bool get _editingChat =>
       mounted &&
       !_safeMenuOpen &&
       !_waitingForSafeDraft &&
       _surface == HomeSurface.chat &&
       _homeRoute?.isCurrent == true &&
-      _chatDrawerClosed &&
+      _drawerController.isClosed &&
       _mediaController.draftOwnerId != null &&
       _mediaController.draftOwnerId == _controller.currentConversation?.id &&
       _mediaController.canInsertKeyboardImage;
 
   void _initIncomingShares() {
-    if (!PlatformUtils.isMobile) return;
+    if (!PlatformUtils.isAndroid) return;
     _incomingShares = IncomingShareService()
       ..listen(
         onShareStarted: (id) {
@@ -1153,7 +1136,7 @@ class _HomePageState extends State<HomePage>
         await drafts?.acknowledgeShares(shares.map((share) => share.id));
       }
     } on MissingPluginException {
-      // The desktop/test host does not have a mobile incoming-share inbox.
+      // A test host may not have a mobile incoming-share inbox.
     } catch (_) {
       _showIncomingShareFailure();
     } finally {
@@ -1161,16 +1144,119 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  void _handleProcessText(String text) {
+  void _handleProcessText(String text, {String? destination}) {
     if (!mounted) return;
+    destination ??= _safeMenuOpen ? null : _controller.currentConversation?.id;
     final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
-    if (_safeMenuOpen || _waitingForSafeDraft) {
-      (_recoveryProcessText ??= StringBuffer()).write(trimmed);
+    if (trimmed.isNotEmpty) {
+      _pendingProcessText
+          .putIfAbsent(destination, StringBuffer.new)
+          .write(trimmed);
+    }
+    _flushProcessText();
+  }
+
+  void _flushProcessText() {
+    final id = _controller.currentConversation?.id;
+    if (_safeMenuOpen || _waitingForSafeDraft || id == null) return;
+    _assignProcessText(id);
+    if (_pendingProcessText.isEmpty ||
+        _mediaController.draftStore?.suspended == true) {
       return;
     }
-    final current = _inputController.text;
-    final selection = _inputController.selection;
+    for (final owner in _pendingProcessText.keys.whereType<String>().toList()) {
+      if (owner != id &&
+          owner != _mediaController.draftOwnerId &&
+          !_loadingProcessText.contains(owner)) {
+        unawaited(_saveInactiveProcessText(owner));
+      }
+    }
+    if (_mediaController.restoringDraft ||
+        _mediaController.draftOwnerId != id) {
+      return;
+    }
+    final text = _pendingProcessText.remove(id);
+    if (text == null) return;
+    final next = _withProcessText(_inputController.value, text.toString());
+    if (!_mediaController.isAttached) {
+      _mediaController.restoreDraft(
+        _mediaController
+            .snapshotDraft(next.text)
+            .copyWith(
+              quotes: next.quotes,
+              selectionBase: next.selection.baseOffset,
+              selectionExtent: next.selection.extentOffset,
+            ),
+        resetHistory: false,
+      );
+    }
+    _inputController.value = next;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _safeMenuOpen ||
+          _controller.currentConversation?.id != id ||
+          _mediaController.draftOwnerId != id ||
+          _mediaController.restoringDraft) {
+        return;
+      }
+      _controller.forceScrollToBottomSoon(animate: false);
+      _inputFocus.requestFocus();
+    });
+  }
+
+  Future<void> _saveInactiveProcessText(String id) async {
+    final drafts = _mediaController.draftStore;
+    final chat = context.read<ChatService>();
+    if (drafts == null ||
+        chat.isTemporaryConversation(id) ||
+        chat.getConversation(id) == null) {
+      return;
+    }
+    final epoch = drafts.epoch(id);
+    _loadingProcessText.add(id);
+    try {
+      final draft = await drafts.load(id);
+      if (!mounted ||
+          drafts.suspended ||
+          !drafts.isCurrent(id, epoch) ||
+          _controller.currentConversation?.id == id ||
+          _mediaController.draftOwnerId == id) {
+        return;
+      }
+      final text = _pendingProcessText.remove(id);
+      if (text == null) return;
+      final input = draft.active;
+      final next = _withProcessText(
+        QuoteEditingValue(
+          text: input.text,
+          quotes: input.quotes,
+          selection: TextSelection(
+            baseOffset: input.selectionBase,
+            extentOffset: input.selectionExtent,
+          ),
+        ),
+        text.toString(),
+      );
+      drafts.setInput(
+        id,
+        input.copyWith(
+          text: next.text,
+          quotes: next.quotes,
+          selectionBase: next.selection.baseOffset,
+          selectionExtent: next.selection.extentOffset,
+        ),
+      );
+    } catch (error) {
+      // Keep the selection for a successful retry of this draft.
+      debugPrint('Failed to load Android selection destination: $error');
+    } finally {
+      _loadingProcessText.remove(id);
+    }
+  }
+
+  QuoteEditingValue _withProcessText(QuoteEditingValue value, String trimmed) {
+    final current = value.text;
+    final selection = value.selection;
     final start = (selection.start >= 0 && selection.start <= current.length)
         ? selection.start
         : current.length;
@@ -1181,16 +1267,11 @@ class _HomePageState extends State<HomePage>
         ? selection.end
         : start;
     final next = current.replaceRange(start, end, trimmed);
-    _inputController.value = _inputController.value.copyWith(
+    return value.copyWith(
       text: next,
       selection: TextSelection.collapsed(offset: start + trimmed.length),
       composing: TextRange.empty,
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _safeMenuOpen) return;
-      _controller.forceScrollToBottomSoon(animate: false);
-      _inputFocus.requestFocus();
-    });
   }
 
   // ============================================================================
@@ -1204,7 +1285,7 @@ class _HomePageState extends State<HomePage>
     final page = SelectionBackScope(
       selecting: _controller.selecting,
       onCancel: () {
-        if (_chatDrawerClosed) {
+        if (_drawerController.isClosed) {
           _controller.cancelSelection();
         }
       },
@@ -1228,9 +1309,9 @@ class _HomePageState extends State<HomePage>
       builder: (routeContext) {
         final route = ModalRoute.of(routeContext);
         if (route != _homeRoute) {
-          routeObserver.unsubscribe(this);
+          widget.routeObserver?.unsubscribe(this);
           _homeRoute = route;
-          if (route != null) routeObserver.subscribe(this, route);
+          if (route != null) widget.routeObserver?.subscribe(this, route);
         }
         return page;
       },
@@ -1247,6 +1328,7 @@ class _HomePageState extends State<HomePage>
     _controller.cancelSelection();
     unawaited(context.read<SettingsProvider>().markMediaEntrySeen());
     setState(() => _surface = HomeSurface.creation);
+    _syncChatVisibility();
   }
 
   void _openChatSurface({bool resumeReading = false}) {
@@ -1265,32 +1347,28 @@ class _HomePageState extends State<HomePage>
       _surface = HomeSurface.chat;
       _artworkRequest = null;
     });
+    _syncChatVisibility();
   }
 
   Future<void> _handleChatNavigation(ChatNavigationAction action) async {
-    if (!mounted ||
-        _safeMenuOpen ||
-        _controller.isDesktopPlatform && _homeRoute?.isCurrent == false) {
+    if (!mounted || _safeMenuOpen) {
       return;
     }
     final serial = ++_chatNavigationSerial;
     bool current() => mounted && serial == _chatNavigationSerial;
     if (action is OpenCreationArtwork) {
-      if (_controller.isDesktopPlatform) return;
       _openCreation();
       setState(() => _artworkRequest = action);
       return;
     }
-    if (!_controller.isDesktopPlatform) {
-      final route = _homeRoute;
-      if (route != null) {
-        Navigator.of(
-          context,
-        ).popUntil((candidate) => identical(candidate, route));
-      }
-      unawaited(_drawerController.close());
-      _openChatSurface(resumeReading: action is PrefillChatImage);
+    final route = _homeRoute;
+    if (route != null) {
+      Navigator.of(
+        context,
+      ).popUntil((candidate) => identical(candidate, route));
     }
+    unawaited(_drawerController.close());
+    _openChatSurface(resumeReading: action is PrefillChatImage);
     try {
       await _chatReady;
       await WidgetsBinding.instance.endOfFrame;
@@ -1328,9 +1406,6 @@ class _HomePageState extends State<HomePage>
   }
 
   Widget _buildPage(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final desktop = !kIsWeb && _controller.isDesktopPlatform;
-    final cs = Theme.of(context).colorScheme;
     final settings = context.watch<SettingsProvider>();
     final assistant = context.watch<AssistantProvider>().currentAssistant;
     final previous = _findPresentation;
@@ -1352,33 +1427,6 @@ class _HomePageState extends State<HomePage>
       assistant: assistant,
     );
 
-    _controller.setCompactDesktopLayout(
-      desktop && width < AppBreakpoints.tablet,
-    );
-    if (desktop ||
-        _surface == HomeSurface.chat && width >= AppBreakpoints.tablet) {
-      return _buildTabletLayout(
-        context,
-        providerName: modelInfo.providerName,
-        modelDisplay: modelInfo.modelDisplay,
-        cs: cs,
-      );
-    }
-
-    return _buildMobileLayout(
-      context,
-      providerName: modelInfo.providerName,
-      modelDisplay: modelInfo.modelDisplay,
-      cs: cs,
-    );
-  }
-
-  Widget _buildMobileLayout(
-    BuildContext context, {
-    required String? providerName,
-    required String? modelDisplay,
-    required ColorScheme cs,
-  }) {
     final allSelected = _controller.allSelectableMessagesSelected;
 
     final creation = _surface == HomeSurface.creation;
@@ -1399,8 +1447,8 @@ class _HomePageState extends State<HomePage>
         assistantPickerCloseTick: _assistantPickerCloseTick,
         loadingConversationIds: _controller.loadingConversationIds,
         conversationId: _controller.currentConversation?.id,
-        providerName: providerName,
-        modelDisplay: modelDisplay,
+        providerName: modelInfo.providerName,
+        modelDisplay: modelInfo.modelDisplay,
         onToggleDrawer: () => _drawerController.toggle(),
         onDismissKeyboard: _controller.dismissKeyboard,
         onSelectConversation: (id) {
@@ -1463,14 +1511,12 @@ class _HomePageState extends State<HomePage>
                 artworkRequest: _artworkRequest,
                 onArtworkOpened: () => setState(() => _artworkRequest = null),
               )
-            : _chatFindShortcuts(
-                _wrapWithDropTarget(_buildMobileBody(context, cs)),
-              ),
+            : _chatFindShortcuts(_buildMobileBody(context)),
       ),
     );
   }
 
-  Widget _buildMobileBody(BuildContext context, ColorScheme cs) {
+  Widget _buildMobileBody(BuildContext context) {
     final bottomContentPadding = _controller.inputBarHeight + 16;
     final topContentPadding = _chatTopOverlayInset(context) + 8;
     final backgroundImageActive = _assistantBackgroundActive(context);
@@ -1511,104 +1557,16 @@ class _HomePageState extends State<HomePage>
           ? _buildSelectionActionBar(context)
           : NotificationListener<SizeChangedLayoutNotification>(
               onNotification: (n) {
-                WidgetsBinding.instance.addPostFrameCallback(
-                  (_) => _controller.measureInputBar(),
-                );
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _controller.measureInputBar();
+                });
                 return false;
               },
               child: SizeChangedLayoutNotifier(
-                child: Builder(
-                  builder: (context) =>
-                      _buildChatInputBar(context, isTablet: false),
-                ),
+                child: Builder(builder: _buildChatInputBar),
               ),
             ),
       foreground: _buildForegroundOverlay(context),
-    );
-  }
-
-  Widget _buildTabletLayout(
-    BuildContext context, {
-    required String? providerName,
-    required String? modelDisplay,
-    required ColorScheme cs,
-  }) {
-    _controller.initDesktopUi();
-
-    final allSelected = _controller.allSelectableMessagesSelected;
-
-    return HomeDesktopScaffold(
-      scaffoldKey: _scaffoldKey,
-      onOpenCreation:
-          !_controller.isDesktopPlatform &&
-              context.read<MediaCreationController?>() != null
-          ? () => _openCreation(closeDrawer: false)
-          : null,
-      assistantPickerCloseTick: _assistantPickerCloseTick,
-      loadingConversationIds: _controller.loadingConversationIds,
-      conversationId: _controller.currentConversation?.id,
-      providerName: providerName,
-      modelDisplay: modelDisplay,
-      modelProviderKey: _resolvedChatModel().providerKey,
-      modelId: _resolvedChatModel().modelId,
-      compact:
-          _controller.isDesktopPlatform &&
-          MediaQuery.sizeOf(context).width < AppBreakpoints.tablet,
-      tabletSidebarOpen: _controller.tabletSidebarOpen,
-      embeddedSidebarWidth: _controller.embeddedSidebarWidth,
-      sidebarMinWidth: HomePageController.sidebarMinWidth,
-      sidebarMaxWidth: HomePageController.sidebarMaxWidth,
-      onToggleSidebar: _controller.toggleTabletSidebar,
-      onSelectConversation: (id) {
-        _controller.closeCompactSidebar();
-        _controller.switchConversationAnimated(id);
-      },
-      onNewConversation: () async {
-        _controller.closeCompactSidebar();
-        await _controller.createNewConversationAnimated();
-      },
-      onCreateNewConversation: () async {
-        await _controller.createNewConversationAnimated();
-        if (mounted) _controller.forceScrollToBottomSoon(animate: false);
-      },
-      onToggleTemporaryConversation: () async {
-        await _controller.toggleTemporaryConversation();
-        if (mounted) _controller.forceScrollToBottomSoon(animate: false);
-      },
-      canToggleTemporaryConversation:
-          _controller.canToggleTemporaryConversation,
-      temporaryConversationEnabled: _controller.isTemporaryConversation,
-      onOpenSearchResult: (convId, msgId, surfaceKey) {
-        _controller.closeCompactSidebar();
-        return _controller.openSearchResult(
-          conversationId: convId,
-          messageId: msgId,
-          surfaceKey: surfaceKey,
-        );
-      },
-      onSelectModel: () =>
-          showModelSelectSheet(context, controller: _controller),
-      onSidebarWidthChanged: _controller.updateSidebarWidth,
-      onSidebarWidthChangeEnd: _controller.saveSidebarWidth,
-      buildAssistantBackground: _buildAssistantBackground,
-      appBarOverride: !PlatformUtils.isDesktop && _find.opened
-          ? _mobileFindHeader()
-          : _controller.selecting
-          ? ChatSelectionAppBar(
-              selectedCount: _controller.selectedCount,
-              allSelected: allSelected,
-              onClose: _controller.cancelSelection,
-              onOpenMiniMap: () {
-                unawaited(_openSelectionMiniMap());
-              },
-              miniMapKey: _selectionMiniMapKey,
-              onToggleSelectAll: _controller.toggleSelectAll,
-              onInvertSelection: _controller.invertSelection,
-            )
-          : null,
-      body: _chatFindShortcuts(
-        _wrapWithDropTarget(_buildTabletBody(context, cs)),
-      ),
     );
   }
 
@@ -1617,23 +1575,6 @@ class _HomePageState extends State<HomePage>
         .loadAllCollapsedMessagesForCurrentConversation();
     if (!mounted) return;
     if (collapsed.isEmpty) return;
-
-    if (PlatformUtils.isDesktop &&
-        _selectionActionBarKey.currentContext != null) {
-      await showDesktopMiniMapPopover(
-        context,
-        anchorKey: _selectionActionBarKey,
-        messages: collapsed,
-        selecting: true,
-        selectedMessageIds: _controller.selectedItems,
-        selectionListenable: _controller,
-        onToggleSelection: (id) => _controller.toggleSelection(
-          id,
-          !_controller.selectedItems.contains(id),
-        ),
-      );
-      return;
-    }
 
     await showMiniMapSheet(
       context,
@@ -1650,7 +1591,6 @@ class _HomePageState extends State<HomePage>
 
   Widget _buildSelectionActionBar(BuildContext context) {
     return ChatSelectionActionBar(
-      key: _selectionActionBarKey,
       hasSelection: _controller.selectedCount > 0,
       hasMultiVersionSelection:
           _controller.selectedMessagesIncludeMultipleVersions,
@@ -1668,87 +1608,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _buildTabletBody(BuildContext context, ColorScheme cs) {
-    final fullWidth =
-        !kIsWeb &&
-        _controller.isDesktopPlatform &&
-        context.watch<SettingsProvider>().desktopFullWidthChat;
-    final maxContentWidth = fullWidth
-        ? double.infinity
-        : ChatLayoutConstants.maxContentWidth;
-    final bottomContentPadding = _controller.inputBarHeight + 16;
-    final topContentPadding = _chatTopOverlayInset(context) + 8;
-    final backgroundImageActive = _assistantBackgroundActive(context);
-
-    return ChatInputOverlayLayout(
-      topInset: _chatTopOverlayInset(context),
-      editingUserMessage: _controller.isUserMessageEditActive,
-      topBackground: backgroundImageActive
-          ? const ChatAssistantBackground(
-              desktop: true,
-              includeSurfaceFill: true,
-              pinnedToBackdrop: true,
-            )
-          : null,
-      backgroundImageActive: backgroundImageActive,
-      content: FadeTransition(
-        opacity: _controller.convoFade,
-        child: _wrapMessageJumpTransition(
-          KeyedSubtree(
-            key: ValueKey<String>(
-              _controller.currentConversation?.id ?? 'none',
-            ),
-            child: _buildMessageListView(
-              context,
-              fullWidth: fullWidth,
-              topContentPadding: topContentPadding,
-              bottomContentPadding: bottomContentPadding,
-              dividerPadding: const EdgeInsets.symmetric(
-                vertical: 8,
-                horizontal: 12,
-              ),
-            ),
-          ),
-        ),
-      ),
-      bottomOverlay: _controller.selecting
-          ? ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: ChatLayoutConstants.maxContentWidth,
-              ),
-              child: _buildSelectionActionBar(context),
-            )
-          : NotificationListener<SizeChangedLayoutNotification>(
-              onNotification: (n) {
-                WidgetsBinding.instance.addPostFrameCallback(
-                  (_) => _controller.measureInputBar(),
-                );
-                return false;
-              },
-              child: SizeChangedLayoutNotifier(
-                child: Builder(
-                  builder: (context) => ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxContentWidth),
-                    child: _buildChatInputBar(context, isTablet: true),
-                  ),
-                ),
-              ),
-            ),
-      foreground: _buildForegroundOverlay(context),
-    );
-  }
-
-  // ============================================================================
-  // UI Component Builders
-  // ============================================================================
-
-  Widget _buildAssistantBackground(BuildContext context) {
-    return const ChatAssistantBackground(
-      desktop: true,
-      includeSurfaceFill: true,
-    );
-  }
-
   bool _assistantBackgroundActive(BuildContext context) {
     return ChatBackdropSpec.resolve(context).active;
   }
@@ -1759,7 +1618,6 @@ class _HomePageState extends State<HomePage>
 
   Widget _buildMessageListView(
     BuildContext context, {
-    bool fullWidth = false,
     required double topContentPadding,
     required double bottomContentPadding,
     required EdgeInsetsGeometry dividerPadding,
@@ -1869,13 +1727,6 @@ class _HomePageState extends State<HomePage>
       selecting: _controller.selecting,
       selectedItems: _controller.selectedItems,
       suggestions: suggestions,
-      fullWidth: fullWidth,
-      rightOverlayWidth:
-          fullWidth &&
-              settings.desktopMessageNavButtonsMode !=
-                  DesktopMessageNavButtonsMode.never
-          ? ScrollNavButtonsPanel.defaultOverlayWidth
-          : 0,
       topContentPadding: topContentPadding,
       bottomContentPadding: bottomContentPadding,
       dividerPadding: dividerPadding,
@@ -1909,11 +1760,7 @@ class _HomePageState extends State<HomePage>
           ? settings.autoCollapseCodeBlockLines
           : null,
       // Mirrors the wrap decision in the code block renderer.
-      wrapCodeBlocks:
-          Platform.isMacOS ||
-          Platform.isWindows ||
-          Platform.isLinux ||
-          settings.mobileCodeBlockWrap,
+      wrapCodeBlocks: settings.mobileCodeBlockWrap,
       showModelIcon: settings.showModelIcon,
       showUserAvatar: settings.showUserAvatar,
       showTokenStats: settings.showTokenStats,
@@ -1983,7 +1830,7 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _buildChatInputBar(BuildContext context, {required bool isTablet}) {
+  Widget _buildChatInputBar(BuildContext context) {
     final conversation = watchComposerConversation(
       context,
       _controller.currentConversation,
@@ -2023,7 +1870,6 @@ class _HomePageState extends State<HomePage>
       inputFocus: _inputFocus,
       inputController: _inputController,
       mediaController: _mediaController,
-      isTablet: isTablet,
       isLoading: _controller.isCurrentConversationLoading,
       isToolModel: _controller.isToolModel,
       isReasoningModel: _controller.isReasoningModel,
@@ -2040,19 +1886,6 @@ class _HomePageState extends State<HomePage>
           context,
         ).push(MaterialPageRoute(builder: (_) => const ProvidersPage()));
       },
-      onOpenWorkspace: () {
-        final a = context.read<AssistantProvider>().currentAssistant;
-        if (PlatformUtils.isDesktop) {
-          showDesktopWorkspaceDialog(
-            context,
-            conversationListenable: _controller,
-            conversationId: () => _controller.currentConversation?.id,
-            assistantId: a?.id,
-          );
-        } else {
-          _toggleTools();
-        }
-      },
       onOpenSkills: () async {
         final assistant = context.read<AssistantProvider>().currentAssistant;
         final id = await ensureConversationId(
@@ -2061,47 +1894,22 @@ class _HomePageState extends State<HomePage>
           assistantId: assistant?.id,
         );
         if (id == null || !context.mounted) return;
-        if (_controller.isDesktopPlatform) {
-          await showDesktopSkillsPopover(
-            context,
-            anchorKey: _inputBarKey,
-            conversationId: id,
-            assistant: assistant,
-          );
-        } else {
-          _controller.dismissKeyboard();
-          await showConversationSkillsSheet(
-            context,
-            conversationId: id,
-            assistant: assistant,
-          );
-        }
+        _controller.dismissKeyboard();
+        await showConversationSkillsSheet(
+          context,
+          conversationId: id,
+          assistant: assistant,
+        );
       },
       onOpenTools: () {
         final a = context.read<AssistantProvider>().currentAssistant;
         if (a == null) return;
-        if (PlatformUtils.isDesktop) {
-          showDesktopToolsPopover(
-            context,
-            anchorKey: _inputBarKey,
-            assistantId: a.id,
-            conversationId: _controller.currentConversation?.id,
-            supportsModelTools:
-                chatModel.providerKey != null &&
-                chatModel.modelId != null &&
-                _controller.isToolModel(
-                  chatModel.providerKey!,
-                  chatModel.modelId!,
-                ),
-          );
-        } else {
-          _controller.dismissKeyboard();
-          showChatToolsSheet(
-            context,
-            assistantId: a.id,
-            conversationId: _controller.currentConversation?.id,
-          );
-        }
+        _controller.dismissKeyboard();
+        showChatToolsSheet(
+          context,
+          assistantId: a.id,
+          conversationId: _controller.currentConversation?.id,
+        );
       },
       onLongPressTools: () {
         Navigator.of(
@@ -2113,14 +1921,11 @@ class _HomePageState extends State<HomePage>
       onConfigureReasoning: () async {
         await _openReasoningSettings();
       },
-      onOpenContextUsage: () async {
-        await _openContextUsagePopover();
-      },
+      onOpenContextUsage: _showContextManagementSheet,
       onSend: (text) async {
         final result = await _controller.sendMessage(text);
         if (!mounted) return result;
-        if (PlatformUtils.isMobile &&
-            result == ChatInputSubmissionResult.sent) {
+        if (result == ChatInputSubmissionResult.sent) {
           _controller.dismissKeyboard();
         }
         return result;
@@ -2158,8 +1963,8 @@ class _HomePageState extends State<HomePage>
         conversationId: _controller.currentConversation?.id,
         assistantId: context.read<AssistantProvider>().currentAssistantId,
       ),
-      onToggleLearningMode: _openInstructionInjectionPopover,
-      onOpenWorldBook: _openWorldBookPopover,
+      onToggleLearningMode: _openInstructionInjectionSheet,
+      onOpenWorldBook: _openWorldBookSheet,
       onLongPressLearning: _showLearningPromptSheet,
       onClearContext: _clearContextWithNotice,
       onCompressContext: conversation == null
@@ -2189,49 +1994,19 @@ class _HomePageState extends State<HomePage>
         if (_controller.messages.isEmpty) {
           return const SizedBox.shrink();
         }
-        var visible = _controller.scrollCtrl.showNavButtons;
-        var hoverEnabled = false;
-        if (_controller.isDesktopPlatform) {
-          switch (settings.desktopMessageNavButtonsMode) {
-            case DesktopMessageNavButtonsMode.always:
-              visible = true;
-              break;
-            case DesktopMessageNavButtonsMode.scroll:
-              visible = _controller.scrollCtrl.showNavButtons;
-              break;
-            case DesktopMessageNavButtonsMode.hover:
-              visible = _scrollNavHovering;
-              hoverEnabled = true;
-              break;
-            case DesktopMessageNavButtonsMode.scrollAndHover:
-              visible =
-                  _controller.scrollCtrl.showNavButtons || _scrollNavHovering;
-              hoverEnabled = true;
-              break;
-            case DesktopMessageNavButtonsMode.never:
-              return const SizedBox.shrink();
-          }
-        } else {
-          switch (settings.mobileMessageNavButtonsMode) {
-            case MobileMessageNavButtonsMode.always:
-              visible = true;
-              break;
-            case MobileMessageNavButtonsMode.scroll:
-              visible = _controller.scrollCtrl.showNavButtons;
-              break;
-            case MobileMessageNavButtonsMode.never:
-              return const SizedBox.shrink();
-          }
+        final bool visible;
+        switch (settings.mobileMessageNavButtonsMode) {
+          case MobileMessageNavButtonsMode.always:
+            visible = true;
+            break;
+          case MobileMessageNavButtonsMode.scroll:
+            visible = _controller.scrollCtrl.showNavButtons;
+            break;
+          case MobileMessageNavButtonsMode.never:
+            return const SizedBox.shrink();
         }
         return ScrollNavButtonsPanel(
           visible: visible,
-          hoverEnabled: hoverEnabled,
-          onHoverChanged: hoverEnabled
-              ? (hovering) {
-                  if (_scrollNavHovering == hovering) return;
-                  setState(() => _scrollNavHovering = hovering);
-                }
-              : null,
           bottomOffset: _controller.inputBarHeight + 12,
           onScrollToTop: () => _controller.scrollToTop(animate: false),
           onPreviousMessage: _controller.jumpToPreviousQuestion,
@@ -2263,25 +2038,6 @@ class _HomePageState extends State<HomePage>
             onPreviewTap: _controller.focusUserMessageEditInput,
           ),
         ),
-        if (PlatformUtils.isDesktop)
-          Positioned(
-            top: _chatTopOverlayInset(context) + 4,
-            left: 8,
-            right: 8,
-            child: ListenableBuilder(
-              listenable: _find,
-              child: _conversationFindBar(desktop: true),
-              builder: (_, bar) => _find.opened
-                  ? Align(
-                      alignment: AlignmentDirectional.topEnd,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 400),
-                        child: bar,
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ),
       ],
     );
   }
@@ -2320,23 +2076,12 @@ class _HomePageState extends State<HomePage>
       );
     }
 
-    MiniMapSelection? selected;
-    if (PlatformUtils.isDesktop) {
-      selected = await showDesktopMiniMapPopover(
-        context,
-        anchorKey: _inputBarKey,
-        messages: collapsed,
-        onOpenConversationFind: openFind,
-        onSearch: search,
-      );
-    } else {
-      selected = await showMiniMapSheet(
-        context,
-        collapsed,
-        onOpenConversationFind: openFind,
-        onSearch: search,
-      );
-    }
+    final selected = await showMiniMapSheet(
+      context,
+      collapsed,
+      onOpenConversationFind: openFind,
+      onSearch: search,
+    );
     if (!inConversation() || selected == null) return;
     if (selected.match case final match?) {
       _find.revealPreview(match);
@@ -2359,41 +2104,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _wrapWithDropTarget(Widget child) {
-    if (!_controller.isDesktopPlatform) return child;
-    return DesktopFileDropTarget(
-      onFiles: _controller.onFilesDroppedDesktop,
-      overlay: Container(
-        color: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.12),
-        child: Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            decoration: BoxDecoration(
-              color: Theme.of(
-                context,
-              ).colorScheme.surface.withValues(alpha: 0.95),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: Theme.of(
-                  context,
-                ).colorScheme.primary.withValues(alpha: 0.4),
-                width: 2,
-              ),
-            ),
-            child: Text(
-              AppLocalizations.of(context)!.homePageDropToUpload,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: AppFontWeights.semibold,
-              ),
-            ),
-          ),
-        ),
-      ),
-      child: child,
-    );
-  }
-
   // ============================================================================
   // Action Handlers (UI-specific, not in controller)
   // ============================================================================
@@ -2409,51 +2119,10 @@ class _HomePageState extends State<HomePage>
 
   void _openSearchSettings() {
     final model = _resolvedChatModel();
-    if (PlatformUtils.isDesktop) {
-      showDesktopSearchProviderPopover(
-        context,
-        anchorKey: _inputBarKey,
-        chatModelProviderKey: model.providerKey,
-        chatModelId: model.modelId,
-      );
-    } else {
-      showSearchSettingsSheet(
-        context,
-        chatModelProviderKey: model.providerKey,
-        chatModelId: model.modelId,
-      );
-    }
-  }
-
-  Future<void> _openContextUsagePopover() async {
-    final conversationId = _controller.currentConversation?.id;
-    if (conversationId == null || conversationId.isEmpty) return;
-    final imageTarget = _mediaController.capture();
-    await showContextUsagePopover(
+    showSearchSettingsSheet(
       context,
-      onAttachImage: (path) {
-        if (imageTarget.isValid) imageTarget.addImages([path]);
-      },
-      anchorKey: _inputBarKey,
-      conversationId: conversationId,
-      draftText: formatQuotedMessage(
-        _inputController.text,
-        _inputController.quotes,
-        quoteMarker: AppLocalizations.of(context)!.selectionQuoteMarker,
-      ),
-      onCompress: () async {
-        await _quickCompress(conversationId);
-      },
-      onCustomize: () async {
-        if (_controller.currentConversation?.id == conversationId) {
-          await _showCompressContextOptions(
-            targetConversationId: conversationId,
-            reviewPending: false,
-          );
-        }
-      },
-      onOperations: () =>
-          _showContextOperations(targetConversationId: conversationId),
+      chatModelProviderKey: model.providerKey,
+      chatModelId: model.modelId,
     );
   }
 
@@ -2475,28 +2144,16 @@ class _HomePageState extends State<HomePage>
       assistantId: assistant?.id,
     );
     if (!mounted) return;
-    if (PlatformUtils.isDesktop) {
-      await showDesktopReasoningLevelPopover(
-        context,
-        anchorKey: _reasoningButtonKey,
-        config: config,
-        modelId: modelId,
-        assistant: assistant,
-        conversationId: conversationId,
-      );
-    } else {
-      await showReasoningLevelSheet(
-        context,
-        config: config,
-        modelId: modelId,
-        assistant: assistant,
-        conversationId: conversationId,
-      );
-    }
+    await showReasoningLevelSheet(
+      context,
+      config: config,
+      modelId: modelId,
+      assistant: assistant,
+      conversationId: conversationId,
+    );
   }
 
-  Future<void> _openInstructionInjectionPopover() async {
-    final isDesktop = PlatformUtils.isDesktop;
+  Future<void> _openInstructionInjectionSheet() async {
     final assistantId = context.read<AssistantProvider>().currentAssistantId;
     final provider = context.read<InstructionInjectionProvider>();
     await provider.initialize();
@@ -2518,25 +2175,14 @@ class _HomePageState extends State<HomePage>
           )
         : null;
     if (!mounted || (scoped && scopeId == null)) return;
-    if (isDesktop) {
-      await showDesktopInstructionInjectionPopover(
-        context,
-        anchorKey: _inputBarKey,
-        items: items,
-        assistantId: assistantId,
-        conversationId: scopeId,
-      );
-    } else {
-      await showInstructionInjectionSheet(
-        context,
-        assistantId: assistantId,
-        conversationId: scopeId,
-      );
-    }
+    await showInstructionInjectionSheet(
+      context,
+      assistantId: assistantId,
+      conversationId: scopeId,
+    );
   }
 
-  Future<void> _openWorldBookPopover() async {
-    final isDesktop = PlatformUtils.isDesktop;
+  Future<void> _openWorldBookSheet() async {
     final assistantId = context.read<AssistantProvider>().currentAssistantId;
     final provider = context.read<WorldBookProvider>();
     await provider.initialize();
@@ -2558,21 +2204,11 @@ class _HomePageState extends State<HomePage>
           )
         : null;
     if (!mounted || (scoped && scopeId == null)) return;
-    if (isDesktop) {
-      await showDesktopWorldBookPopover(
-        context,
-        anchorKey: _inputBarKey,
-        books: books,
-        assistantId: assistantId,
-        conversationId: scopeId,
-      );
-    } else {
-      await showWorldBookSheet(
-        context,
-        assistantId: assistantId,
-        conversationId: scopeId,
-      );
-    }
+    await showWorldBookSheet(
+      context,
+      assistantId: assistantId,
+      conversationId: scopeId,
+    );
   }
 
   Future<void> _showLearningPromptSheet() async {
@@ -2610,7 +2246,7 @@ class _HomePageState extends State<HomePage>
                 },
                 onClear: () async {
                   await Navigator.of(ctx).maybePop();
-                  _showContextManagementSheet();
+                  if (mounted) _showContextManagementSheet();
                 },
                 assistantId: assistantId,
                 conversationId: _controller.currentConversation?.id,
@@ -2953,20 +2589,11 @@ class _HomePageState extends State<HomePage>
 
     _controller.dismissKeyboard();
 
-    QuickPhrase? selected;
-    if (PlatformUtils.isDesktop) {
-      selected = await showDesktopQuickPhrasePopover(
-        context,
-        anchorKey: _inputBarKey,
-        phrases: allAvailable,
-      );
-    } else {
-      selected = await showQuickPhraseMenu(
-        context: context,
-        phrases: allAvailable,
-        position: position,
-      );
-    }
+    final selected = await showQuickPhraseMenu(
+      context: context,
+      phrases: allAvailable,
+      position: position,
+    );
 
     if (selected != null && mounted) {
       await _controller.handleQuickPhraseSelection(selected);

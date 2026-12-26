@@ -4,16 +4,10 @@ import 'dart:io';
 import 'package:Kelivo/core/models/workspace.dart';
 import 'package:Kelivo/core/providers/workspace_provider.dart';
 import 'package:Kelivo/core/services/haptics.dart';
-import 'package:Kelivo/desktop/menu_anchor.dart';
 import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/features/workspace/pages/workspace_files_page.dart';
-import 'package:Kelivo/features/workspace/pages/workspaces_desktop_layout.dart';
 import 'package:Kelivo/features/workspace/pages/workspaces_mobile_layout.dart';
-import 'package:Kelivo/features/workspace/widgets/desktop_workspace_create_dialog.dart';
-import 'package:Kelivo/features/workspace/widgets/desktop_workspace_button.dart';
-import 'package:Kelivo/features/workspace/widgets/desktop_workspaces_view.dart';
 import 'package:Kelivo/features/workspace/widgets/files/workspace_prompts.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/action_sheet.dart';
@@ -27,7 +21,6 @@ import 'package:Kelivo/shared/widgets/section_card.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
 import 'package:Kelivo/shared/widgets/task_progress_dialog.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
-import 'package:Kelivo/utils/platform_utils.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -44,16 +37,8 @@ class _CreateWorkspaceDraft {
   final _CreateWorkspaceMode mode;
 }
 
-/// Opens the create-workspace sheet (mobile) or dialog (desktop).
 Future<Workspace?> showCreateWorkspaceFlow(BuildContext context) async {
   final provider = context.read<WorkspaceProvider>();
-  if (PlatformUtils.isDesktopTarget) {
-    return showAppDialog<Workspace>(
-      context,
-      maxWidth: 540,
-      child: DesktopWorkspaceCreateDialog(provider: provider),
-    );
-  }
   // The form and import can outlive the layout that launched them on rotation.
   final navigator = Navigator.of(context, rootNavigator: true);
   final draft = await _promptCreateWorkspace(context);
@@ -62,23 +47,6 @@ Future<Workspace?> showCreateWorkspaceFlow(BuildContext context) async {
 }
 
 Future<void> openWorkspacesPage(BuildContext context) {
-  if (useDesktopWorkspaceLayout(context)) {
-    return showAppDialog<void>(
-      context,
-      maxWidth: 1120,
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.82,
-        child: Column(
-          children: [
-            AppDialogHeader(
-              title: AppLocalizations.of(context)!.workspacesTitle,
-            ),
-            const Expanded(child: WorkspacesPane(showHeader: false)),
-          ],
-        ),
-      ),
-    );
-  }
   return Navigator.of(
     context,
   ).push<void>(MaterialPageRoute<void>(builder: (_) => const WorkspacesPage()));
@@ -88,12 +56,7 @@ class WorkspacesPage extends StatelessWidget {
   const WorkspacesPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    if (useDesktopWorkspaceLayout(context)) {
-      return const WorkspacesDesktopLayout();
-    }
-    return const WorkspacesMobileLayout();
-  }
+  Widget build(BuildContext context) => const WorkspacesMobileLayout();
 }
 
 class WorkspacesPane extends StatefulWidget {
@@ -193,14 +156,10 @@ class WorkspacesPaneState extends State<WorkspacesPane> {
     unawaited(WorkspaceFilesPage.open(context, workspaceId: workspace.id));
   }
 
-  Future<void> _showItemActions(
-    Workspace workspace, {
-    Offset? globalPosition,
-  }) async {
+  Future<void> _showItemActions(Workspace workspace) async {
     final l10n = AppLocalizations.of(context)!;
-    await showAdaptiveActionMenu(
+    await showMobileActionSheet(
       context,
-      anchor: globalPosition ?? DesktopMenuAnchor.positionOrCenter(context),
       title: l10n.workspacesItemMore,
       items: [
         ActionSheetItem(
@@ -307,8 +266,7 @@ class WorkspacesPaneState extends State<WorkspacesPane> {
           _WorkspaceRow(
             workspace: workspaces[i],
             onOpen: () => _openFiles(workspaces[i]),
-            onMore: (pos) =>
-                unawaited(_showItemActions(workspaces[i], globalPosition: pos)),
+            onMore: (pos) => unawaited(_showItemActions(workspaces[i])),
           ),
         ],
       ],
@@ -321,16 +279,6 @@ class WorkspacesPaneState extends State<WorkspacesPane> {
     final cs = Theme.of(context).colorScheme;
     final provider = context.watch<WorkspaceProvider>();
     final workspaces = _sorted(provider.workspaces);
-    if (useDesktopWorkspaceLayout(context)) {
-      return DesktopWorkspacesView(
-        workspaces: workspaces,
-        showHeader: widget.showHeader,
-        onCreate: () => showCreateWorkspaceFlow(context),
-        onMore: (workspace, position) =>
-            unawaited(_showItemActions(workspace, globalPosition: position)),
-      );
-    }
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final header = widget.showHeader ? _header(l10n, cs) : null;
@@ -438,13 +386,7 @@ class _WorkspaceRow extends StatelessWidget {
         },
       ),
     );
-    return GestureDetector(
-      onSecondaryTapDown: (details) {
-        DesktopMenuAnchor.setPosition(details.globalPosition);
-        onMore(details.globalPosition);
-      },
-      child: row,
-    );
+    return row;
   }
 }
 
@@ -495,13 +437,6 @@ class _DeleteFilesToggleState extends State<_DeleteFilesToggle> {
 Future<_CreateWorkspaceDraft?> _promptCreateWorkspace(
   BuildContext context,
 ) async {
-  if (useDesktopWorkspaceLayout(context)) {
-    return showAppDialog<_CreateWorkspaceDraft>(
-      context,
-      maxWidth: 540,
-      child: const _CreateWorkspaceForm(dialog: true),
-    );
-  }
   return showFormSheet<_CreateWorkspaceDraft>(
     context,
     builder: (ctx) => const _CreateWorkspaceForm(),
@@ -509,9 +444,7 @@ Future<_CreateWorkspaceDraft?> _promptCreateWorkspace(
 }
 
 class _CreateWorkspaceForm extends StatefulWidget {
-  const _CreateWorkspaceForm({this.dialog = false});
-
-  final bool dialog;
+  const _CreateWorkspaceForm();
 
   @override
   State<_CreateWorkspaceForm> createState() => _CreateWorkspaceFormState();
@@ -591,22 +524,6 @@ class _CreateWorkspaceFormState extends State<_CreateWorkspaceForm> {
       onConfirm: canCreate ? _submit : null,
     );
 
-    if (widget.dialog) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppDialogHeader(title: l10n.workspacesCreateTitle),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Column(children: children),
-            ),
-          ),
-          Padding(padding: const EdgeInsets.all(16), child: actions),
-        ],
-      );
-    }
     return FormSheet(
       title: l10n.workspacesCreateTitle,
       actions: actions,
@@ -763,45 +680,16 @@ Future<void> showWorkspaceSettingsEditor(
   BuildContext context,
   Workspace workspace,
 ) async {
-  final l10n = AppLocalizations.of(context)!;
-  if (useDesktopWorkspaceLayout(context)) {
-    await showAppDialog<void>(
-      context,
-      maxWidth: 480,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppDialogHeader(title: l10n.workspacesSettingsTitle),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: _WorkspaceSettingsForm(
-                workspaceId: workspace.id,
-                desktop: true,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    return;
-  }
   await showFormSheet<void>(
     context,
-    builder: (ctx) =>
-        _WorkspaceSettingsForm(workspaceId: workspace.id, desktop: false),
+    builder: (ctx) => _WorkspaceSettingsForm(workspaceId: workspace.id),
   );
 }
 
 class _WorkspaceSettingsForm extends StatefulWidget {
-  const _WorkspaceSettingsForm({
-    required this.workspaceId,
-    required this.desktop,
-  });
+  const _WorkspaceSettingsForm({required this.workspaceId});
 
   final String workspaceId;
-  final bool desktop;
 
   @override
   State<_WorkspaceSettingsForm> createState() => _WorkspaceSettingsFormState();
@@ -931,34 +819,6 @@ class _WorkspaceSettingsFormState extends State<_WorkspaceSettingsForm> {
       onCancel: () => Navigator.of(context).pop(),
       onConfirm: canSave ? () => unawaited(_save()) : null,
     );
-
-    if (widget.desktop) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ...children,
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              DesktopWorkspaceButton(
-                label: l10n.workspaceFilesCancel,
-                icon: Lucide.X,
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-              const SizedBox(width: 8),
-              DesktopWorkspaceButton(
-                label: l10n.workspaceFilesSave,
-                icon: Lucide.Check,
-                primary: true,
-                onPressed: canSave ? () => unawaited(_save()) : null,
-              ),
-            ],
-          ),
-        ],
-      );
-    }
 
     return FormSheet(
       title: l10n.workspacesSettingsTitle,

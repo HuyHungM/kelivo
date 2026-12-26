@@ -53,5 +53,5 @@ busy-page preemption. No reference implementation code is copied.
 Focused coverage is in `browser_service_test.dart`, `browser_tools_service_test.dart`,
 `browser_preview_test.dart`, `browser_page_test.dart`, and `browser_tabs_test.dart`.
 These cover scoped selection and persistence, quotas, handoff/ownership, popup
-inheritance, protected runtime eviction, bounded previews, and mobile/desktop
+inheritance, protected runtime eviction, bounded previews, and phone/wide
 scope controls including large text. They do not establish physical-device FPS.

@@ -76,14 +76,14 @@ class _SafeLaunchHostState extends State<SafeLaunchHost> {
   Completer<void>? _dismissed;
   bool _showingTask = false;
 
+  void _onAndroidBack() => _navigator.currentState?.maybePop();
+
   void _syncAndroidBack() {
-    unawaited(
-      SafeLaunchShortcut.setAndroidBackHandler(
-        _page != null && !_showingTask
-            ? () => _navigator.currentState?.maybePop()
-            : null,
-      ),
-    );
+    if (_page != null && !_showingTask) {
+      unawaited(SafeLaunchShortcut.setAndroidBackHandler(_onAndroidBack));
+    } else {
+      SafeLaunchShortcut.removeAndroidBackHandler(_onAndroidBack);
+    }
   }
 
   Future<void> show(
@@ -157,9 +157,7 @@ class _SafeLaunchHostState extends State<SafeLaunchHost> {
 
   @override
   void dispose() {
-    if (_page != null) {
-      unawaited(SafeLaunchShortcut.setAndroidBackHandler(null));
-    }
+    SafeLaunchShortcut.removeAndroidBackHandler(_onAndroidBack);
     _dismissed?.complete();
     super.dispose();
   }

@@ -35,7 +35,7 @@ void main() {
       isTrue,
       reason: 'Real Impeller shader filters are required.',
     );
-    await BrowserGlass.prewarm(nativeBackdrop: false);
+    await BrowserGlass.prewarm();
     final directory = await Directory.systemTemp.createTemp(
       'browser-overscroll-',
     );
@@ -94,24 +94,21 @@ void main() {
                 // share their origin; a centered offscreen capture is a different
                 // render target from the live scene's backdrop sampling space.
                 alignment: Alignment.topLeft,
-                child: BrowserGlassBackdrop(
-                  native: false,
-                  child: BrowserGlassScope(
-                    style: BrowserSurfaceStyle.liquid,
-                    child: SizedBox(
-                      width: width,
-                      height: height,
-                      child: RepaintBoundary(
-                        key: captureKey,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            // Deliberately outside the scroll subtree. The old
-                            // StretchEffect isolates this backdrop from glass.
-                            const ColoredBox(color: Color(0xfff2f2f7)),
-                            scroller,
-                          ],
-                        ),
+                child: BrowserGlassScope(
+                  style: BrowserSurfaceStyle.liquid,
+                  child: SizedBox(
+                    width: width,
+                    height: height,
+                    child: RepaintBoundary(
+                      key: captureKey,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          // Deliberately outside the scroll subtree. The old
+                          // StretchEffect isolates this backdrop from glass.
+                          const ColoredBox(color: Color(0xfff2f2f7)),
+                          scroller,
+                        ],
                       ),
                     ),
                   ),

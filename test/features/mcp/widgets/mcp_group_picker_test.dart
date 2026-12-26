@@ -10,9 +10,15 @@ import '../../../support/mcp_presentation_harness.dart';
 Future<void> openPickerFromEditor(
   WidgetTester tester,
   McpPresentationHarness harness, {
-  required bool desktop,
+  required bool wide,
   required ValueChanged<({String? groupId})?> onSelected,
 }) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = wide
+      ? const Size(1280, 800)
+      : const Size(390, 844);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
   await tester.pumpWidget(
     harness.app(
       Scaffold(
@@ -26,9 +32,8 @@ Future<void> openPickerFromEditor(
                       const Text('Editor'),
                       TextFormField(initialValue: 'Unsaved draft'),
                       TextButton(
-                        onPressed: () async => onSelected(
-                          await showMcpGroupPicker(context, desktop: desktop),
-                        ),
+                        onPressed: () async =>
+                            onSelected(await showMcpGroupPicker(context)),
                         child: const Text('Choose group'),
                       ),
                     ],
@@ -58,8 +63,8 @@ Future<void> submitNewGroup(WidgetTester tester) async {
 }
 
 void main() {
-  for (final desktop in [false, true]) {
-    testWidgets('group creation failure can be retried desktop=$desktop', (
+  for (final wide in [false, true]) {
+    testWidgets('group creation failure can be retried wide=$wide', (
       tester,
     ) async {
       final harness = (await tester.runAsync(McpPresentationHarness.create))!;
@@ -69,7 +74,7 @@ void main() {
       await openPickerFromEditor(
         tester,
         harness,
-        desktop: desktop,
+        wide: wide,
         onSelected: (value) => result = value,
       );
       await submitNewGroup(tester);
@@ -97,7 +102,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('late group save cannot pop the editor desktop=$desktop', (
+    testWidgets('late group save cannot pop the editor wide=$wide', (
       tester,
     ) async {
       final harness = (await tester.runAsync(McpPresentationHarness.create))!;
@@ -107,7 +112,7 @@ void main() {
       await openPickerFromEditor(
         tester,
         harness,
-        desktop: desktop,
+        wide: wide,
         onSelected: (value) => result = value,
       );
       await submitNewGroup(tester);

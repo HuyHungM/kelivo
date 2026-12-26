@@ -20,7 +20,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'image_preview_sheet.dart';
 import 'export_image_capture.dart';
@@ -39,12 +38,11 @@ import '../../../core/models/assistant.dart';
 import '../../../core/services/chat/chat_service.dart';
 import '../../../utils/mcp_structured_image.dart';
 import '../../../utils/sandbox_path_resolver.dart';
-import '../../../utils/platform_utils.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/markdown/chat_text_scale.dart';
 import '../../../shared/markdown/markdown_with_code_highlight.dart';
 import 'package:Kelivo/shared/widgets/app_selection_area.dart';
 import '../../../shared/widgets/export_capture_scope.dart';
+import '../../../shared/utils/save_file_picker.dart';
 import '../../../shared/widgets/diagram_exporter.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../../shared/widgets/ios_tactile.dart';
@@ -805,51 +803,13 @@ Future<void> saveExportTextWithPicker(
   BuildContext context, {
   required String filename,
   required String content,
-  required List<String> allowedExtensions,
 }) async {
   final l10n = AppLocalizations.of(context)!;
 
-  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-    final String? savePath = await FilePicker.platform.saveFile(
-      dialogTitle: l10n.backupPageExportToFile,
-      fileName: filename,
-      type: FileType.custom,
-      allowedExtensions: allowedExtensions,
-    );
-    if (savePath == null) return; // user cancelled
-
-    try {
-      await File(savePath).parent.create(recursive: true);
-      await File(savePath).writeAsString(content);
-    } catch (e) {
-      if (!context.mounted) return;
-      showAppSnackBar(
-        context,
-        message: e is ExportImageTooLarge
-            ? l10n.genuiExportTooLarge
-            : l10n.messageExportSheetExportFailed('$e'),
-        type: NotificationType.error,
-      );
-      return;
-    }
-
-    if (!context.mounted) return;
-    showAppSnackBar(
-      context,
-      message: l10n.messageExportSheetExportedAs(p.basename(savePath)),
-      type: NotificationType.success,
-    );
-    return;
-  }
-
-  // Mobile: use FilePicker with bytes parameter (required on Android & iOS).
-  final contentBytes = utf8.encode(content);
-  final String? savePath = await FilePicker.platform.saveFile(
-    dialogTitle: l10n.backupPageExportToFile,
+  final savePath = await saveBytesWithPicker(
+    bytes: utf8.encode(content),
     fileName: filename,
-    type: FileType.custom,
-    allowedExtensions: allowedExtensions,
-    bytes: Uint8List.fromList(contentBytes),
+    dialogTitle: l10n.backupPageExportToFile,
   );
   if (savePath == null) return;
   if (!context.mounted) return;
@@ -1011,7 +971,6 @@ Future<void> exportChatMessagesMarkdown(
       context,
       filename: filename,
       content: buf.toString(),
-      allowedExtensions: const ['md'],
     );
   } catch (e) {
     if (!context.mounted) return;
@@ -1126,7 +1085,6 @@ Future<void> exportChatMessagesTxt(
       context,
       filename: filename,
       content: buf.toString(),
-      allowedExtensions: const ['txt'],
     );
   } catch (e) {
     if (!context.mounted) return;
@@ -1218,9 +1176,7 @@ Future<_ExportedImageResult?> _renderAndSaveMessageImage(
     );
   } catch (_) {}
 
-  final bool isDesktop =
-      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-  final exportConfig = _exportImageRenderConfig(isDesktop: isDesktop);
+  const exportConfig = _exportImageRenderConfig;
 
   Widget buildContent() => UiExportSnapshotScope(
     captures: uiCaptures,
@@ -1235,7 +1191,6 @@ Future<_ExportedImageResult?> _renderAndSaveMessageImage(
         showThinkingAndToolCards: showThinkingAndToolCards,
         expandThinkingContent: expandThinkingContent,
         collapseThinkingSteps: collapseThinkingSteps,
-        isDesktop: isDesktop,
       ),
     ),
   );
@@ -1285,9 +1240,7 @@ Future<_ExportedImageResult?> _renderAndSaveChatImage(
     );
   } catch (_) {}
 
-  final bool isDesktop =
-      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-  final exportConfig = _exportImageRenderConfig(isDesktop: isDesktop);
+  const exportConfig = _exportImageRenderConfig;
 
   Widget buildContent() => UiExportSnapshotScope(
     captures: uiCaptures,
@@ -1305,7 +1258,6 @@ Future<_ExportedImageResult?> _renderAndSaveChatImage(
         showThinkingAndToolCards: showThinkingAndToolCards,
         expandThinkingContent: expandThinkingContent,
         collapseThinkingSteps: collapseThinkingSteps,
-        isDesktop: isDesktop,
       ),
     ),
   );
@@ -1321,25 +1273,11 @@ Future<_ExportedImageResult?> _renderAndSaveChatImage(
   );
 }
 
-const double _desktopExportLogicalWidth = 720.0;
-const double _mobileExportLogicalWidth = 480.0;
-const double _exportImagePixelRatio = 3.0;
-
-({double width, double pixelRatio}) _exportImageRenderConfig({
-  required bool isDesktop,
-}) {
-  return (
-    width: isDesktop ? _desktopExportLogicalWidth : _mobileExportLogicalWidth,
-    pixelRatio: _exportImagePixelRatio,
-  );
-}
+const _exportImageRenderConfig = (width: 480.0, pixelRatio: 3.0);
 
 @visibleForTesting
-({double width, double pixelRatio}) exportImageRenderConfigForTesting({
-  required bool isDesktop,
-}) {
-  return _exportImageRenderConfig(isDesktop: isDesktop);
-}
+({double width, double pixelRatio}) exportImageRenderConfigForTesting() =>
+    _exportImageRenderConfig;
 
 class _ExportedImageResult {
   const _ExportedImageResult(this.file, this.preview);
@@ -1560,30 +1498,6 @@ Future<void> showMessageExportSheet(
   BuildContext context,
   ChatMessage message,
 ) async {
-  try {
-    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-      // Desktop: show centered dialog
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        builder: (ctx) => Dialog(
-          elevation: 12,
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 24,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: _ExportDialog(message: message, parentContext: context),
-        ),
-      );
-      return;
-    }
-  } catch (_) {
-    // Fallback to bottom sheet below
-  }
-  // Mobile: keep bottom sheet
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -1605,23 +1519,6 @@ Future<void> showChatExportSheet(
   required Conversation conversation,
   required List<ChatMessage> selectedMessages,
 }) async {
-  if (PlatformUtils.isDesktopTarget || ResponsiveHelper.isDesktop(context)) {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      builder: (ctx) => Dialog(
-        elevation: 12,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: _BatchExportDialog(
-          conversation: conversation,
-          messages: selectedMessages,
-          parentContext: context,
-        ),
-      ),
-    );
-    return;
-  }
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -1719,383 +1616,6 @@ mixin _ThinkingExportOptions<T extends StatefulWidget> on State<T> {
             activeColor: cs.primary,
           ),
         ],
-      ),
-    );
-  }
-}
-
-// Desktop dialog: single message export
-class _ExportDialog extends StatefulWidget {
-  const _ExportDialog({required this.message, required this.parentContext});
-  final ChatMessage message;
-  final BuildContext parentContext;
-
-  @override
-  State<_ExportDialog> createState() => _ExportDialogState();
-}
-
-class _ExportDialogState extends State<_ExportDialog>
-    with _ThinkingExportOptions<_ExportDialog> {
-  final bool _exporting = false;
-
-  Future<void> _onExportMarkdown() async {
-    if (_exporting) return;
-    try {
-      final pctx = widget.parentContext;
-      final uiCaptures = await captureUiExportMessages(pctx, [widget.message]);
-      if (!pctx.mounted) return;
-      final msg = widget.message;
-      final service = pctx.read<ChatService>();
-      final convo = service.getConversation(msg.conversationId);
-      final effectiveConvo =
-          convo ?? Conversation(id: msg.conversationId, title: '');
-      if (!mounted) return;
-      await Navigator.of(context).maybePop();
-      if (!pctx.mounted) return;
-      await exportChatMessagesMarkdown(
-        pctx,
-        conversation: effectiveConvo,
-        messages: [msg],
-        uiCaptures: uiCaptures,
-        showThinkingAndToolCards: _showThinkingAndToolCards,
-        expandThinkingContent: _expandThinkingContent,
-      );
-    } catch (e) {
-      final pctx = widget.parentContext;
-      if (!pctx.mounted) return;
-      final l10n = AppLocalizations.of(pctx)!;
-      showAppSnackBar(
-        pctx,
-        message: e is ExportImageTooLarge
-            ? l10n.genuiExportTooLarge
-            : l10n.messageExportSheetExportFailed('$e'),
-        type: NotificationType.error,
-      );
-    }
-  }
-
-  Future<void> _onExportTxt() async {
-    if (_exporting) return;
-    try {
-      final pctx = widget.parentContext;
-      final uiCaptures = await captureUiExportMessages(pctx, [widget.message]);
-      if (!pctx.mounted) return;
-      final msg = widget.message;
-      final service = pctx.read<ChatService>();
-      final convo = service.getConversation(msg.conversationId);
-      final effectiveConvo =
-          convo ?? Conversation(id: msg.conversationId, title: '');
-      if (!mounted) return;
-      await Navigator.of(context).maybePop();
-      if (!pctx.mounted) return;
-      await exportChatMessagesTxt(
-        pctx,
-        conversation: effectiveConvo,
-        messages: [msg],
-        uiCaptures: uiCaptures,
-        showThinkingAndToolCards: _showThinkingAndToolCards,
-        expandThinkingContent: _expandThinkingContent,
-      );
-    } catch (e) {
-      final pctx = widget.parentContext;
-      if (!pctx.mounted) return;
-      final l10n = AppLocalizations.of(pctx)!;
-      showAppSnackBar(
-        pctx,
-        message: e is ExportImageTooLarge
-            ? l10n.genuiExportTooLarge
-            : l10n.messageExportSheetExportFailed('$e'),
-        type: NotificationType.error,
-      );
-    }
-  }
-
-  Future<void> _onExportImage() async {
-    if (_exporting) return;
-    final showThinkingAndToolCards = _showThinkingAndToolCards;
-    final expandThinkingContent = _expandThinkingContent;
-    final collapseThinkingSteps = _collapseThinkingSteps;
-    try {
-      final pctx = widget.parentContext;
-      final uiCaptures = await captureUiExportMessages(pctx, [widget.message]);
-      if (!pctx.mounted) return;
-      if (!mounted) return;
-      await Navigator.of(context).maybePop();
-      if (!pctx.mounted) return;
-      _ExportedImageResult? file;
-      await _runWithExportingOverlay(pctx, (progress) async {
-        file = await _renderAndSaveMessageImage(
-          pctx,
-          widget.message,
-          progress: progress,
-          uiCaptures: uiCaptures,
-          showThinkingAndToolCards: showThinkingAndToolCards,
-          expandThinkingContent: expandThinkingContent,
-          collapseThinkingSteps: collapseThinkingSteps,
-        );
-      });
-      if (file == null) throw 'render error';
-      if (!pctx.mounted) return;
-      await showImagePreviewSheet(
-        pctx,
-        file: file!.file,
-        preparedPreview: file!.preview,
-      );
-      return;
-    } catch (e) {
-      final pctx = widget.parentContext;
-      if (!pctx.mounted) return;
-      final l10n = AppLocalizations.of(pctx)!;
-      showAppSnackBar(
-        pctx,
-        message: e is ExportImageTooLarge
-            ? l10n.genuiExportTooLarge
-            : l10n.messageExportSheetExportFailed('$e'),
-        type: NotificationType.error,
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final l10n = AppLocalizations.of(context)!;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(
-        minWidth: 420,
-        maxWidth: 640,
-        maxHeight: 640,
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Material(
-          color: context.appColors.surfaceCard,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.messageExportSheetFormatTitle,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: AppFontWeights.emphasis,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: l10n.mcpPageClose,
-                      icon: Icon(
-                        Lucide.X,
-                        size: 18,
-                        color: cs.onSurface.withValues(alpha: 0.75),
-                      ),
-                      onPressed: () => Navigator.of(context).maybePop(),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 4),
-              // Body
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                  child: Scrollbar(
-                    child: ListView(
-                      children: [
-                        _ExportOptionTile(
-                          icon: Lucide.BookOpenText,
-                          title: l10n.messageExportSheetMarkdown,
-                          subtitle:
-                              l10n.messageExportSheetSingleMarkdownSubtitle,
-                          onTap: _exporting ? null : _onExportMarkdown,
-                        ),
-                        _ExportOptionTile(
-                          icon: Lucide.FileText,
-                          title: l10n.messageExportSheetPlainText,
-                          subtitle: l10n.messageExportSheetSingleTxtSubtitle,
-                          onTap: _exporting ? null : _onExportTxt,
-                        ),
-                        _ExportOptionTile(
-                          icon: Lucide.Image,
-                          title: l10n.messageExportSheetExportImage,
-                          subtitle:
-                              l10n.messageExportSheetSingleExportImageSubtitle,
-                          onTap: _exporting ? null : _onExportImage,
-                        ),
-                        const SizedBox(height: 8),
-                        _buildThinkingOptions(widget.parentContext),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// Desktop dialog: batch export
-class _BatchExportDialog extends StatefulWidget {
-  const _BatchExportDialog({
-    required this.conversation,
-    required this.messages,
-    required this.parentContext,
-  });
-  final Conversation conversation;
-  final List<ChatMessage> messages;
-  final BuildContext parentContext;
-
-  @override
-  State<_BatchExportDialog> createState() => _BatchExportDialogState();
-}
-
-class _BatchExportDialogState extends State<_BatchExportDialog>
-    with _ThinkingExportOptions<_BatchExportDialog> {
-  final _scrollController = ScrollController();
-  bool _exporting = false;
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _onExportMarkdown() async {
-    if (_exporting) return;
-    setState(() => _exporting = true);
-    final pctx = widget.parentContext;
-    final exporting = exportChatMessagesMarkdown(
-      pctx,
-      conversation: widget.conversation,
-      messages: widget.messages,
-      showThinkingAndToolCards: _showThinkingAndToolCards,
-      expandThinkingContent: _expandThinkingContent,
-    );
-    await Navigator.of(context).maybePop();
-    await exporting;
-  }
-
-  Future<void> _onExportTxt() async {
-    if (_exporting) return;
-    setState(() => _exporting = true);
-    final pctx = widget.parentContext;
-    final exporting = exportChatMessagesTxt(
-      pctx,
-      conversation: widget.conversation,
-      messages: widget.messages,
-      showThinkingAndToolCards: _showThinkingAndToolCards,
-      expandThinkingContent: _expandThinkingContent,
-    );
-    await Navigator.of(context).maybePop();
-    await exporting;
-  }
-
-  Future<void> _onExportImage() async {
-    if (_exporting) return;
-    setState(() => _exporting = true);
-    final parentContext = widget.parentContext;
-    Navigator.of(context).pop();
-    await exportChatMessagesImage(
-      parentContext,
-      conversation: widget.conversation,
-      messages: widget.messages,
-      showThinkingAndToolCards: _showThinkingAndToolCards,
-      expandThinkingContent: _expandThinkingContent,
-      collapseThinkingSteps: _collapseThinkingSteps,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final l10n = AppLocalizations.of(context)!;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 720, maxHeight: 460),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Material(
-          color: context.appColors.surfaceCard,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.messageExportSheetFormatTitle,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: AppFontWeights.emphasis,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: l10n.mcpPageClose,
-                      icon: Icon(
-                        Lucide.X,
-                        size: 18,
-                        color: cs.onSurface.withValues(alpha: 0.75),
-                      ),
-                      onPressed: () => Navigator.of(context).maybePop(),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 4),
-              // Body
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                  child: Scrollbar(
-                    controller: _scrollController,
-                    child: ListView(
-                      controller: _scrollController,
-                      children: [
-                        _ExportOptionTile(
-                          icon: Lucide.BookOpenText,
-                          title: l10n.messageExportSheetMarkdown,
-                          subtitle:
-                              l10n.messageExportSheetBatchMarkdownSubtitle,
-                          onTap: _exporting ? null : _onExportMarkdown,
-                        ),
-                        _ExportOptionTile(
-                          icon: Lucide.FileText,
-                          title: l10n.messageExportSheetPlainText,
-                          subtitle: l10n.messageExportSheetBatchTxtSubtitle,
-                          onTap: _exporting ? null : _onExportTxt,
-                        ),
-                        _ExportOptionTile(
-                          icon: Lucide.Image,
-                          title: l10n.messageExportSheetExportImage,
-                          subtitle:
-                              l10n.messageExportSheetBatchExportImageSubtitle,
-                          onTap: _exporting ? null : _onExportImage,
-                        ),
-                        const SizedBox(height: 8),
-                        _buildThinkingOptions(widget.parentContext),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -2515,7 +2035,6 @@ class _ExportedMessageCard extends StatelessWidget {
     this.showThinkingAndToolCards = false,
     this.expandThinkingContent = false,
     this.collapseThinkingSteps,
-    this.isDesktop = false,
   });
   final ChatMessage message;
   final String title;
@@ -2525,7 +2044,6 @@ class _ExportedMessageCard extends StatelessWidget {
   final bool showThinkingAndToolCards;
   final bool expandThinkingContent;
   final bool? collapseThinkingSteps;
-  final bool isDesktop;
 
   @override
   Widget build(BuildContext context) {
@@ -2533,12 +2051,10 @@ class _ExportedMessageCard extends StatelessWidget {
     final headerFg = cs.onSurface;
     final time = DateFormat('yyyy-MM-dd HH:mm').format(message.timestamp);
 
-    // Desktop uses smaller font sizes for better proportions
-    final double titleFontSize = isDesktop ? 15.0 : 18.0;
-    final double timeFontSize = isDesktop ? 10.0 : 12.0;
-    // Desktop uses smaller margins and paddings
-    final double containerMargin = isDesktop ? 12.0 : 16.0;
-    final double containerPadding = isDesktop ? 12.0 : 16.0;
+    const titleFontSize = 18.0;
+    const timeFontSize = 12.0;
+    const containerMargin = 16.0;
+    const containerPadding = 16.0;
 
     final messageForExport = messageForThinkingExport(
       message,
@@ -2597,7 +2113,7 @@ class _ExportedMessageCard extends StatelessWidget {
                 color: headerFg.withValues(alpha: 0.6),
               ),
             ),
-            SizedBox(height: isDesktop ? 10.0 : 12.0),
+            const SizedBox(height: 12),
             ChatMessageWidget(
               message: messageForExport,
               collapseLongUserText: false,
@@ -2638,8 +2154,8 @@ class _ExportedMessageCard extends StatelessWidget {
               showToolCards: showThinkingAndToolCards,
               collapseThinkingSteps: collapseThinkingSteps,
             ),
-            SizedBox(height: isDesktop ? 12.0 : 16.0),
-            _ExportDisclaimer(isDesktop: isDesktop),
+            const SizedBox(height: 16),
+            const _ExportDisclaimer(),
           ],
         ),
       ),
@@ -2658,7 +2174,6 @@ class _ExportedChatImage extends StatelessWidget {
     this.showThinkingAndToolCards = false,
     this.expandThinkingContent = false,
     this.collapseThinkingSteps,
-    this.isDesktop = false,
   });
   final String conversationTitle;
   final ColorScheme cs;
@@ -2669,15 +2184,13 @@ class _ExportedChatImage extends StatelessWidget {
   final bool showThinkingAndToolCards;
   final bool expandThinkingContent;
   final bool? collapseThinkingSteps;
-  final bool isDesktop;
 
   @override
   Widget build(BuildContext context) {
-    // Desktop uses smaller font sizes for better proportions
-    final double titleFontSize = isDesktop ? 15.0 : 18.0;
-    final double timeFontSize = isDesktop ? 10.0 : 12.0;
-    final double containerMargin = isDesktop ? 5.0 : 6.0;
-    final double containerPadding = isDesktop ? 5.0 : 6.0;
+    const titleFontSize = 18.0;
+    const timeFontSize = 12.0;
+    const containerMargin = 6.0;
+    const containerPadding = 6.0;
 
     return ChatTextScale(
       media: MediaQuery.of(context),
@@ -2689,7 +2202,7 @@ class _ExportedChatImage extends StatelessWidget {
           padding: EdgeInsets.all(containerPadding),
           decoration: BoxDecoration(
             color: context.appColors.surfaceCard,
-            borderRadius: BorderRadius.circular(isDesktop ? 12.0 : 16.0),
+            borderRadius: BorderRadius.circular(16),
             // removed outer border per UX
           ),
           child: Column(
@@ -2716,7 +2229,7 @@ class _ExportedChatImage extends StatelessWidget {
                   color: cs.onSurface.withValues(alpha: 0.6),
                 ),
               ),
-              SizedBox(height: isDesktop ? 10.0 : 12.0),
+              const SizedBox(height: 12),
               for (final m in messages) ...[
                 _ExportedBubble(
                   message: m,
@@ -2724,12 +2237,11 @@ class _ExportedChatImage extends StatelessWidget {
                   showThinkingAndToolCards: showThinkingAndToolCards,
                   expandThinkingContent: expandThinkingContent,
                   collapseThinkingSteps: collapseThinkingSteps,
-                  isDesktop: isDesktop,
                 ),
-                SizedBox(height: isDesktop ? 6.0 : 8.0),
+                const SizedBox(height: 8),
               ],
-              SizedBox(height: isDesktop ? 10.0 : 12.0),
-              _ExportDisclaimer(isDesktop: isDesktop),
+              const SizedBox(height: 12),
+              const _ExportDisclaimer(),
             ],
           ),
         ),
@@ -2745,14 +2257,12 @@ class _ExportedBubble extends StatelessWidget {
     this.showThinkingAndToolCards = false,
     this.expandThinkingContent = false,
     this.collapseThinkingSteps,
-    this.isDesktop = false,
   });
   final ChatMessage message;
   final ColorScheme cs;
   final bool showThinkingAndToolCards;
   final bool expandThinkingContent;
   final bool? collapseThinkingSteps;
-  final bool isDesktop;
 
   @override
   Widget build(BuildContext context) {
@@ -2760,8 +2270,7 @@ class _ExportedBubble extends StatelessWidget {
     final bubbleBg = cs.primary.withValues(alpha: 0.08);
     final bubbleFg = cs.onSurface;
 
-    // Desktop uses smaller font sizes for better proportions
-    final double contentFontSize = isDesktop ? 13.0 : 15.7;
+    const contentFontSize = 15.7;
 
     final messageForExport = messageForThinkingExport(
       message,
@@ -2821,7 +2330,7 @@ class _ExportedBubble extends StatelessWidget {
       return Align(
         alignment: Alignment.centerLeft,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: isDesktop ? 760.0 : 860.0),
+          constraints: const BoxConstraints(maxWidth: 860),
           child: ChatMessageWidget(
             message: messageForExport,
             modelIcon:
@@ -2864,12 +2373,12 @@ class _ExportedBubble extends StatelessWidget {
     return Align(
       alignment: Alignment.centerRight,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: isDesktop ? 600.0 : 680.0),
+        constraints: const BoxConstraints(maxWidth: 680),
         child: Container(
-          padding: EdgeInsets.all(isDesktop ? 10.0 : 12.0),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: bubbleBg,
-            borderRadius: BorderRadius.circular(isDesktop ? 12.0 : 16.0),
+            borderRadius: BorderRadius.circular(16),
           ),
           child: contentWidget,
         ),
@@ -2879,20 +2388,16 @@ class _ExportedBubble extends StatelessWidget {
 }
 
 class _ExportDisclaimer extends StatelessWidget {
-  const _ExportDisclaimer({this.isDesktop = false});
-  final bool isDesktop;
+  const _ExportDisclaimer();
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = AppLocalizations.of(context)!.exportDisclaimerAiGenerated;
-    final double fontSize = isDesktop ? 10.0 : 12.0;
+    const fontSize = 12.0;
     return Center(
       child: Padding(
-        padding: EdgeInsets.only(
-          top: isDesktop ? 3.0 : 4.0,
-          bottom: isDesktop ? 4.0 : 6.0,
-        ),
+        padding: EdgeInsets.only(top: 4, bottom: 6),
         child: Text(
           text,
           style: TextStyle(

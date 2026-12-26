@@ -58,7 +58,6 @@ void main() {
       variant: TargetPlatformVariant({
         TargetPlatform.android,
         TargetPlatform.iOS,
-        TargetPlatform.macOS,
       }),
     );
   }

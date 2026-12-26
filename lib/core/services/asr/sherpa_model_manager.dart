@@ -218,6 +218,7 @@ final class SherpaModelManager {
   final Map<String, SherpaModelDownloadProgress> _activeProgress = {};
   final Map<String, SherpaDownloadCancellationToken> _activeTokens = {};
   final Map<String, String> _failures = {};
+  bool _disposed = false;
 
   @visibleForTesting
   static void verifyExtractedArchive(Archive archive, Directory destination) {
@@ -332,25 +333,39 @@ final class SherpaModelManager {
   }) async {
     final model = modelById(modelId);
     _validateDefinition(model);
+    if (_disposed) throw StateError('Model manager disposed');
     if (_activeTokens.containsKey(modelId)) {
       throw StateError('Model download is already active: $modelId');
     }
-
-    final target = await modelDirectory(modelId);
-    if (await validateModelDirectory(model, target)) return target;
-
     final token = cancellationToken ?? SherpaDownloadCancellationToken();
     token.throwIfCancelled();
-    final root = await modelsDirectory;
+    _activeTokens[modelId] = token;
+    try {
+      final target = await modelDirectory(modelId);
+      final installed = await validateModelDirectory(model, target);
+      token.throwIfCancelled();
+      if (installed) return target;
+      return await _install(model, target, token, onProgress);
+    } finally {
+      _activeTokens.remove(modelId);
+      _activeProgress.remove(modelId);
+    }
+  }
+
+  Future<Directory> _install(
+    SherpaModelDefinition model,
+    Directory target,
+    SherpaDownloadCancellationToken token,
+    SherpaModelProgressCallback? onProgress,
+  ) async {
+    final modelId = model.id;
+    token.throwIfCancelled();
+    final root = target.parent;
     final downloads = Directory(p.join(root.path, '.downloads'));
     final partFile = File(p.join(downloads.path, '${model.id}.tar.bz2.part'));
     final archiveFile = File(p.join(downloads.path, '${model.id}.tar.bz2'));
     final runId = DateTime.now().microsecondsSinceEpoch;
     final staging = Directory(p.join(root.path, '.staging-${model.id}-$runId'));
-    if (_activeTokens.containsKey(modelId)) {
-      throw StateError('Model download is already active: $modelId');
-    }
-    _activeTokens[modelId] = token;
     _failures.remove(modelId);
 
     try {
@@ -368,6 +383,7 @@ final class SherpaModelManager {
       await downloads.create(recursive: true);
       await _deleteFileIfPresent(partFile);
       await _deleteFileIfPresent(archiveFile);
+      token.throwIfCancelled();
       final downloadedBytes = await _downloadArchive(
         model,
         partFile,
@@ -384,7 +400,9 @@ final class SherpaModelManager {
         totalBytes: downloadedBytes,
       );
       _publishProgress(extracting, onProgress);
+      token.throwIfCancelled();
       await staging.create(recursive: true);
+      token.throwIfCancelled();
       await _extractTarBz2Cancellable(archiveFile.path, staging.path, token);
       token.throwIfCancelled();
 
@@ -402,6 +420,7 @@ final class SherpaModelManager {
         totalBytes: downloadedBytes,
       );
       _publishProgress(installing, onProgress);
+      token.throwIfCancelled();
       await _installAtomically(extractedModel, target, root, runId);
       if (!await validateModelDirectory(model, target)) {
         throw const FileSystemException(
@@ -415,8 +434,6 @@ final class SherpaModelManager {
       _failures[modelId] = error.toString();
       rethrow;
     } finally {
-      _activeTokens.remove(modelId);
-      _activeProgress.remove(modelId);
       await _deleteFileIfPresent(partFile);
       await _deleteFileIfPresent(archiveFile);
       await _deleteFileIfPresent(File('${archiveFile.path}.uncompressed.part'));
@@ -438,6 +455,8 @@ final class SherpaModelManager {
   }
 
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     for (final token in _activeTokens.values) {
       token.cancel();
     }
@@ -462,7 +481,12 @@ final class SherpaModelManager {
       throw const SherpaDownloadCancelledException();
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      await response.stream.drain<void>();
+      try {
+        await response.stream.listen(null).cancel();
+      } catch (_) {
+        // Body release failure must not mask HTTP or cancellation outcomes.
+      }
+      token.throwIfCancelled();
       throw HttpException(
         'Model download failed with HTTP ${response.statusCode}',
         uri: model.archiveUri,
@@ -475,6 +499,7 @@ final class SherpaModelManager {
     var receivedBytes = 0;
     final sink = destination.openWrite(mode: FileMode.writeOnly);
     final iterator = StreamIterator<List<int>>(response.stream);
+    var bodyStarted = false;
     try {
       _publishProgress(
         SherpaModelDownloadProgress(
@@ -485,6 +510,8 @@ final class SherpaModelManager {
         ),
         onProgress,
       );
+      token.throwIfCancelled();
+      bodyStarted = true;
       while (await _moveNextOrCancel(iterator, token)) {
         final chunk = iterator.current;
         sink.add(chunk);
@@ -507,8 +534,15 @@ final class SherpaModelManager {
       await sink.flush();
       return receivedBytes;
     } finally {
-      await iterator.cancel();
-      await sink.close();
+      try {
+        if (bodyStarted) {
+          await iterator.cancel();
+        } else {
+          await response.stream.listen(null).cancel();
+        }
+      } finally {
+        await sink.close();
+      }
     }
   }
 

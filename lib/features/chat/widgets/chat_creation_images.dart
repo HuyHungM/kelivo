@@ -17,7 +17,7 @@ import '../../../core/services/chat/chat_service.dart';
 import '../../../core/services/media/chat_image_generation_service.dart';
 import '../../../core/services/media/media_request.dart';
 import '../../../core/services/model_spec/model_spec_resolver.dart';
-import '../../../desktop/hotkeys/chat_action_bus.dart';
+import '../../home/services/chat_action_bus.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_tactile.dart';
@@ -27,7 +27,6 @@ import '../../../shared/widgets/sliding_segmented_tabs.dart';
 import '../../../shared/widgets/thinking_sheen.dart';
 import '../../../theme/app_font_weights.dart';
 import '../../../theme/app_semantic_colors.dart';
-import '../../../utils/platform_utils.dart';
 import '../../media/providers/media_creation_controller.dart';
 import '../../media/widgets/creation_lightbox.dart';
 import '../../media/widgets/creation_timeline.dart';
@@ -232,8 +231,6 @@ class _ChatCreationImagesState extends State<ChatCreationImages> {
     setState(() => _holding = value ? id : null);
   }
 
-  bool _hovered = false;
-  bool _imageFocused = false;
   String? _retrying;
 
   Future<void> _retry(
@@ -310,7 +307,6 @@ class _ChatCreationImagesState extends State<ChatCreationImages> {
         slots.where((value) => value.id == _selected).firstOrNull ?? slots.last;
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
-    final desktop = PlatformUtils.isDesktopTarget;
     final ratio = _ratio(slot);
     final batch = slot.batch;
     final retryStatus = switch (batch?.status) {
@@ -328,15 +324,7 @@ class _ChatCreationImagesState extends State<ChatCreationImages> {
       _thumbFocus.remove(id)!.dispose();
     }
     final showRail = slots.length > 1;
-    final maxWidth = active || held
-        ? (desktop ? 400.0 : 300.0)
-        : desktop
-        ? ratio >= 2
-              ? double.infinity
-              : ratio > 1.01
-              ? 480.0
-              : 400.0
-        : 300.0;
+    const maxWidth = 300.0;
     final readyCount = slots
         .where(
           (value) => value.batch?.status.isActive != true && value.item != null,
@@ -401,9 +389,7 @@ class _ChatCreationImagesState extends State<ChatCreationImages> {
                     key: const ValueKey('creation-image'),
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: _main(slot, slots, media, ratio, desktop),
-                      ),
+                      Expanded(child: _main(slot, slots, media, ratio)),
                       if (showRail) ...[
                         const SizedBox(width: 8),
                         ConstrainedBox(
@@ -453,7 +439,6 @@ class _ChatCreationImagesState extends State<ChatCreationImages> {
     List<ChatImageSlot> slots,
     MediaCreationController? media,
     double ratio,
-    bool desktop,
   ) {
     final batch = slot.batch;
     if (batch != null &&
@@ -466,7 +451,7 @@ class _ChatCreationImagesState extends State<ChatCreationImages> {
         child: AnimatedBuilder(
           animation: busy ? media.runner : const AlwaysStoppedAnimation(0),
           child: !busy && item != null
-              ? _finishedImage(slot, item, slots, desktop)
+              ? _finishedImage(slot, item, slots)
               : null,
           builder: (_, result) {
             final progress = busy ? media.runner.progressFor(batch.id) : null;
@@ -554,7 +539,6 @@ class _ChatCreationImagesState extends State<ChatCreationImages> {
                     onPressed: () => showCreationRequestDetails(
                       context,
                       batch,
-                      desktop: desktop,
                       retry: () => _retry(batch, media),
                     ),
                     child: Text(l10n.creationRequestDetails),
@@ -571,48 +555,22 @@ class _ChatCreationImagesState extends State<ChatCreationImages> {
     ChatImageSlot slot,
     GenerationItemRow item,
     List<ChatImageSlot> slots,
-    bool desktop,
   ) {
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onFocusChange: (v) => setState(() => _imageFocused = v),
-      child: MouseRegion(
-        onEnter: desktop ? (_) => setState(() => _hovered = true) : null,
-        onExit: desktop ? (_) => setState(() => _hovered = false) : null,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              IosCardPress(
-                focusable: true,
-                baseColor: Colors.transparent,
-                onTap: () => showCreationLightbox(
-                  context,
-                  item,
-                  desktop: desktop,
-                  fromChat: true,
-                  gallery: [
-                    for (final value in slots)
-                      if (value.item case final artwork?) artwork,
-                  ],
-                ),
-                child: CreationFileImage(item.path),
-              ),
-              if (desktop)
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: _ChatImageActions(
-                    visible: _hovered || _imageFocused,
-                    onSave: () =>
-                        saveCreationArtwork(context, item, desktop: true),
-                    onShare: () => shareCreationArtwork(context, item),
-                  ),
-                ),
-            ],
-          ),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: IosCardPress(
+        focusable: true,
+        baseColor: Colors.transparent,
+        onTap: () => showCreationLightbox(
+          context,
+          item,
+          fromChat: true,
+          gallery: [
+            for (final value in slots)
+              if (value.item case final artwork?) artwork,
+          ],
         ),
+        child: CreationFileImage(item.path),
       ),
     );
   }
@@ -764,109 +722,4 @@ class _ChatCreationImagesState extends State<ChatCreationImages> {
       ),
     );
   }
-}
-
-class _ChatImageActions extends StatelessWidget {
-  const _ChatImageActions({
-    required this.visible,
-    required this.onSave,
-    required this.onShare,
-  });
-
-  final bool visible;
-  final VoidCallback onSave, onShare;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    Widget button(IconData icon, String label, VoidCallback tap) => ColoredBox(
-      color: Colors.white.withValues(alpha: .16),
-      child: IosIconButton(
-        shape: BoxShape.circle,
-        icon: icon,
-        size: 15,
-        minSize: 30,
-        padding: EdgeInsets.zero,
-        color: Colors.white,
-        tooltip: label,
-        onTap: tap,
-      ),
-    );
-    final buttons = Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 6,
-      children: [
-        button(Lucide.Download, l10n.creationSaveImage, onSave),
-        button(Lucide.Share, l10n.creationShare, onShare),
-      ],
-    );
-    return ExcludeFocus(
-      excluding: !visible,
-      child: ExcludeSemantics(
-        excluding: !visible,
-        child: IgnorePointer(
-          ignoring: !visible,
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(end: visible ? 1 : 0),
-            duration: handoffDuration(context, 160),
-            curve: Curves.easeInOut,
-            child: buttons,
-            builder: (_, t, controls) => Stack(
-              alignment: AlignmentDirectional.bottomEnd,
-              children: [
-                if (t > 0)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: .32 * t),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 24, 10, 8),
-                  child: Align(
-                    heightFactor: 1,
-                    alignment: AlignmentDirectional.bottomEnd,
-                    child: ClipPath(
-                      clipper: const _ActionButtonCircles(),
-                      child: CreationGlassReveal(
-                        progress: t,
-                        sigma: 8,
-                        child: controls!,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The two circular buttons share one small blur pass. Their gap and the
-/// corners of the bounding box remain part of the tappable artwork.
-class _ActionButtonCircles extends CustomClipper<Path> {
-  const _ActionButtonCircles();
-  @override
-  Path getClip(Size size) {
-    final circle = Rect.fromLTWH(0, 0, size.height, size.height);
-    return Path()
-      ..addOval(circle)
-      ..addOval(circle.shift(Offset(size.width - size.height, 0)));
-  }
-
-  @override
-  bool shouldReclip(_ActionButtonCircles oldClipper) => false;
 }

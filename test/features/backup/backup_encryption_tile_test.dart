@@ -28,18 +28,13 @@ Future<void> _waitFor(WidgetTester tester, bool Function() ready) async {
 }
 
 void main() {
-  for (final platform in [
-    TargetPlatform.iOS,
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-  ]) {
+  for (final width in [390.0, 1200.0]) {
+    const platform = TargetPlatform.android;
     testWidgets(
-      '$platform: after restart, export requires a password and cancellation stops it',
+      '$platform at ${width.toInt()}px: after restart, export requires a password and cancellation stops it',
       (tester) async {
         await tester.binding.setSurfaceSize(
-          platform == TargetPlatform.iOS
-              ? const Size(390, 844)
-              : const Size(1100, 800),
+          Size(width, width == 390 ? 844 : 800),
         );
         addTearDown(() => tester.binding.setSurfaceSize(null));
         final business = await createBusinessTestHarness(
@@ -114,7 +109,7 @@ void main() {
     );
 
     testWidgets(
-      '$platform: encryption requires matching passwords and clears when disabled',
+      '$platform at ${width.toInt()}px: encryption requires matching passwords and clears when disabled',
       (tester) async {
         const haptics = MethodChannel('haptic_feedback');
         final messenger = tester.binding.defaultBinaryMessenger;
@@ -147,13 +142,8 @@ void main() {
         await tester.tap(encryption);
         await tester.pumpAndSettle();
         final actions = find.byKey(const ValueKey('backup-password-actions'));
-        expect(
-          find.byType(FormSheet),
-          platform == TargetPlatform.iOS ? findsOneWidget : findsNothing,
-        );
-        if (platform != TargetPlatform.iOS) {
-          expect(find.byType(BottomSheet), findsNothing);
-        }
+        expect(find.byType(FormSheet), findsOneWidget);
+        expect(find.byType(BottomSheet), findsOneWidget);
         expect(tester.widget<FormSheetActions>(actions).onConfirm, isNull);
         final eye = find.byKey(const ValueKey('backup-password-visibility'));
         expect(
@@ -191,10 +181,7 @@ void main() {
         expect(find.text('AES-256-GCM'), findsOneWidget);
         await tester.tap(find.text('Encryption algorithm'));
         await tester.pumpAndSettle();
-        expect(
-          find.byType(FormSheet),
-          platform == TargetPlatform.iOS ? findsOneWidget : findsNothing,
-        );
+        expect(find.byType(FormSheet), findsOneWidget);
         await tester.tap(find.text('ChaCha20-Poly1305'));
         await tester.pumpAndSettle();
         expect(find.text('ChaCha20-Poly1305'), findsOneWidget);
@@ -206,22 +193,20 @@ void main() {
           const ValueKey('backup-remember-password-switch'),
         );
         expect(tester.widget<IosSwitch>(rememberSwitch).value, true);
-        if (platform == TargetPlatform.macOS) {
-          await tester.tap(rememberSwitch);
-          await tester.pumpAndSettle();
-          expect(settings.backupEncryptionEnabled, true);
-          expect(vault.value, isNull);
-          await tester.tap(rememberSwitch);
-          await tester.pumpAndSettle();
-          expect(find.byType(TextField), findsOneWidget);
-          await tester.enterText(find.byType(TextField), '  secret  ');
-          await tester.pump();
-          await tester.tap(find.text('OK'));
-          await _waitFor(tester, () => settings.backupPasswordRemembered);
-          await tester.pumpAndSettle();
-          expect(vault.value, '  secret  ');
-          expect(settings.autoBackupEnabled, false);
-        }
+        await tester.tap(rememberSwitch);
+        await tester.pumpAndSettle();
+        expect(settings.backupEncryptionEnabled, true);
+        expect(vault.value, isNull);
+        await tester.tap(rememberSwitch);
+        await tester.pumpAndSettle();
+        expect(find.byType(TextField), findsOneWidget);
+        await tester.enterText(find.byType(TextField), '  secret  ');
+        await tester.pump();
+        await tester.tap(find.text('OK'));
+        await _waitFor(tester, () => settings.backupPasswordRemembered);
+        await tester.pumpAndSettle();
+        expect(vault.value, '  secret  ');
+        expect(settings.autoBackupEnabled, false);
         await tester.tap(encryption);
         await tester.pumpAndSettle();
         expect(settings.backupEncryptionEnabled, false);
@@ -262,7 +247,7 @@ void main() {
           ChangeNotifierProvider.value(
             value: settings,
             child: MaterialApp(
-              theme: ThemeData(platform: TargetPlatform.macOS),
+              theme: ThemeData(platform: TargetPlatform.android),
               builder: (_, child) => AppSnackBarOverlay(child: child!),
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,

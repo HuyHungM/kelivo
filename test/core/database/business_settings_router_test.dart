@@ -3,8 +3,15 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:Kelivo/core/database/business_data.dart';
+import 'package:Kelivo/core/database/business_preferences.dart';
+import 'package:Kelivo/core/database/business_restore_service.dart';
 import 'package:Kelivo/core/database/business_settings_router.dart';
 import 'package:Kelivo/core/models/assistant_memory.dart';
+import 'package:Kelivo/core/models/provider_oauth.dart';
+import 'package:Kelivo/core/providers/settings_provider.dart';
+import 'package:Kelivo/core/services/backup/backup_settings_validator.dart';
+
+import '../../support/business_test_harness.dart';
 
 Map<String, Object?> _completeEntityRowIds({
   String? sourceKey,
@@ -19,7 +26,85 @@ Map<String, Object?> _completeEntityRowIds({
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('BusinessSettingsRouter', () {
+    test(
+      'Nous survives JSON, business backup import and built-in merge',
+      () async {
+        final config = ProviderConfig.defaultsFor(nousProviderId).copyWith(
+          enabled: true,
+          baseUrl: 'https://welcome-api.nousresearch.com/v1',
+          oauthCredentials: ProviderOAuthCredentials(
+            accessToken: 'mock-access',
+            refreshToken: 'mock-refresh',
+            expiresAt: DateTime.utc(2030),
+            sessionId: 'mock-session',
+          ),
+          models: ['saved-model'],
+        );
+        final row = config.toJson();
+        expect(row['oauthProvider'], 'nous');
+        expect(
+          ProviderConfig.fromJson(jsonDecode(jsonEncode(row))).toJson(),
+          row,
+        );
+        const order = ['custom', nousProviderId, 'OpenCode Free'];
+        final source = await createBusinessTestHarness(
+          initial: {
+            'provider_configs_v1': jsonEncode({
+              nousProviderId: row,
+              'custom': ProviderConfig.defaultsFor('custom').toJson(),
+            }),
+            'providers_order_v1': order,
+            'provider_groups_v1': jsonEncode([
+              {'id': 'saved', 'name': 'Saved', 'createdAt': 1},
+            ]),
+            'provider_group_map_v1': jsonEncode({
+              nousProviderId: 'saved',
+              'custom': 'saved',
+            }),
+          },
+        );
+        final backup = await BusinessRestoreService(
+          source.repository,
+        ).exportSettings();
+        final target = await createBusinessTestHarness();
+        final restore = BusinessRestoreService(target.repository);
+        final incoming = jsonDecode(jsonEncode(backup)) as Map<String, dynamic>;
+        BackupSettingsValidator.normalizeAndValidate(incoming);
+        await restore.overwrite(incoming);
+        final restored = await restore.exportSettings();
+        expect(
+          jsonDecode(restored['provider_configs_v1'] as String)[nousProviderId],
+          row,
+        );
+        await expectLater(
+          restore.overwrite({
+            'provider_configs_v1': jsonEncode({
+              'custom': {...row, 'id': 'custom', 'oauthProvider': 'unknown'},
+            }),
+          }),
+          throwsFormatException,
+        );
+        expect(await restore.exportSettings(), restored);
+
+        final settings = SettingsProvider(
+          BusinessPreferences(target.repository),
+        );
+        addTearDown(settings.dispose);
+        await settings.loaded;
+        expect(settings.getProviderConfig(nousProviderId).toJson(), row);
+        expect(settings.providersOrder, [
+          ...order,
+          'OpenRouter',
+          'OpenCode Zen',
+        ]);
+        expect(settings.providerGroups.single.id, 'saved');
+        expect(settings.groupIdForProvider(nousProviderId), 'saved');
+        expect(settings.groupIdForProvider('custom'), 'saved');
+      },
+    );
+
     test(
       'registry distinguishes entity, preference, local and discarded keys',
       () {

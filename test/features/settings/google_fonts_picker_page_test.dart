@@ -80,7 +80,6 @@ Future<void> _openPicker(
   WidgetTester tester,
   _Service service, {
   Future<bool> Function(DownloadedGoogleFont)? onApply,
-  bool desktop = false,
   ThemeData? theme,
 }) async {
   await tester.pumpWidget(
@@ -97,18 +96,9 @@ Future<void> _openPicker(
                 service: service,
                 onApply: onApply ?? (_) async => true,
               );
-              if (desktop) {
-                showDialog<void>(
-                  context: context,
-                  builder: (_) => Dialog(
-                    child: SizedBox(width: 640, height: 720, child: page),
-                  ),
-                );
-              } else {
-                Navigator.of(
-                  context,
-                ).push(MaterialPageRoute<void>(builder: (_) => page));
-              }
+              Navigator.of(
+                context,
+              ).push(MaterialPageRoute<void>(builder: (_) => page));
             },
             child: const Text('Open'),
           ),
@@ -381,12 +371,12 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     testWidgets(
-      'preview requires explicit apply and survives import failure (${desktop ? 'desktop' : 'mobile'})',
+      'preview requires explicit apply and survives import failure (${wide ? 'wide Android' : 'phone Android'})',
       (tester) async {
-        tester.view.physicalSize = desktop
-            ? const Size(1200, 900)
+        tester.view.physicalSize = wide
+            ? const Size(1280, 900)
             : const Size(390, 844);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -398,7 +388,6 @@ void main() {
         await _openPicker(
           tester,
           service,
-          desktop: desktop,
           onApply: (_) async => ++attempts > 1,
         );
         await tester.tap(find.text('Abel'));

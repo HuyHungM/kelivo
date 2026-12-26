@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
+import '../../models/provider_oauth.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/api_key_manager.dart';
 import '../../utils/multimodal_input_utils.dart';
@@ -85,6 +86,9 @@ Map<String, String> customHeaders(
   return CustomRequestMerger.mergeHeaders(
     base: baseHeaders,
     assistant: assistantHeaders,
+    protectedSessionHeader: isOpenCodeZenId(cfg.id)
+        ? 'x-opencode-session'
+        : null,
     providerAutomatic: automatic,
     provider: ModelOverridePayloadParser.customHeadersFromRows(
       cfg.customHeaders,

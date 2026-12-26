@@ -36,11 +36,18 @@ void main() {
       LocalToolNames.phoneControl,
       LocalToolNames.appControl,
       LocalToolNames.browser,
-      LocalToolNames.weather,
-      LocalToolNames.healthSummary,
-      LocalToolNames.remindersQuery,
-      LocalToolNames.remindersCreate,
-      LocalToolNames.remindersComplete,
     ]);
+    const retiredIosTools = {
+      'get_weather',
+      'get_health_summary',
+      'reminders_query',
+      'reminders_create',
+      'reminders_complete',
+    };
+    for (final name in retiredIosTools) {
+      expect(LocalToolNames.all, isNot(contains(name)));
+    }
+    expect(BuiltInToolNames.functions, containsAll(retiredIosTools));
+    expect(BuiltInToolNames.all, containsAll(retiredIosTools));
   });
 }

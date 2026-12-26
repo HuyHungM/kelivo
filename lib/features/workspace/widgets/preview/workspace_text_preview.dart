@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:ui' show BoxWidthStyle;
 
 import 'package:flutter/material.dart';
@@ -9,17 +8,13 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../core/services/workspace/workspace_text_file.dart';
-import '../../../../desktop/widgets/desktop_menu.dart';
 import '../../../../icons/lucide_adapter.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/widgets/action_sheet.dart';
 import '../../../../shared/widgets/ios_tactile.dart';
 import '../../../../shared/widgets/ios_text_button.dart';
 import '../../../../shared/widgets/long_message_editor.dart';
-import '../../../../utils/platform_utils.dart';
-import '../../../side_panel/widgets/side_panel_file_toolbar.dart';
-import '../../../side_panel/widgets/side_panel_tab_bar.dart'
-    show SidePanelIconButton;
+import 'workspace_file_toolbar.dart';
 import 'file_preview_frame.dart';
 import 'preview_file_type.dart';
 import 'code_file_preview.dart';
@@ -57,8 +52,6 @@ class _WorkspaceTextPreviewState extends State<WorkspaceTextPreview> {
   bool _editable = false;
   bool _failed = false;
   int _generation = 0;
-  final _moreMenu = MenuController();
-  final _moreFocus = FocusNode(debugLabel: 'Workspace file actions');
   late int _revision;
   @override
   void initState() {
@@ -74,7 +67,6 @@ class _WorkspaceTextPreviewState extends State<WorkspaceTextPreview> {
   @override
   void dispose() {
     session.removeListener(_changed);
-    _moreFocus.dispose();
     super.dispose();
   }
 
@@ -157,79 +149,19 @@ class _WorkspaceTextPreviewState extends State<WorkspaceTextPreview> {
         label: l.workspacePreviewOpenWith,
         onTap: () => openPreviewFileExternally(context, file),
       ),
-      if (canRevealPreviewFileInFileManager)
-        ActionSheetItem(
-          icon: Lucide.FolderOpen,
-          label: revealInFileManagerLabel(l),
-          onTap: () => revealPreviewFileInFileManager(context, file),
-        ),
     ];
   }
 
-  Widget _moreButton(AppLocalizations l, {required bool desktop}) {
-    if (!desktop) {
-      return IosIconButton(
-        icon: Lucide.Ellipsis,
-        tooltip: l.workspaceFilesMore,
-        minSize: 44,
-        visualSize: 36,
-        onTap: () => showMobileActionSheet(
-          context,
-          title: l.workspaceFilesActions,
-          items: _fileActions(l),
-        ),
-      );
-    }
-    final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
-    final width = math.min(
-      216.0 * math.max(1.0, scale),
-      math.max(0.0, MediaQuery.sizeOf(context).width - 16),
-    );
-    return MenuAnchor(
-      controller: _moreMenu,
-      childFocusNode: _moreFocus,
-      useRootOverlay: true,
-      consumeOutsideTap: true,
-      clipBehavior: Clip.none,
-      alignmentOffset: Offset(-width, 4),
-      style: const MenuStyle(
-        alignment: AlignmentDirectional.bottomEnd,
-        padding: WidgetStatePropertyAll(EdgeInsets.zero),
-        backgroundColor: WidgetStatePropertyAll(Colors.transparent),
-        surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
-        elevation: WidgetStatePropertyAll(0),
-      ),
-      menuChildren: [
-        SizedBox(
-          width: width,
-          child: DesktopMenuSurface(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final item in _fileActions(l))
-                  DesktopMenuRow(
-                    label: item.label,
-                    tooltip: item.label,
-                    leading: Icon(
-                      item.icon,
-                      size: 15,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    onTap: () {
-                      _moreMenu.close();
-                      item.onTap();
-                    },
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ],
-      builder: (_, menu, _) => SidePanelIconButton(
-        icon: Lucide.Ellipsis,
-        label: l.workspaceFilesMore,
-        focusNode: _moreFocus,
-        onTap: () => menu.isOpen ? menu.close() : menu.open(),
+  Widget _moreButton(AppLocalizations l) {
+    return IosIconButton(
+      icon: Lucide.Ellipsis,
+      tooltip: l.workspaceFilesMore,
+      minSize: 44,
+      visualSize: 36,
+      onTap: () => showMobileActionSheet(
+        context,
+        title: l.workspaceFilesActions,
+        items: _fileActions(l),
       ),
     );
   }
@@ -239,7 +171,6 @@ class _WorkspaceTextPreviewState extends State<WorkspaceTextPreview> {
     final cs = Theme.of(context).colorScheme;
     final l = AppLocalizations.of(context)!;
     final page = widget.surface == WorkspacePreviewSurface.page;
-    final desktop = PlatformUtils.isDesktopTarget;
     final name = session.revision == 0
         ? widget.title ?? p.basename(session.file.path)
         : p.basename(session.file.path);
@@ -247,16 +178,14 @@ class _WorkspaceTextPreviewState extends State<WorkspaceTextPreview> {
         ? () => session.save(context)
         : null;
     Widget toolbarIcon(IconData icon, String label, VoidCallback? onTap) =>
-        desktop
-        ? SidePanelIconButton(icon: icon, label: label, onTap: onTap)
-        : IosIconButton(
-            icon: icon,
-            tooltip: label,
-            minSize: 44,
-            visualSize: 36,
-            enabled: onTap != null,
-            onTap: onTap,
-          );
+        IosIconButton(
+          icon: icon,
+          tooltip: label,
+          minSize: 44,
+          visualSize: 36,
+          enabled: onTap != null,
+          onTap: onTap,
+        );
     final actions = <Widget>[
       if (session.editing) ...[
         if (!page)
@@ -267,16 +196,7 @@ class _WorkspaceTextPreviewState extends State<WorkspaceTextPreview> {
             l.workspaceFilesCancel,
             session.busy ? null : () => session.leave(context),
           ),
-        if (desktop) ...[
-          const SizedBox(width: 4),
-          SidePanelIconButton(
-            icon: Lucide.Check,
-            label: l.workspaceFilesSave,
-            color: save == null ? null : cs.primary,
-            onTap: save,
-          ),
-        ] else
-          IosTextButton(label: l.workspaceFilesSave, onPressed: save),
+        IosTextButton(label: l.workspaceFilesSave, onPressed: save),
       ] else ...[
         if (!_failed && _editable)
           toolbarIcon(
@@ -284,8 +204,7 @@ class _WorkspaceTextPreviewState extends State<WorkspaceTextPreview> {
             l.workspacePreviewEdit,
             session.busy ? null : () => session.begin(context),
           ),
-        if (desktop && _editable) const SizedBox(width: 4),
-        _moreButton(l, desktop: desktop),
+        _moreButton(l),
       ],
     ];
     final document = _document;
@@ -327,11 +246,7 @@ class _WorkspaceTextPreviewState extends State<WorkspaceTextPreview> {
             children: [
               Offstage(offstage: session.editing, child: preview),
               if (session.editing)
-                _TextInput(
-                  session: session,
-                  desktop: desktop,
-                  markdown: widget.markdown,
-                ),
+                _TextInput(session: session, markdown: widget.markdown),
             ],
           ),
         ),
@@ -363,7 +278,7 @@ class _WorkspaceTextPreviewState extends State<WorkspaceTextPreview> {
     } else {
       content = Column(
         children: [
-          SidePanelFileToolbar(
+          WorkspaceFileToolbar(
             label: '${l.workspaceFilesTabWorkspace} › $name',
             path: session.file.path,
             actions: actions,
@@ -384,12 +299,7 @@ class _WorkspaceTextPreviewState extends State<WorkspaceTextPreview> {
 }
 
 class _TextInput extends StatefulWidget {
-  const _TextInput({
-    required this.session,
-    required this.desktop,
-    required this.markdown,
-  });
-  final bool desktop;
+  const _TextInput({required this.session, required this.markdown});
   final WorkspaceTextEditing session;
   final bool markdown;
   @override
@@ -434,9 +344,7 @@ class _TextInputState extends State<_TextInput> {
         : null;
     final style = bodyStyle.copyWith(
       fontFamily: code ? codeFamily ?? 'monospace' : bodyStyle.fontFamily,
-      fontSize: code
-          ? (widget.desktop ? 13.5 : 15)
-          : (widget.desktop ? 14 : 16),
+      fontSize: code ? 15 : 16,
       height: 1.5,
       letterSpacing: 0,
       color: cs.onSurface,
@@ -463,18 +371,13 @@ class _TextInputState extends State<_TextInput> {
           style: style,
           cursorColor: cs.primary,
           selectionWidthStyle: BoxWidthStyle.tight,
-          lineScrollbarBuilder: widget.desktop
-              ? ScrollConfiguration.of(context).buildScrollbar
-              : null,
-          decoration: InputDecoration(
+          decoration: const InputDecoration(
             isCollapsed: true,
             filled: false,
             border: InputBorder.none,
             focusedBorder: InputBorder.none,
             enabledBorder: InputBorder.none,
-            contentPadding: widget.desktop
-                ? const EdgeInsets.fromLTRB(16, 14, 16, 18)
-                : const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            contentPadding: EdgeInsets.fromLTRB(20, 12, 20, 24),
           ),
         ),
       ),

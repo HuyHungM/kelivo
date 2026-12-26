@@ -26,6 +26,7 @@ import 'package:Kelivo/core/services/media/media_file_store.dart';
 import 'package:Kelivo/core/services/media/media_generation_runner.dart';
 import 'package:Kelivo/core/services/media/media_models.dart';
 import 'package:Kelivo/core/services/media/media_request.dart';
+import 'package:Kelivo/core/services/network/request_logger.dart';
 import 'package:Kelivo/core/services/tools/view_image_tool.dart';
 import 'package:Kelivo/utils/mcp_structured_image.dart';
 import 'package:Kelivo/utils/kelivo_file_uri.dart';
@@ -98,6 +99,7 @@ void main() {
     final previous = PathProviderPlatform.instance;
     PathProviderPlatform.instance = _Paths(root.path);
     addTearDown(() async {
+      await RequestLogger.setEnabled(false);
       SandboxPathResolver.debugSetDirs();
       PathProviderPlatform.instance = previous;
       await root.delete(recursive: true);

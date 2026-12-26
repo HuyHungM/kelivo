@@ -5,6 +5,7 @@ import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' as p;
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -522,11 +523,7 @@ void main() {
     },
   );
 
-  for (final platform in [
-    TargetPlatform.android,
-    TargetPlatform.iOS,
-    TargetPlatform.macOS,
-  ]) {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     for (final mode in RestoreMode.values) {
       test(
         '$platform $mode restores avatars and backgrounds into a new container',
@@ -1137,7 +1134,9 @@ void main() {
       final candidate =
           (await workspace
                   .list(recursive: true)
-                  .where((e) => e is Directory && e.path.endsWith('/candidate'))
+                  .where(
+                    (e) => e is Directory && p.basename(e.path) == 'candidate',
+                  )
                   .toList())
               .single;
       expect(await Directory('${candidate.path}/upload').exists(), isFalse);

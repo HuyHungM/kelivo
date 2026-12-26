@@ -6,7 +6,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/models/context_operation.dart';
 import '../../../core/models/context_compression_task.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../utils/platform_utils.dart';
 import 'context_compression_status.dart';
 
 /// A node and a running task share the original clear-context divider geometry.
@@ -43,8 +42,6 @@ class ContextOperationDivider extends StatefulWidget {
 }
 
 class _ContextOperationDividerState extends State<ContextOperationDivider> {
-  bool _hovered = false;
-  bool _focused = false;
   bool _highlight = false;
   Timer? _highlightTimer;
 
@@ -91,15 +88,10 @@ class _ContextOperationDividerState extends State<ContextOperationDivider> {
     }
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
-    final desktop = PlatformUtils.isDesktopTarget;
-    final hovered = desktop && (_hovered || _focused);
     final showUndo =
-        operation != null &&
-        operation.canUndo &&
-        widget.onUndo != null &&
-        (!desktop || hovered);
-    final symmetricIcons = showUndo && !desktop;
-    final undoSize = desktop ? 18.0 : 28.0;
+        operation != null && operation.canUndo && widget.onUndo != null;
+    final symmetricIcons = showUndo;
+    const undoSize = 28.0;
     final color = _highlight ? cs.primary : cs.onSurface.withValues(alpha: .6);
     final failed =
         task?.phase == CompressionPhase.failed ||
@@ -150,113 +142,91 @@ class _ContextOperationDividerState extends State<ContextOperationDivider> {
                       double.infinity,
                     ),
                   ),
-                  child: Focus(
-                    canRequestFocus: false,
-                    onFocusChange: (value) => setState(() => _focused = value),
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      onEnter: (_) => setState(() => _hovered = true),
-                      onExit: (_) => setState(() => _hovered = false),
-                      child: Container(
-                        height: desktop ? 24 : 28,
-                        decoration: BoxDecoration(
-                          color: hovered
-                              ? cs.onSurface.withValues(alpha: .05)
-                              : null,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: InkWell(
-                                onTap: widget.onOpen,
-                                borderRadius: BorderRadius.circular(6),
-                                child: Padding(
-                                  padding: EdgeInsets.only(
-                                    left: 10,
-                                    right: symmetricIcons ? 0 : 10,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (task != null && !failed && !review)
-                                        SizedBox(
-                                          width: 12,
-                                          height: 12,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 1.5,
-                                            color: color,
-                                          ),
-                                        )
-                                      else
-                                        SizedBox(
-                                          width: symmetricIcons ? undoSize : 12,
-                                          height: symmetricIcons
-                                              ? undoSize
-                                              : 12,
-                                          child: Icon(
-                                            failed
-                                                ? LucideIcons.circleAlert
-                                                : review
-                                                ? LucideIcons.pause
-                                                : operation?.isFixedStart ==
-                                                      true
-                                                ? LucideIcons.flag
-                                                : operation?.isCompression ==
-                                                      true
-                                                ? LucideIcons.package2
-                                                : LucideIcons.eraser,
-                                            size: 12,
-                                            color: failed ? cs.error : color,
-                                          ),
-                                        ),
-                                      if (!symmetricIcons)
-                                        const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            height: 1,
-                                            color: color,
-                                          ),
-                                        ),
+                  child: SizedBox(
+                    height: 28,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: InkWell(
+                            onTap: widget.onOpen,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                left: 10,
+                                right: symmetricIcons ? 0 : 10,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (task != null && !failed && !review)
+                                    SizedBox(
+                                      width: 12,
+                                      height: 12,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 1.5,
+                                        color: color,
                                       ),
-                                    ],
+                                    )
+                                  else
+                                    SizedBox(
+                                      width: symmetricIcons ? undoSize : 12,
+                                      height: symmetricIcons ? undoSize : 12,
+                                      child: Icon(
+                                        failed
+                                            ? LucideIcons.circleAlert
+                                            : review
+                                            ? LucideIcons.pause
+                                            : operation?.isFixedStart == true
+                                            ? LucideIcons.flag
+                                            : operation?.isCompression == true
+                                            ? LucideIcons.package2
+                                            : LucideIcons.eraser,
+                                        size: 12,
+                                        color: failed ? cs.error : color,
+                                      ),
+                                    ),
+                                  if (!symmetricIcons) const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        height: 1,
+                                        color: color,
+                                      ),
+                                    ),
                                   ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (showUndo)
+                          Padding(
+                            padding: EdgeInsets.only(
+                              right: symmetricIcons ? 10 : 6,
+                            ),
+                            child: Tooltip(
+                              message: undoLabel,
+                              child: SizedBox(
+                                width: undoSize,
+                                height: undoSize,
+                                child: IosIconButton(
+                                  key: ValueKey('undo-context-${operation.id}'),
+                                  onTap: widget.onUndo,
+                                  icon: LucideIcons.x,
+                                  size: 12,
+                                  minSize: undoSize,
+                                  padding: EdgeInsets.zero,
+                                  color: color,
                                 ),
                               ),
                             ),
-                            if (showUndo)
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  right: symmetricIcons ? 10 : 6,
-                                ),
-                                child: Tooltip(
-                                  message: undoLabel,
-                                  child: SizedBox(
-                                    width: undoSize,
-                                    height: undoSize,
-                                    child: IosIconButton(
-                                      key: ValueKey(
-                                        'undo-context-${operation.id}',
-                                      ),
-                                      onTap: widget.onUndo,
-                                      icon: LucideIcons.x,
-                                      size: 12,
-                                      minSize: undoSize,
-                                      padding: EdgeInsets.zero,
-                                      color: color,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
+                          ),
+                      ],
                     ),
                   ),
                 ),

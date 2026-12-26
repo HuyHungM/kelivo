@@ -1,6 +1,7 @@
 import 'package:Kelivo/core/utils/token_estimator.dart';
 import 'package:Kelivo/core/models/conversation.dart';
 import 'dart:io';
+import 'package:Kelivo/core/services/logging/context_logger.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -182,6 +183,7 @@ void main() {
     settings.dispose();
     await chat.close();
     await Hive.close();
+    await ContextLogger.setEnabled(false);
     SandboxPathResolver.debugSetDirs(docsDir: null, supportDir: null);
     await directory.delete(recursive: true);
   });

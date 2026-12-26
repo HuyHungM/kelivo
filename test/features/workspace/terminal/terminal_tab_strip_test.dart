@@ -267,7 +267,7 @@ void main() {
     expect(scrollable.position.pixels, greaterThan(0));
   });
 
-  testWidgets('tab long-press opens a desktop menu, not a sheet', (
+  testWidgets('tab long-press opens the mobile action sheet at wide width', (
     tester,
   ) async {
     final runtime = FakeWorkspaceRuntime();
@@ -292,17 +292,17 @@ void main() {
 
     final stripContext = tester.element(find.byType(TerminalTabStrip));
     final l10n = AppLocalizations.of(stripContext)!;
-    expect(ResponsiveHelper.isDesktop(stripContext), isTrue);
+    expect(ResponsiveHelper.isMobile(stripContext), isFalse);
     expect(
       MediaQuery.sizeOf(stripContext).width,
-      greaterThanOrEqualTo(AppBreakpoints.desktop),
+      greaterThanOrEqualTo(AppBreakpoints.wide),
     );
 
     await tester.longPress(find.byKey(TerminalTabStrip.tabKey(session.id)));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.byKey(CustomBottomSheet.panelKey), findsNothing);
+    expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.text(l10n.terminalRename), findsOneWidget);
     expect(find.text(l10n.terminalClose), findsOneWidget);
   });

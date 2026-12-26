@@ -6,7 +6,7 @@
 
 | 供应商 | 登录方式 | 聊天与模型 | 额度 |
 | --- | --- | --- | --- |
-| ChatGPT | 浏览器 PKCE；手机和桌面都可选择设备码 | Codex Responses，固定流式请求 | ChatGPT usage 中的主、副及额外限制窗口、可用状态和已存重置次数 |
+| ChatGPT | 浏览器 PKCE；可选择设备码 | Codex Responses，固定流式请求 | ChatGPT usage 中的主、副及额外限制窗口、可用状态和已存重置次数 |
 | Grok | xAI 设备码 | xAI Responses | Grok CLI 周额度或统一计费月额度 |
 | Kimi Code | Kimi 设备码 | 根据模型目录声明选择 Messages 或 Chat Completions | Kimi Code 总体用量及各限制窗口 |
 | Claude | 浏览器 PKCE，支持粘贴授权码或完整回调链接 | Anthropic Messages，保留签名思考与工具续轮 | 五小时、周用量、各模型周窗口和额外美元用量 |
@@ -25,7 +25,7 @@ Android 使用带会话的 Custom Tabs，优先使用支持它的默认浏览器
 
 思考内容回传由模型规格的 `reasoning.replay` / `replayField` 决定，Kimi 模型遵循 [Kimi 上下文回传要求](https://platform.kimi.ai/docs/guide/use-thinking-models)。流式、非流式的工具续轮和历史 assistant 消息都保留返回的思考内容。
 
-手机和桌面保存模型设置时，保留目录同步写入的协议（`oauthProtocol`）与 `reasoning` 覆盖；以保存时的最新目录信息为准。旧版本保存设置已丢失这些字段的账号，可在账号详情点“同步”恢复。
+保存模型设置时，保留目录同步写入的协议（`oauthProtocol`）与 `reasoning` 覆盖；以保存时的最新目录信息为准。旧版本保存设置已丢失这些字段的账号，可在账号详情点“同步”恢复。
 
 ## 代码位置
 
@@ -34,7 +34,7 @@ Android 使用带会话的 Custom Tabs，优先使用支持它的默认浏览器
 - `lib/core/services/auth/claude_oauth_adapter.dart`、`claude_oauth_request.dart`：Claude OAuth 协议、请求头、工具名称转换和缓存断点。
 - `lib/core/services/auth/provider_oauth_service.dart`：凭证持久化、并发续期、请求鉴权和模型同步。
 - `lib/core/services/auth/oauth_callback*.dart`、`oauth_pkce.dart`：与 MCP 共用的回调和 PKCE；原生通道为 `app.oauth`。
-- `lib/features/provider/`：移动端账号详情和桌面嵌入详情，共用应用的 iOS 风格控件。
+- `lib/features/provider/`：账号详情与 OAuth 账号详情，共用应用的 iOS 风格控件。
 
 协议参考本地 oh-my-pi。设计原型留在仓库外，未复制到本仓库。
 
@@ -88,8 +88,8 @@ HTTP 压缩使用 Dart 原生传输可解码的 gzip，未声明当前传输不�
 4. Kimi Code 测试模型默认、关闭及调整思考预算的行为，并测试目录中实际提供的不同协议模型。
 5. 等待令牌到期后继续对话，确认能够续期。撤销授权后再发消息，确认显示重新登录；恢复登录后应等待手动重试，不能自动重复发送。
 6. 导出设置备份，在独立测试数据目录恢复；检查账号仍可同步模型和查询用量。令牌若已被供应商撤销，恢复后应允许重新登录。
-7. 手机分别检查浏览器授权自动返回、取消后再次登录、长时间授权及切后台的行为，并检查浏览器失败后仍可使用设备码。桌面检查 ChatGPT 浏览器回调；检查明暗主题、账号长名称、长邮箱和窄窗口。
-8. MCP 原生回调抽取为共用代码后，分别复测 iOS、Android 的一次 MCP OAuth 授权及取消。
+7. 分别检查浏览器授权自动返回、取消后再次登录、长时间授权及切后台的行为，并检查浏览器失败后仍可使用设备码；检查明暗主题、账号长名称、长邮箱和窄窗口。
+8. MCP 原生回调抽取为共用代码后，复测 Android 的一次 MCP OAuth 授权及取消。
 9. Claude 分别设置 5 分钟、1 小时和关闭缓存；发送连续消息及工具续轮，核对输入缓存用量，重开设置确认 TTL 保留。将额外用量与 Claude 账号页核对，包括未开启额外用量和无上限的情况。
 
 ## 自动验证入口

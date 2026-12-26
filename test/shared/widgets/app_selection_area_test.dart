@@ -175,9 +175,9 @@ void main() {
           .focusNode!
           .requestFocus();
       await tester.pump();
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       expect(copied, isEmpty);
       expect(
@@ -192,23 +192,25 @@ void main() {
       await tester.tap(find.byType(TextField));
       field.selection = const TextSelection(baseOffset: 0, extentOffset: 6);
       await tester.pump();
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       expect(copied, ['Editor']);
       await tester.pumpWidget(const SizedBox.shrink());
       field.dispose();
       controller.dispose();
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  for (final platform in [TargetPlatform.macOS, TargetPlatform.android]) {
+  for (final mouse in [true, false]) {
     testWidgets(
-      'rendered selection menu exposes both copy formats on $platform',
+      'rendered selection menu exposes both copy formats on Android mouse=$mouse',
       (tester) async {
-        tester.view.physicalSize = const Size(360, 640);
+        tester.view.physicalSize = mouse
+            ? const Size(1200, 900)
+            : const Size(360, 640);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final writer = _ClipboardWriter();
@@ -219,7 +221,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        if (platform == TargetPlatform.macOS) {
+        if (mouse) {
           await selectAll(tester);
           await tester.tapAt(
             markdownGlyphCenter(tester, 'Selected'),
@@ -230,19 +232,11 @@ void main() {
           await tester.longPressAt(markdownGlyphCenter(tester, 'Selected'));
         }
         await tester.pumpAndSettle();
-        if (platform == TargetPlatform.android) {
-          expect(
-            androidMenu.labels,
-            containsAll(['Copy Markdown', 'Copy rich text']),
-          );
-          await androidMenu.press('Copy rich text');
-        } else {
-          expect(find.text('Copy Markdown'), findsOneWidget);
-          expect(find.text('Copy rich text'), findsOneWidget);
-          await tester.ensureVisible(find.text('Copy rich text'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Copy rich text'));
-        }
+        expect(
+          androidMenu.labels,
+          containsAll(['Copy Markdown', 'Copy rich text']),
+        );
+        await androidMenu.press('Copy rich text');
         expect(tester.takeException(), isNull);
         await tester.pumpAndSettle();
         expect(writer.items, hasLength(1));
@@ -251,7 +245,7 @@ void main() {
           contains('<strong>Selected</strong>'),
         );
       },
-      variant: TargetPlatformVariant.only(platform),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
@@ -287,9 +281,6 @@ void main() {
       expect(plain, isNot(contains('<strong>')));
     },
     variant: TargetPlatformVariant({
-      TargetPlatform.macOS,
-      TargetPlatform.windows,
-      TargetPlatform.linux,
       TargetPlatform.android,
       TargetPlatform.iOS,
     }),
@@ -368,7 +359,7 @@ void main() {
     expect(html, isNot(contains('onclick')));
     expect(html, isNot(contains('SECRET')));
     expect(await writer.decode(Formats.plainText), 'old Li');
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'rich clipboard failure reports an error without breaking selection',
@@ -437,7 +428,7 @@ void main() {
     expect(writes.last, contains('```dart\n  code();\n\nend();\n```'));
     expect(writes.last, contains('|  | value |'));
     expect(find.byType(SelectableRegion), findsOneWidget);
-  }, variant: TargetPlatformVariant.desktop());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'Markdown menu clips partial text while retaining emphasis and links',
@@ -482,7 +473,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(copied, '**old** [Li](<https://example.com>)');
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(

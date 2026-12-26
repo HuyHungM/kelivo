@@ -1,6 +1,5 @@
 import 'dart:io' show InternetAddress;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 /// Apple cookie queries return a domain-suffix search, not a request header.
@@ -12,17 +11,13 @@ bool browserDownloadCookieMatches(Cookie cookie, Uri destination) {
   if (cookie.isSecure == true && destination.scheme != 'https') return false;
   final expires = cookie.expiresDate;
   if (cookie.isSessionOnly != true && expires != null) {
-    // The Windows plugin forwards CDP's Unix seconds; Apple/Android use ms.
-    final milliseconds = defaultTargetPlatform == TargetPlatform.windows
-        ? expires * 1000
-        : expires;
-    if (milliseconds <= DateTime.now().millisecondsSinceEpoch) return false;
+    if (expires <= DateTime.now().millisecondsSinceEpoch) return false;
   }
   final domain = cookie.domain?.toLowerCase();
   if (domain == null || domain.isEmpty) {
     // Android's CookieManager.getCookie(url) already performs URL matching.
     // Older WebViews expose only the resulting name/value header, no metadata.
-    return defaultTargetPlatform == TargetPlatform.android;
+    return true;
   }
   final host = destination.host.toLowerCase();
   final subdomains = domain.startsWith('.');

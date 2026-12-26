@@ -30,9 +30,7 @@ import 'package:Kelivo/shared/widgets/snackbar.dart';
 import 'package:Kelivo/shared/widgets/visible_route_theme.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 // ignore: depend_on_referenced_packages
@@ -175,11 +173,10 @@ void main() {
     return service;
   }
 
-  // The drawer only enables topics-only mode and hover prefetch on desktop;
-  // the platform override must be reset inside the test body because the
-  // binding verifies foundation debug variables before package:test tearDowns.
-  Future<void> asDesktop(Future<void> Function() body) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+  // Reset the override inside the test body because the binding verifies
+  // foundation debug variables before package:test tearDowns.
+  Future<void> asWideAndroid(Future<void> Function() body) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
       await body();
     } finally {
@@ -190,9 +187,6 @@ void main() {
   Future<void> pumpDrawer(
     WidgetTester tester,
     ChatService service, {
-    bool desktopTopicsOnly = true,
-    bool desktopAssistantsOnly = false,
-    bool useDesktopTabs = false,
     Locale locale = const Locale('en'),
     ValueNotifier<Locale>? localeListenable,
     ValueNotifier<Set<String>>? loadingConversationIds,
@@ -255,9 +249,6 @@ void main() {
                   userName: 'User',
                   assistantName: 'Assistant',
                   embedded: true,
-                  desktopTopicsOnly: desktopTopicsOnly,
-                  desktopAssistantsOnly: desktopAssistantsOnly,
-                  useDesktopTabs: useDesktopTabs,
                   loadingConversationIds: loadingIds,
                   showBottomBar: false,
                   onSelectConversation: onSelectConversation,
@@ -337,152 +328,63 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  testWidgets(
-    'copy menu shows the result when duplication finishes',
-    (tester) async {
-      final service = _CopyChatService();
-      services.add(service);
-      await tester.runAsync(service.init);
-      final source = Conversation(title: 'Original topic');
-      service.seedConversationsForTest([source]);
-      await pumpDrawer(tester, service);
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(SideDrawer)),
-      )!;
+  testWidgets('copy menu shows the result when duplication finishes', (
+    tester,
+  ) async {
+    final service = _CopyChatService();
+    services.add(service);
+    await tester.runAsync(service.init);
+    final source = Conversation(title: 'Original topic');
+    service.seedConversationsForTest([source]);
+    await pumpDrawer(tester, service);
+    final l10n = AppLocalizations.of(tester.element(find.byType(SideDrawer)))!;
 
-      Future<void> checkCopy(
-        void Function(Completer<Conversation?>) finish,
-        String expected, {
-        bool removeDrawer = false,
-      }) async {
-        final tile = find.text(source.title);
-        if (defaultTargetPlatform == TargetPlatform.macOS) {
-          await tester.tap(tile, buttons: kSecondaryMouseButton);
-        } else {
-          await tester.longPress(tile);
-        }
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(l10n.sideDrawerMenuCopy));
-        await tester.pumpAndSettle();
-        expect(find.text(l10n.sideDrawerCopySucceeded), findsNothing);
-        expect(find.text(l10n.sideDrawerCopyFailed), findsNothing);
+    Future<void> checkCopy(
+      void Function(Completer<Conversation?>) finish,
+      String expected, {
+      bool removeDrawer = false,
+    }) async {
+      final tile = find.text(source.title);
+      await tester.longPress(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.sideDrawerMenuCopy));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.sideDrawerCopySucceeded), findsNothing);
+      expect(find.text(l10n.sideDrawerCopyFailed), findsNothing);
 
-        if (removeDrawer) {
-          Navigator.of(tester.element(tile)).pushReplacement<void, void>(
-            MaterialPageRoute(builder: (_) => const Scaffold()),
-          );
-          await tester.pumpAndSettle();
-          expect(find.byType(SideDrawer), findsNothing);
-        }
-        finish(service.requests.remove(source.id)!);
+      if (removeDrawer) {
+        Navigator.of(tester.element(tile)).pushReplacement<void, void>(
+          MaterialPageRoute(builder: (_) => const Scaffold()),
+        );
         await tester.pumpAndSettle();
-        expect(find.text(expected), findsOneWidget);
-        await tester.pump(const Duration(seconds: 3));
-        await tester.pumpAndSettle();
+        expect(find.byType(SideDrawer), findsNothing);
       }
+      finish(service.requests.remove(source.id)!);
+      await tester.pumpAndSettle();
+      expect(find.text(expected), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    }
 
-      await checkCopy(
-        (request) => request.complete(Conversation(title: 'Copied topic')),
-        l10n.sideDrawerCopySucceeded,
-      );
-      await checkCopy(
-        (request) => request.complete(null),
-        l10n.sideDrawerCopyFailed,
-      );
-      await checkCopy(
-        (request) => request.completeError(StateError('copy failed')),
-        l10n.sideDrawerCopyFailed,
-        removeDrawer: true,
-      );
-    },
-    variant: TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.macOS,
-    }),
-  );
+    await checkCopy(
+      (request) => request.complete(Conversation(title: 'Copied topic')),
+      l10n.sideDrawerCopySucceeded,
+    );
+    await checkCopy(
+      (request) => request.complete(null),
+      l10n.sideDrawerCopyFailed,
+    );
+    await checkCopy(
+      (request) => request.completeError(StateError('copy failed')),
+      l10n.sideDrawerCopyFailed,
+      removeDrawer: true,
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   Finder assistantLoadingDots(String name) => find.descendant(
     of: find.ancestor(of: find.text(name), matching: find.byType(IosCardPress)),
     matching: find.byType(StatusAnimation),
   );
-
-  for (final useTabs in [false, true]) {
-    testWidgets(
-      'desktop assistant indicators aggregate generation (tabs: $useTabs)',
-      (tester) async {
-        await asDesktop(() async {
-          final service = createService();
-          late AssistantProvider assistants;
-          final loading = ValueNotifier(<String>{});
-          addTearDown(loading.dispose);
-          late String first;
-          late String second;
-          late Conversation firstTopic;
-          late Conversation anotherFirstTopic;
-          late Conversation secondTopic;
-          await tester.runAsync(() async {
-            await service.init();
-            assistants = AssistantProvider(
-              preferences: createBusinessTestPreferences(),
-            );
-            await assistants.loaded;
-            first = await assistants.addAssistant(name: 'First');
-            second = await assistants.addAssistant(name: 'Second');
-            await assistants.setCurrentAssistant(first);
-            firstTopic = await service.createConversation(assistantId: first);
-            anotherFirstTopic = await service.createConversation(
-              assistantId: first,
-            );
-            secondTopic = await service.createConversation(assistantId: second);
-          });
-          addTearDown(assistants.dispose);
-          await pumpDrawer(
-            tester,
-            service,
-            assistantProvider: assistants,
-            loadingConversationIds: loading,
-            desktopTopicsOnly: false,
-            desktopAssistantsOnly: !useTabs,
-            useDesktopTabs: useTabs,
-          );
-          expect(assistantLoadingDots('First'), findsNothing);
-          expect(assistantLoadingDots('Second'), findsNothing);
-
-          loading.value = {firstTopic.id, anotherFirstTopic.id, secondTopic.id};
-          await tester.pump();
-          expect(assistantLoadingDots('First'), findsOneWidget);
-          expect(assistantLoadingDots('Second'), findsOneWidget);
-          final rowComputes = SideDrawer.debugSidebarRowsComputeCount;
-          final listBuilds = SideDrawer.debugConversationListBuildCount;
-          service.poke();
-          await tester.pump(const Duration(milliseconds: 100));
-          expect(SideDrawer.debugSidebarRowsComputeCount, rowComputes);
-          expect(SideDrawer.debugConversationListBuildCount, listBuilds);
-
-          // Completing one conversation must leave the other one's assistant
-          // indicator alive, including after switching the selected assistant.
-          loading.value = {anotherFirstTopic.id, secondTopic.id};
-          await tester.runAsync(() => assistants.setCurrentAssistant(second));
-          await tester.pump();
-          expect(assistantLoadingDots('First'), findsOneWidget);
-          expect(assistantLoadingDots('Second'), findsOneWidget);
-
-          loading.value = {secondTopic.id};
-          await tester.pump();
-          expect(assistantLoadingDots('First'), findsNothing);
-          expect(assistantLoadingDots('Second'), findsOneWidget);
-
-          // A stale ID must not light up the selected assistant.
-          loading.value = {'missing-conversation'};
-          await tester.pump();
-          expect(assistantLoadingDots('First'), findsNothing);
-          expect(assistantLoadingDots('Second'), findsNothing);
-          expect(tester.takeException(), isNull);
-          await tester.pumpWidget(const SizedBox.shrink());
-        });
-      },
-    );
-  }
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     testWidgets('mobile assistant indicators update on $platform', (
@@ -1036,7 +938,7 @@ void main() {
   testWidgets('assistant indicators follow conversation ownership updates', (
     tester,
   ) async {
-    await asDesktop(() async {
+    await asWideAndroid(() async {
       final service = createService();
       late AssistantProvider assistants;
       final loading = ValueNotifier(<String>{});
@@ -1066,10 +968,10 @@ void main() {
         service,
         assistantProvider: assistants,
         loadingConversationIds: loading,
-        desktopTopicsOnly: false,
-        desktopAssistantsOnly: true,
       );
-      expect(assistantLoadingDots('First'), findsOneWidget);
+      await tester.tap(find.text('First'));
+      await tester.pumpAndSettle();
+      expect(assistantLoadingDots('First'), findsNWidgets(2));
       expect(assistantLoadingDots('Second'), findsNothing);
       await tester.runAsync(
         () => service.moveConversationToAssistant(
@@ -1094,7 +996,7 @@ void main() {
       loading.value = {unbound.id};
       await tester.pump();
       expect(assistantLoadingDots('First'), findsNothing);
-      expect(assistantLoadingDots('Second'), findsOneWidget);
+      expect(assistantLoadingDots('Second'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -1167,24 +1069,19 @@ void main() {
   );
 
   Finder drawerScrollable(WidgetTester tester) {
-    // Prefer the onstage conversation ListView. PageTransitionSwitcher can
-    // keep an offstage prior ListView; pick the one with the largest extent.
-    final listViews = find.descendant(
+    // The mobile drawer uses slivers; pick the onstage scrollable with the
+    // conversation list's largest extent.
+    final scrollables = find.descendant(
       of: find.byType(SideDrawer),
-      matching: find.byType(ListView),
+      matching: find.byType(Scrollable),
     );
-    final elements = listViews.evaluate().toList();
-    expect(elements, isNotEmpty, reason: 'expected a conversation ListView');
+    final elements = scrollables.evaluate().toList();
+    expect(elements, isNotEmpty, reason: 'expected a conversation Scrollable');
     Element best = elements.first;
     var bestExtent = -1.0;
     for (final element in elements) {
-      final scrollableFinder = find.descendant(
-        of: find.byWidget(element.widget),
-        matching: find.byType(Scrollable),
-      );
-      if (scrollableFinder.evaluate().isEmpty) continue;
       final extent = tester
-          .state<ScrollableState>(scrollableFinder)
+          .state<ScrollableState>(find.byWidget(element.widget))
           .position
           .maxScrollExtent;
       if (extent >= bestExtent) {
@@ -1192,18 +1089,13 @@ void main() {
         best = element;
       }
     }
-    return find
-        .descendant(
-          of: find.byWidget(best.widget),
-          matching: find.byType(Scrollable),
-        )
-        .first;
+    return find.byWidget(best.widget);
   }
 
   testWidgets('orphaned topics remain visible after switching assistants', (
     tester,
   ) async {
-    await asDesktop(() async {
+    await asWideAndroid(() async {
       final service = createService();
       late AssistantProvider assistants;
       late String first;
@@ -1381,7 +1273,7 @@ void main() {
   testWidgets('list does not rebuild on unrelated ChatService notify', (
     tester,
   ) async {
-    await asDesktop(() async {
+    await asWideAndroid(() async {
       final service = createService();
       await tester.runAsync(() async {
         await service.init();
@@ -1403,7 +1295,7 @@ void main() {
   testWidgets('list rebuilds when the conversation list revision changes', (
     tester,
   ) async {
-    await asDesktop(() async {
+    await asWideAndroid(() async {
       final service = createService();
       await tester.runAsync(() async {
         await service.init();
@@ -1432,7 +1324,7 @@ void main() {
   testWidgets(
     'topics appear when initialization completes after revision is published',
     (tester) async {
-      await asDesktop(() async {
+      await asWideAndroid(() async {
         final service = createService();
         service.stageConversationsBeforeInitialization([
           Conversation(title: 'Recovered topic'),
@@ -1458,7 +1350,7 @@ void main() {
   testWidgets('switching the selected conversation does not rebuild the list', (
     tester,
   ) async {
-    await asDesktop(() async {
+    await asWideAndroid(() async {
       final service = createService();
       await tester.runAsync(() async {
         await service.init();
@@ -1480,69 +1372,10 @@ void main() {
     });
   });
 
-  testWidgets('desktop hover prefetches the tail window without notifying', (
-    tester,
-  ) async {
-    await asDesktop(() async {
-      var service = createService();
-      late final String alphaId;
-      await tester.runAsync(() async {
-        await service.init();
-        final alpha = await service.createConversation(title: 'Alpha');
-        alphaId = alpha.id;
-        for (var i = 0; i < 3; i++) {
-          await service.addMessage(
-            conversationId: alpha.id,
-            role: i.isEven ? 'user' : 'assistant',
-            content: 'message $i',
-          );
-        }
-        // The most recently created conversation becomes the current one, so
-        // Alpha is a non-current hover target.
-        await service.createConversation(title: 'Beta');
-        await service.close();
-        service = createService();
-        await service.init();
-      });
-      await pumpDrawer(tester, service);
-      expect(service.isConversationFullyCached(alphaId), isFalse);
-
-      final notifyBefore = service.notifyCount;
-      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await gesture.addPointer(location: Offset.zero);
-      await gesture.moveTo(tester.getCenter(find.text('Alpha')));
-      await tester.pump();
-
-      expect(service.timelineCalls, contains(alphaId));
-      expect(service.notifyCount, notifyBefore);
-
-      // The cold index install and prefetch chain sequential database hops; each needs
-      // a real-async window (isolate round trip) followed by a pump (fake-zone
-      // continuation microtasks).
-      for (var i = 0; i < 80; i++) {
-        if (service.isConversationFullyCached(alphaId)) break;
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 100)),
-        );
-        await tester.pump();
-      }
-      expect(
-        service.isConversationFullyCached(alphaId),
-        isTrue,
-        reason:
-            'count=${service.getMessageCount(alphaId)}, '
-            'cached=${service.getMessages(alphaId).length}',
-      );
-      expect(service.notifyCount, notifyBefore);
-
-      await gesture.removePointer();
-    });
-  });
-
   testWidgets(
     'sidebar rows recompute when memo key changes but not on host rebuild',
     (tester) async {
-      await asDesktop(() async {
+      await asWideAndroid(() async {
         final service = createService();
         await tester.runAsync(() async {
           await service.init();
@@ -1577,7 +1410,7 @@ void main() {
   testWidgets('pin moves a conversation into the pinned section', (
     tester,
   ) async {
-    await asDesktop(() async {
+    await asWideAndroid(() async {
       final service = createService();
       await tester.runAsync(() async {
         await service.init();
@@ -1616,7 +1449,7 @@ void main() {
   testWidgets(
     'virtualized conversation list builds only viewport-constrained tiles',
     (tester) async {
-      await asDesktop(() async {
+      await asWideAndroid(() async {
         final service = createService();
         await tester.runAsync(() => service.init());
         final now = DateTime.now();
@@ -1649,50 +1482,10 @@ void main() {
     },
   );
 
-  test('capped stagger delay plateaus for deep absolute indices', () {
-    // Date-group step 16ms; pinned step 20ms; cap index 7 → 112ms / 140ms.
-    expect(
-      SideDrawer.debugSidebarTileStaggerDelay(
-        indexInSection: 0,
-        pinnedSection: false,
-      ),
-      Duration.zero,
-    );
-    expect(
-      SideDrawer.debugSidebarTileStaggerDelay(
-        indexInSection: 7,
-        pinnedSection: false,
-      ),
-      const Duration(milliseconds: 112),
-    );
-    expect(
-      SideDrawer.debugSidebarTileStaggerDelay(
-        indexInSection: 1000,
-        pinnedSection: false,
-      ),
-      const Duration(milliseconds: 112),
-    );
-    expect(
-      SideDrawer.debugSidebarTileStaggerDelay(
-        indexInSection: 1000,
-        pinnedSection: true,
-      ),
-      const Duration(milliseconds: 140),
-    );
-    // Uncapped absolute index 1000 would be multi-second; cap stays ≤160ms.
-    expect(
-      SideDrawer.debugSidebarTileStaggerDelay(
-        indexInSection: 1000,
-        pinnedSection: true,
-      ).inMilliseconds,
-      lessThanOrEqualTo(160),
-    );
-  });
-
   testWidgets('scroll to end keeps last tile tappable with correct id', (
     tester,
   ) async {
-    await asDesktop(() async {
+    await asWideAndroid(() async {
       final service = createService();
       await tester.runAsync(() => service.init());
       final now = DateTime.now();
@@ -1751,7 +1544,7 @@ void main() {
   testWidgets(
     'locale switch relocalizes headers without recomputing rows or jumping scroll',
     (tester) async {
-      await asDesktop(() async {
+      await asWideAndroid(() async {
         final service = createService();
         await tester.runAsync(() => service.init());
         final now = DateTime.now();
@@ -1838,36 +1631,19 @@ void main() {
     },
   );
 
-  testWidgets('topicsOnly mode renders the conversation list without errors', (
+  testWidgets('wide Android drawer renders the mobile conversation list', (
     tester,
   ) async {
-    await asDesktop(() async {
+    await asWideAndroid(() async {
       final service = createService();
       await tester.runAsync(() async {
         await service.init();
         await service.createConversation(title: 'Topic A');
       });
-      await pumpDrawer(tester, service, desktopTopicsOnly: true);
+      await pumpDrawer(tester, service);
       expect(tester.takeException(), isNull);
       expect(find.text('Topic A'), findsOneWidget);
       expect(find.byType(SideDrawer), findsOneWidget);
-    });
-  });
-
-  testWidgets('assistOnly mode renders without errors', (tester) async {
-    await asDesktop(() async {
-      final service = createService();
-      await tester.runAsync(() => service.init());
-      await pumpDrawer(
-        tester,
-        service,
-        desktopTopicsOnly: false,
-        desktopAssistantsOnly: true,
-      );
-      expect(tester.takeException(), isNull);
-      expect(find.byType(SideDrawer), findsOneWidget);
-      // Assistants path must not mount conversation tiles.
-      expect(find.byType(SideDrawer.debugChatTileType), findsNothing);
     });
   });
 
@@ -2129,75 +1905,5 @@ void main() {
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
-
-    await asDesktop(() async {
-      await pumpDrawer(
-        tester,
-        service,
-        desktopTopicsOnly: false,
-        favorites: favorites,
-      );
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(SideDrawer)),
-      )!;
-      expect(find.byTooltip(l10n.sideDrawerHistory), findsOneWidget);
-      await tester.tap(find.byTooltip(l10n.messageFavoritesTitle));
-      await settle();
-      // Desktop gets a panel, never a page or a bottom sheet.
-      expect(find.byType(MessageFavoritesPage), findsNothing);
-      expect(find.text(l10n.messageFavoritesEmptyTitle), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.messageFavoritesEmptyTitle), findsNothing);
-    });
-  });
-
-  testWidgets('desktop search keeps its height when switching between the '
-      'assistant filter and the topic search entry', (tester) async {
-    await asDesktop(() async {
-      final service = createService();
-      await tester.runAsync(() => service.init());
-      await pumpDrawer(
-        tester,
-        service,
-        desktopTopicsOnly: false,
-        useDesktopTabs: true,
-      );
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(SideDrawer)),
-      )!;
-      final assistantFilter = find.byKey(
-        const ValueKey('sidebar-assistant-filter'),
-      );
-      final topicEntry = find.byKey(const ValueKey('sidebar-search-entry'));
-      final tabs = find.byKey(const ValueKey('desktopSidebarTabsSurface'));
-      final assistantHeight = tester.getSize(assistantFilter).height;
-      final tabTop = tester.getTopLeft(tabs).dy;
-
-      await tester.tap(find.text(l10n.desktopSidebarTabTopics));
-      await tester.pump();
-      expect(tester.getTopLeft(tabs).dy, tabTop);
-      await tester.pumpAndSettle();
-      expect(tester.getSize(topicEntry).height, assistantHeight);
-      expect(find.byType(TextField), findsNothing);
-
-      await tester.tap(topicEntry);
-      await tester.pumpAndSettle();
-      final panelField = find.byType(EditableText);
-      expect(panelField, findsOneWidget);
-      expect(find.text(l10n.conversationSearchKeyOpen), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(find.byType(EditableText), findsNothing);
-
-      await tester.tap(find.text(l10n.desktopSidebarTabAssistants));
-      await tester.pumpAndSettle();
-      expect(tester.getTopLeft(tabs).dy, tabTop);
-      expect(topicEntry, findsNothing);
-      expect(
-        tester.widget<TextField>(assistantFilter).decoration?.hintText,
-        l10n.sideDrawerSearchAssistantsHint,
-      );
-    });
   });
 }

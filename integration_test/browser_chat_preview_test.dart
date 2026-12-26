@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:window_manager/window_manager.dart';
 import 'package:Kelivo/core/services/browser/browser_service.dart';
 import 'package:Kelivo/core/services/browser/browser_store.dart';
 
@@ -21,12 +20,6 @@ void main() {
     VoidCallback? release;
     final results = <Map<String, Object?>>[];
     try {
-      if (Platform.isMacOS) {
-        // This isolated entrypoint does not run main.dart's window bootstrap.
-        await windowManager.ensureInitialized();
-        await windowManager.show();
-        await windowManager.focus();
-      }
       await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: Text('Chat preview probe'))),
       );

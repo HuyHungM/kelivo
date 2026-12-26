@@ -2,12 +2,12 @@ import 'package:Kelivo/theme/app_font_weights.dart';
 import 'package:Kelivo/features/browser/widgets/browser_text_field.dart';
 import 'dart:ui' as ui;
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:Kelivo/features/browser/browser_management_route.dart';
 import 'package:Kelivo/features/browser/models/browser_models.dart';
 import 'package:Kelivo/features/browser/pages/browser_bookmark_editor.dart';
 import 'package:Kelivo/features/browser/pages/browser_management_page.dart';
@@ -99,7 +99,7 @@ void main() {
       expect(tester.getSize(page), const Size(390, 844));
       expect(
         ModalRoute.of(tester.element(editor)),
-        isA<CupertinoPageRoute<BrowserBookmarkEdit>>(),
+        isA<BrowserManagementRoute<BrowserBookmarkEdit>>(),
       );
       expect(find.byType(BrowserDialogHeader), findsNothing);
       final group = find.descendant(
@@ -129,7 +129,7 @@ void main() {
     final editor = find.byType(BrowserBookmarkEditor);
     expect(
       ModalRoute.of(tester.element(editor)),
-      isA<CupertinoPageRoute<BrowserBookmarkEdit>>(),
+      isA<BrowserManagementRoute<BrowserBookmarkEdit>>(),
     );
     final title = find.text('Edit bookmark');
     final paragraph = tester.renderObject<RenderParagraph>(title);
@@ -256,39 +256,30 @@ void main() {
   }
 
   testWidgets(
-    'desktop editor keeps dialog geometry and returns a validated edit',
+    'wide Android editor uses the full page and returns a valid edit',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      try {
-        BrowserBookmarkEdit? result;
-        await mount(
-          tester,
-          onResult: (next) => result = next,
-          size: const Size(1100, 800),
-        );
-        final editor = find.byType(BrowserBookmarkEditor);
-        expect(tester.widget<BrowserBookmarkEditor>(editor).fullPage, isFalse);
-        expect(find.byType(BrowserManagementPage), findsNothing);
-        expect(find.byType(BrowserDialogHeader), findsOneWidget);
-        expect(tester.getSize(editor).width, lessThanOrEqualTo(460));
-        expect(
-          ModalRoute.of(tester.element(editor)),
-          isA<PopupRoute<BrowserBookmarkEdit>>(),
-        );
-        final fields = find.byType(BrowserTextField);
-        await tester.enterText(fields.first, '');
-        await tester.enterText(fields.last, 'https://desktop.example');
-        await tester.tap(find.text('Save'));
-        await tester.pumpAndSettle();
-        expect(result, (
-          title: 'desktop.example',
-          url: 'https://desktop.example',
-        ));
-        expect(tester.takeException(), isNull);
-      } finally {
-        await tester.pumpWidget(const SizedBox.shrink());
-        debugDefaultTargetPlatformOverride = null;
-      }
+      BrowserBookmarkEdit? result;
+      await mount(
+        tester,
+        onResult: (next) => result = next,
+        size: const Size(1280, 800),
+      );
+      final editor = find.byType(BrowserBookmarkEditor);
+      expect(find.byType(BrowserManagementPage), findsOneWidget);
+      expect(find.byType(BrowserDialogHeader), findsNothing);
+      expect(tester.getSize(editor), const Size(1280, 800));
+      expect(
+        ModalRoute.of(tester.element(editor)),
+        isA<BrowserManagementRoute<BrowserBookmarkEdit>>(),
+      );
+      final fields = find.byType(BrowserTextField);
+      await tester.enterText(fields.first, '');
+      await tester.enterText(fields.last, 'https://wide.example');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(result, (title: 'wide.example', url: 'https://wide.example'));
+      expect(tester.takeException(), isNull);
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 }

@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../../support/business_test_harness.dart';
+import 'paged_preview_fixture.dart';
 
 Widget _app(Widget child) {
   return ChangeNotifierProvider(
@@ -60,11 +61,7 @@ void main() {
   test('syntax font weights normalize before inheriting nested styles', () {
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     const source = '<span>Value</span>';
-    for (final platform in [
-      TargetPlatform.android,
-      TargetPlatform.iOS,
-      TargetPlatform.macOS,
-    ]) {
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
       debugDefaultTargetPlatformOverride = platform;
       final baseWeight = platform == TargetPlatform.android
           ? FontWeight.w500
@@ -151,6 +148,7 @@ void main() {
     expect(find.byKey(CodeFilePreview.codeKey), findsNothing);
     expect(find.byType(SelectableText).evaluate().length, lessThan(10));
     expect(tester.takeException(), isNull);
+    await unmountPagedPreview(tester, file);
   });
 
   testWidgets('long files reach the final chunk and copy the original source', (
@@ -218,6 +216,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
+    await unmountPagedPreview(tester, file);
   });
 
   testWidgets('code preview header shows the language and toggles wrap', (

@@ -75,15 +75,16 @@ void main() {
   });
 
   testWidgets(
-    'desktop reopens during an edit and restores a rejected field independently',
+    'wide reopens during a save and rejects a later edit atomically',
     (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1100, 4200));
+      await tester.binding.setSurfaceSize(const Size(1200, 4200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       const savedUrl = 'https://original.example';
       final business = await createBusinessTestHarness(
         initial: {
           'webdav_config_v1': const WebDavConfig(
             url: savedUrl,
+            username: 'original-user',
             password: 'private-fixture',
           ).toJsonString(),
         },
@@ -94,28 +95,28 @@ void main() {
         tester,
         settings: settings,
         business: business,
-        desktop: true,
       );
-      Finder field(String hint) => find.byWidgetPredicate(
-        (widget) => widget is TextField && widget.decoration?.hintText == hint,
-      );
-      final url = field('https://dav.example.com/remote.php/webdav/');
-      final username = field('Username');
+      final url = find.byType(TextField).at(0);
+      final username = find.byType(TextField).at(1);
       await open();
+      await _openSettingsPage(tester, 'WebDAV Server Settings');
       final gate = Completer<void>();
       unawaited(business.preferences.runExclusiveMutation(() => gate.future));
       const newUrl = 'https://updated.example';
       try {
         await tester.enterText(url, newUrl);
+        await tester.tap(find.text('Save'));
+        await tester.pump();
         expect(settings.savingWebDavConfig, isTrue);
         await tester.pumpWidget(const SizedBox.shrink());
         await open();
+        await _openSettingsPage(tester, 'WebDAV Server Settings');
         expect(tester.widget<TextField>(url).controller!.text, savedUrl);
       } finally {
         gate.complete();
       }
       await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(url).controller!.text, newUrl);
+      expect(settings.webDavConfig.url, newUrl);
       await business.database.customStatement('''
       CREATE TRIGGER reject_url BEFORE INSERT ON preference_rows
       WHEN NEW.key = 'webdav_config_v1' AND NEW.value LIKE '%rejected.example%'
@@ -123,14 +124,18 @@ void main() {
     ''');
       await tester.enterText(url, 'https://rejected.example');
       await tester.enterText(username, 'updated-user');
+      await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(url).controller!.text, newUrl);
+      expect(
+        tester.widget<TextField>(url).controller!.text,
+        'https://rejected.example',
+      );
       expect(
         tester.widget<TextField>(username).controller!.text,
         'updated-user',
       );
       expect(settings.webDavConfig.url, newUrl);
-      expect(settings.webDavConfig.username, 'updated-user');
+      expect(settings.webDavConfig.username, 'original-user');
       expect(settings.savingWebDavConfig, isFalse);
       expect(
         find.text('Could not save the backup settings. Please try again.'),
@@ -142,12 +147,12 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     testWidgets(
-      '${desktop ? 'desktop' : 'mobile'} keeps encryption enabled after leaving and reopening the page',
+      '${wide ? 'wide' : 'mobile'} keeps encryption enabled after leaving and reopening the page',
       (tester) async {
         await tester.binding.setSurfaceSize(
-          desktop ? const Size(1100, 800) : const Size(390, 844),
+          wide ? const Size(1200, 800) : const Size(390, 844),
         );
         addTearDown(() => tester.binding.setSurfaceSize(null));
         final business = await createBusinessTestHarness();
@@ -158,7 +163,6 @@ void main() {
           tester,
           settings: settings,
           business: business,
-          desktop: desktop,
         );
         await openPage();
         final control = find.byKey(const ValueKey('backup-encryption-switch'));
@@ -208,10 +212,10 @@ void main() {
     );
 
     testWidgets(
-      '${desktop ? 'desktop' : 'mobile'} preserves saved servers when changing backup scope after a cold start',
+      '${wide ? 'wide' : 'mobile'} preserves saved servers when changing backup scope after a cold start',
       (tester) async {
         await tester.binding.setSurfaceSize(
-          desktop ? const Size(1100, 800) : const Size(390, 844),
+          wide ? const Size(1200, 800) : const Size(390, 844),
         );
         addTearDown(() => tester.binding.setSurfaceSize(null));
         const dav = WebDavConfig(
@@ -243,7 +247,6 @@ void main() {
           tester,
           settings: settings,
           business: business,
-          desktop: desktop,
         );
         expect(find.text('Back Up Now').hitTestable(), findsOneWidget);
         expect(find.text('Import Backup File').hitTestable(), findsOneWidget);
@@ -263,11 +266,8 @@ void main() {
         );
         await tester.tap(picker);
         await tester.pumpAndSettle();
-        expect(
-          find.byType(BottomSheet),
-          desktop ? findsNothing : findsOneWidget,
-        );
-        expect(find.byType(Dialog), desktop ? findsOneWidget : findsNothing);
+        expect(find.byType(BottomSheet), findsOneWidget);
+        expect(find.byType(Dialog), findsNothing);
         for (final category in BackupCategory.values) {
           expect(
             tester
@@ -472,10 +472,10 @@ void main() {
       expect(settings.s3Config.userAgent, 'KelivoS3/1.0');
     });
 
-    testWidgets('desktop shows local backup before WebDAV and S3 sections', (
+    testWidgets('wide shows local backup before WebDAV and S3 sections', (
       tester,
     ) async {
-      await tester.binding.setSurfaceSize(const Size(1100, 2600));
+      await tester.binding.setSurfaceSize(const Size(1200, 2600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final business = await createBusinessTestHarness();
@@ -484,7 +484,6 @@ void main() {
 
       await pumpBackupSettingsPage(
         tester,
-        desktop: true,
         settings: settings,
         business: business,
       );

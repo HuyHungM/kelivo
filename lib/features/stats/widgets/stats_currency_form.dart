@@ -7,18 +7,13 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/adaptive_form.dart';
 import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/ios_form_text_field.dart';
-import '../../../utils/platform_utils.dart';
 import 'stats_section_card.dart';
 import 'stats_segmented.dart';
 
 /// Picks the currency statistics are shown in and its exchange rate.
 /// Returns true when the setting changed.
 Future<bool?> showStatsCurrencyForm(BuildContext context) =>
-    showAdaptiveForm<bool>(
-      context,
-      desktop: PlatformUtils.isDesktopTarget,
-      builder: (_) => const _CurrencyForm(),
-    );
+    showAdaptiveForm<bool>(context, builder: (_) => const _CurrencyForm());
 
 class _CurrencyForm extends StatefulWidget {
   const _CurrencyForm();
@@ -64,7 +59,6 @@ class _CurrencyFormState extends State<_CurrencyForm> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     return AdaptiveForm(
-      desktop: PlatformUtils.isDesktopTarget,
       title: l10n.statsPageCurrencyTitle,
       actions: FormSheetActions(
         cancelLabel: l10n.statsPageCustomRangeCancel,

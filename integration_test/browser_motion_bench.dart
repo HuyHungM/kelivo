@@ -20,7 +20,6 @@ import 'package:Kelivo/features/browser/models/browser_models.dart';
 import 'package:Kelivo/features/browser/pages/browser_mobile_layout.dart';
 import 'package:Kelivo/features/browser/pages/browser_page.dart';
 import 'package:Kelivo/features/browser/widgets/browser_controls.dart';
-import 'package:Kelivo/features/browser/widgets/native_browser_glass.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 
 // Explicit mobile-only probe; excluded from the default *_test.dart glob.
@@ -122,7 +121,6 @@ void main() {
           'framePolicy': binding.framePolicy.name,
           'devicePixelRatio': media.devicePixelRatio,
           'viewportHeight': tester.getSize(viewport).height,
-          'nativeGlass': NativeBrowserGlass.isSupported,
           'shaderFilters': ui.ImageFilter.isShaderFilterSupported,
           'styles': BrowserSurfaceStyle.values.map((e) => e.name).toList(),
           'warmupRoundsPerStyle': 1,

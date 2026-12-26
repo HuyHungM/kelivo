@@ -2,20 +2,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/providers/assistant_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/auth/provider_oauth_service.dart';
-import '../../../desktop/desktop_settings_page.dart'
-    show DesktopProviderDetailPane;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/ios_form_text_field.dart';
 import '../../../shared/widgets/ios_settings_rows.dart';
 import '../../../shared/widgets/ios_switch.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/section_card.dart';
+import '../../../shared/widgets/snackbar.dart';
 import '../../../theme/app_font_weights.dart';
-import '../../../desktop/model_spec_edit_dialog.dart';
 import '../../model/pages/model_spec_edit_page.dart';
 import '../widgets/oauth_account_card.dart';
 import '../widgets/oauth_login_panel.dart';
@@ -30,63 +28,35 @@ Future<void> showOAuthProviderDetails(
   String providerId, {
   bool startLogin = false,
 }) async {
-  if (ResponsiveHelper.isDesktop(context)) {
-    await showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'oauth-account',
-      barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: .25),
-      pageBuilder: (context, _, __) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 780, maxHeight: 850),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: OAuthProviderDetailPage(
-                providerId: providerId,
-                startLogin: startLogin,
-              ),
-            ),
-          ),
-        ),
+  await Navigator.of(context).push<void>(
+    PageRouteBuilder(
+      pageBuilder: (_, animation, __) => OAuthProviderDetailPage(
+        providerId: providerId,
+        startLogin: startLogin,
       ),
-    );
-  } else {
-    await Navigator.of(context).push<void>(
-      PageRouteBuilder(
-        pageBuilder: (_, animation, __) => OAuthProviderDetailPage(
-          providerId: providerId,
-          startLogin: startLogin,
+      transitionsBuilder: (_, animation, __, child) => SlideTransition(
+        position: animation.drive(
+          Tween(
+            begin: const Offset(1, 0),
+            end: Offset.zero,
+          ).chain(CurveTween(curve: Curves.easeOutCubic)),
         ),
-        transitionsBuilder: (_, animation, __, child) => SlideTransition(
-          position: animation.drive(
-            Tween(
-              begin: const Offset(1, 0),
-              end: Offset.zero,
-            ).chain(CurveTween(curve: Curves.easeOutCubic)),
-          ),
-          child: child,
-        ),
+        child: child,
       ),
-    );
-  }
+    ),
+  );
 }
 
 class OAuthProviderDetailPage extends StatefulWidget {
   const OAuthProviderDetailPage({
     super.key,
     required this.providerId,
-    this.embedded = false,
     this.startLogin = false,
     this.service,
-    this.desktopPaneKey,
   });
   final String providerId;
-  final bool embedded;
   final bool startLogin;
   final ProviderOAuthService? service;
-  final Key? desktopPaneKey;
 
   @override
   State<OAuthProviderDetailPage> createState() =>
@@ -96,6 +66,7 @@ class OAuthProviderDetailPage extends StatefulWidget {
 class _OAuthProviderDetailPageState extends State<OAuthProviderDetailPage> {
   late final _service = widget.service ?? ProviderOAuthService.instance;
   late bool _login = widget.startLogin;
+  bool _keepLoginPanel = false;
   bool _editingName = false;
   late final TextEditingController _name;
   bool _usageDetails = false;
@@ -130,7 +101,8 @@ class _OAuthProviderDetailPageState extends State<OAuthProviderDetailPage> {
         .read<SettingsProvider>()
         .providerConfigs[widget.providerId];
     if (config?.oauthCredentials == null ||
-        config!.oauthCredentials!.requiresLogin ||
+        config!.hasAuthConflict ||
+        config.oauthCredentials!.requiresLogin ||
         _loadingUsage) {
       return;
     }
@@ -167,12 +139,14 @@ class _OAuthProviderDetailPageState extends State<OAuthProviderDetailPage> {
 
   Widget _account(ProviderConfig config) {
     final credentials = config.oauthCredentials;
-    if (_login || credentials == null) {
+    // Settings can notify listeners with credentials before the save finishes.
+    if (_login || _keepLoginPanel || credentials == null) {
       return OAuthLoginPanel(
         autoStart: _login,
         provider: config.oauthProvider,
         providerId: config.id,
         service: _service,
+        onLoginChanged: (keep) => setState(() => _keepLoginPanel = keep),
         onConnected: (_) {
           setState(() => _login = false);
           unawaited(_refreshUsage());
@@ -236,6 +210,26 @@ class _OAuthProviderDetailPageState extends State<OAuthProviderDetailPage> {
     if (mounted) setState(() => _login = false);
   }
 
+  Future<void> _disableConflict() async {
+    final settings = context.read<SettingsProvider>();
+    final id = widget.providerId;
+    final config = settings.providerConfigs[id];
+    if (config == null || !config.hasAuthConflict || !config.enabled) return;
+    final assistants = context.read<AssistantProvider?>();
+    try {
+      await settings.setProviderConfig(id, config.copyWith(enabled: false));
+      await settings.clearSelectionsForProvider(id);
+      await assistants?.clearModelSelectionsForProvider(id);
+    } catch (_) {
+      if (!mounted) return;
+      showAppSnackBar(
+        context,
+        message: AppLocalizations.of(context)!.oauthRequestFailed,
+        type: NotificationType.error,
+      );
+    }
+  }
+
   void _openPage(Widget page) {
     Navigator.of(context).push<void>(
       PageRouteBuilder(
@@ -257,66 +251,43 @@ class _OAuthProviderDetailPageState extends State<OAuthProviderDetailPage> {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final config = settings.providerConfigs[widget.providerId];
-    if (config == null || !config.isOAuth) return const SizedBox.shrink();
+    if (config == null) return const SizedBox.shrink();
     final l = AppLocalizations.of(context)!;
+    if (config.hasAuthConflict) {
+      return Scaffold(
+        appBar: AppBar(title: Text(config.name)),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SectionCard(
+              children: [
+                IosNavRow(
+                  label: l.addProviderSheetEnabledLabel,
+                  subtitle: l.oauthRequestFailed,
+                  subtitleMaxLines: null,
+                  trailing: IosSwitch(
+                    semanticLabel: l.addProviderSheetEnabledLabel,
+                    value: config.enabled,
+                    onChanged: config.enabled
+                        ? (_) => _disableConflict()
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+    if (!config.isOAuth) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
-    final desktop = widget.embedded || ResponsiveHelper.isDesktop(context);
     final needsLogin =
+        _keepLoginPanel ||
         config.oauthCredentials == null ||
         config.oauthCredentials!.requiresLogin;
     return ListenableBuilder(
       listenable: _service,
       builder: (context, _) {
-        if (desktop) {
-          return Material(
-            color: Theme.of(context).scaffoldBackgroundColor,
-            child: DesktopProviderDetailPane(
-              key: widget.desktopPaneKey ?? ValueKey(config.id),
-              providerKey: config.id,
-              displayName: config.name,
-              oauthAccount: Column(
-                children: [
-                  _account(config),
-                  if (config.oauthProvider == OAuthProvider.claude) ...[
-                    const SizedBox(height: 18),
-                    ProviderPromptCacheSettings(config: config, desktop: true),
-                  ],
-                ],
-              ),
-              syncingModels: _syncing,
-              onSyncModels: needsLogin ? null : _syncModels,
-              onClose: widget.embedded
-                  ? null
-                  : () => Navigator.of(context).maybePop(),
-              oauthFooter: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _modelStatus(config),
-                  if (config.oauthCredentials != null) ...[
-                    const SizedBox(height: 20),
-                    IosIconButton(
-                      semanticLabel: l.oauthLogout,
-                      color: cs.error,
-                      minSize: 32,
-                      builder: (color) => Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(LucideIcons.logOut, size: 16, color: color),
-                          const SizedBox(width: 8),
-                          Text(
-                            l.oauthLogout,
-                            style: TextStyle(fontSize: 13, color: color),
-                          ),
-                        ],
-                      ),
-                      onTap: () => _logout(config.id),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          );
-        }
         return Material(
           color: Theme.of(context).scaffoldBackgroundColor,
           child: SafeArea(
@@ -486,17 +457,11 @@ class _OAuthProviderDetailPageState extends State<OAuthProviderDetailPage> {
                                   ),
                                 ],
                               ),
-                              onTap: () => ResponsiveHelper.isDesktop(context)
-                                  ? showDesktopModelSpecEditDialog(
-                                      context,
-                                      providerKey: config.id,
-                                      modelKey: model,
-                                    )
-                                  : showModelSpecEditPage(
-                                      context,
-                                      providerKey: config.id,
-                                      modelKey: model,
-                                    ),
+                              onTap: () => showModelSpecEditPage(
+                                context,
+                                providerKey: config.id,
+                                modelKey: model,
+                              ),
                             ),
                         ],
                       ),
@@ -528,7 +493,8 @@ class _OAuthProviderDetailPageState extends State<OAuthProviderDetailPage> {
                           ),
                         ],
                       ),
-                      if (config.oauthCredentials != null) ...[
+                      if (!_keepLoginPanel &&
+                          config.oauthCredentials != null) ...[
                         const SizedBox(height: 24),
                         SectionCard(
                           children: [

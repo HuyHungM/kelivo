@@ -1,6 +1,4 @@
 import 'dart:io';
-import 'package:Kelivo/core/database/private_data_storage.dart';
-import '../../support/recovery_fault_durability.dart';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -84,68 +82,6 @@ void main() {
         ))
         .load();
   });
-  testWidgets(
-    'private publication failure diagnostics leave the copy source unchanged and retry succeeds',
-    (tester) async {
-      useTallSurface(tester);
-      final root = await tester.runAsync(
-        () => Directory.systemTemp.createTemp('private-failure-ui-'),
-      );
-      final source = Directory('${root!.path}/Documents');
-      final target = Directory('${root.path}/Support/kelivo-data');
-      addTearDown(() async => root.delete(recursive: true));
-      await tester.runAsync(() async {
-        await source.create();
-        await File('${source.path}/kelivo.db').writeAsString('retained main');
-        await File(
-          '${source.path}/kelivo.db-wal',
-        ).writeAsString('retained WAL');
-        await expectLater(
-          PrivateDataStorage.prepare(
-            source: source,
-            target: target,
-            durability: FaultDurability()..failPublish = true,
-          ),
-          throwsA(isA<FileSystemException>()),
-        );
-      });
-      await tester.pumpWidget(
-        wrap(
-          RestoreFailureScreen(
-            report: StartupFailureReport.capture(
-              stage: StartupFailureStage.databaseAdmission,
-              step: 'private_storage_activation',
-              error: StateError('private_storage_publish'),
-            ),
-            restart: () async {},
-            appDataDirectory: target,
-            privateStorageSource: source,
-            appVersionLoader: stubVersion,
-          ),
-        ),
-      );
-      await settleDiagnostics(tester);
-      await tester.runAsync(() async {
-        expect(await Directory('${source.path}/logs').exists(), isFalse);
-        expect(
-          await Directory(
-            '${PrivateDataStorage.diagnosticsDirectory(target).path}/logs',
-          ).exists(),
-          isTrue,
-        );
-        await PrivateDataStorage.prepare(source: source, target: target);
-        expect(
-          await File('${target.path}/kelivo.db-wal').readAsString(),
-          'retained WAL',
-        );
-        expect(
-          await File('${source.path}/kelivo.db-wal').readAsString(),
-          'retained WAL',
-        );
-      });
-      await tester.pumpWidget(const SizedBox());
-    },
-  );
   testWidgets(
     'blocked directory continues the same restore without restarting',
     (tester) async {

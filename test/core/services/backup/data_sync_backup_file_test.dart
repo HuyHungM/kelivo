@@ -39,7 +39,6 @@ import 'package:Kelivo/core/providers/s3_backup_provider.dart';
 import 'package:Kelivo/core/services/backup/backup_encryption.dart';
 import 'package:Kelivo/core/models/backup_encryption_algorithm.dart';
 import 'package:Kelivo/core/services/backup/backup_archive_limits.dart';
-import 'package:Kelivo/core/services/backup/backup_file_export.dart';
 import 'package:Kelivo/core/services/backup/backup_cancel_token.dart';
 import 'package:Kelivo/core/services/backup/backup_task_progress.dart';
 import 'package:Kelivo/core/services/backup/backup_staging.dart';
@@ -132,44 +131,6 @@ class _FailingRestoreChatService extends ChatService {
     replaceCalls++;
     throw StateError('chat replacement failed');
   }
-}
-
-// Force the platform's cross-volume rename result while using real files for
-// every byte of the subsequent copy and publication.
-class _OtherVolumeFile implements File {
-  _OtherVolumeFile(this.file);
-  final File file;
-  @override
-  Future<int> length() => file.length();
-  @override
-  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) =>
-      file.open(mode: mode);
-  @override
-  Future<File> rename(String path) async => throw FileSystemException(
-    'Cross-volume rename',
-    path,
-    OSError('cross-volume', Platform.isWindows ? 17 : 18),
-  );
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-// A document portal allows temporary sibling files and rename, but no mkdir.
-class _SingleFileGrantDirectory implements Directory {
-  _SingleFileGrantDirectory(this.directory);
-  final Directory directory;
-  @override
-  String get path => directory.path;
-  @override
-  Future<Directory> create({bool recursive = false}) =>
-      directory.create(recursive: recursive);
-  @override
-  Future<String> resolveSymbolicLinks() => directory.resolveSymbolicLinks();
-  @override
-  Future<Directory> createTemp([String? prefix]) async =>
-      throw FileSystemException('mkdir denied', path);
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _PausedSnapshotChatService extends ChatService {
@@ -711,89 +672,50 @@ void main() {
       },
     );
 
-    for (final crossVolume in [false, true]) {
-      test(
-        'publishes a complete desktop file, crossVolume=$crossVolume',
-        () async {
-          final file = File(p.join(root.path, 'source.zip'))
-            ..writeAsBytesSync([1, 2, 3]);
-          final out = Directory(p.join(root.path, 'chosen'))..createSync();
-          final dest = File(p.join(out.path, 'backup.zip'))
-            ..writeAsStringSync('previous');
-          final token = BackupCancelToken();
-          addTearDown(token.dispose);
-          final events = <BackupProgress>[];
-          await saveBackupToPath(
-            crossVolume ? _OtherVolumeFile(file) : file,
-            dest.path,
-            cancelToken: token,
-            onProgress: events.add,
-          );
-          expect(dest.readAsBytesSync(), [1, 2, 3]);
-          expect(out.listSync().map((f) => f.path), [dest.path]);
-          expect(file.existsSync(), crossVolume);
-          expect(events.last.phase, BackupPhase.finalizing);
-          expect(events.last.cancellable, isFalse);
-        },
+    test('release unused WebDAV restore response on 503', () async {
+      final chat = ChatService();
+      addTearDown(chat.dispose);
+      final sync = DataSync(
+        businessRepository: businessRepository,
+        chatService: chat,
       );
-    }
-
-    test(
-      'cancelling a cross-volume copy preserves an earlier desktop backup',
-      () async {
-        final source = File(p.join(root.path, 'source.zip'))
-          ..writeAsBytesSync(List.filled(2 * 1024 * 1024, 3));
-        final out = Directory(p.join(root.path, 'chosen'))..createSync();
-        final dest = File(p.join(out.path, 'backup.zip'))
-          ..writeAsStringSync('previous');
-        final token = BackupCancelToken();
-        addTearDown(token.dispose);
-        await expectLater(
-          saveBackupToPath(
-            _OtherVolumeFile(source),
-            dest.path,
-            cancelToken: token,
-            onProgress: (p) {
-              if (p.total != null &&
-                  p.processed > 0 &&
-                  p.processed < p.total!) {
-                token.cancel();
-              }
-            },
+      final body = StreamController<List<int>>();
+      final entered = Completer<void>();
+      body.onListen = entered.complete;
+      final client = MockClient.streaming((request, _) async {
+        expect(request.method, 'GET');
+        return http.StreamedResponse(body.stream, 503);
+      });
+      final done = expectLater(
+        http.runWithClient(
+          () => sync.restoreFromWebDav(
+            const WebDavConfig(),
+            BackupFileItem(
+              href: Uri.parse('https://example.test/backup.zip'),
+              displayName: 'backup.zip',
+              size: 0,
+              lastModified: null,
+            ),
           ),
-          throwsA(isA<BackupCancelledException>()),
-        );
-        expect(dest.readAsStringSync(), 'previous');
-        expect(out.listSync().map((f) => f.path), [dest.path]);
-      },
-    );
-
-    test(
-      'publishes on a single-file grant using a temporary sibling',
-      () async {
-        final out = Directory(p.join(root.path, 'portal'))..createSync();
-        final dest = File(p.join(out.path, 'backup.zip'))
-          ..writeAsStringSync('previous');
-        final source = File(p.join(root.path, 'source.zip'))
-          ..writeAsStringSync('new backup');
-        final token = BackupCancelToken();
-        addTearDown(token.dispose);
-        final outside = Zone.current;
-        await IOOverrides.runZoned(
-          () => saveBackupToPath(
-            _OtherVolumeFile(source),
-            dest.path,
-            cancelToken: token,
-            onProgress: (_) {},
+          () => client,
+        ),
+        throwsA(
+          predicate<Object>(
+            (error) => error.toString().contains('Download failed: 503'),
           ),
-          createDirectory: (path) => path == out.path
-              ? _SingleFileGrantDirectory(out)
-              : outside.run(() => Directory(path)),
-        );
-        expect(dest.readAsStringSync(), 'new backup');
-        expect(out.listSync().map((entity) => entity.path), [dest.path]);
-      },
-    );
+        ),
+      );
+      await entered.future.timeout(const Duration(seconds: 3));
+      await pumpEventQueue();
+      final held = body.hasListener;
+      await body.close();
+      await done;
+      expect(
+        held,
+        isFalse,
+        reason: '503 must complete without waiting for the server to close',
+      );
+    });
 
     for (final delete in [false, true]) {
       for (final status in [200, 204, 500, null]) {
@@ -1092,7 +1014,11 @@ void main() {
         final preserved = root
             .listSync(recursive: true, followLinks: false)
             .whereType<File>()
-            .where((f) => f.path.endsWith('/previous/preserved.txt'))
+            .where(
+              (f) =>
+                  p.basename(f.parent.path) == 'previous' &&
+                  p.basename(f.path) == 'preserved.txt',
+            )
             .single;
         expect(await preserved.readAsString(), 'previous data evidence');
         expect(
@@ -7221,7 +7147,7 @@ void main() {
       expect(before.parts.whereType<ImagePart>().single.uri, uri);
 
       final resolved = SandboxPathResolver.fix(uri);
-      expect(resolved, '${rootB.path}/upload/pic.png');
+      expect(resolved, p.join(rootB.path, 'upload', 'pic.png'));
       expect(File(resolved).existsSync(), isTrue);
 
       // Path-migration pass with the production rewriteUri must leave URI intact.

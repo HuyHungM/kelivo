@@ -100,7 +100,6 @@ class _AddProviderSheetState extends State<_AddProviderSheet>
     return ProviderBaseUrlField(
       key: _urlFields[kind],
       editor: _urlEditors[kind]!,
-      desktop: false,
       enabled: !(kind == ProviderKind.google && _googleVertex),
       defaultBaseUrl: defaults.baseUrl,
       config: defaults.copyWith(

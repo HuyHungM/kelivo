@@ -190,7 +190,6 @@ class _AssistantRegexTabState extends State<AssistantRegexTab> {
                     onTap: () => _addOrEdit(rule: rule),
                     onDelete: () => _deleteRule(rule),
                     onToggle: (v) => _toggleRule(rule, v),
-                    desktop: false,
                   ),
                 ),
               ),
@@ -214,225 +213,18 @@ class _AssistantRegexTabState extends State<AssistantRegexTab> {
   }
 }
 
-class AssistantRegexDesktopPane extends StatefulWidget {
-  const AssistantRegexDesktopPane({super.key, required this.assistantId});
-  final String assistantId;
-
-  @override
-  State<AssistantRegexDesktopPane> createState() =>
-      _AssistantRegexDesktopPaneState();
-}
-
-class _AssistantRegexDesktopPaneState extends State<AssistantRegexDesktopPane> {
-  List<AssistantRegexScope> _normalizeScopes(
-    Iterable<AssistantRegexScope> scopes,
-  ) {
-    final set = {...scopes};
-    return AssistantRegexScope.values
-        .where((e) => set.contains(e))
-        .toList(growable: false);
-  }
-
-  void _reorder(int oldIndex, int newIndex) {
-    final ap = context.read<AssistantProvider>();
-    final assistant = ap.getById(widget.assistantId);
-    if (assistant == null) return;
-    ap.reorderAssistantRegex(
-      assistantId: widget.assistantId,
-      oldIndex: oldIndex,
-      newIndex: newIndex,
-    );
-  }
-
-  Future<void> _toggleRule(AssistantRegex rule, bool enabled) async {
-    final ap = context.read<AssistantProvider>();
-    final assistant = ap.getById(widget.assistantId);
-    if (assistant == null) return;
-    final list = assistant.regexRules.map((r) {
-      if (r.id == rule.id) return r.copyWith(enabled: enabled);
-      return r;
-    }).toList();
-    await ap.updateAssistant(assistant.copyWith(regexRules: list));
-  }
-
-  Future<void> _deleteRule(AssistantRegex rule) async {
-    final ap = context.read<AssistantProvider>();
-    final assistant = ap.getById(widget.assistantId);
-    if (assistant == null) return;
-    final list = List<AssistantRegex>.of(assistant.regexRules)
-      ..removeWhere((r) => r.id == rule.id);
-    await ap.updateAssistant(assistant.copyWith(regexRules: list));
-  }
-
-  Future<void> _addOrEdit({AssistantRegex? rule}) async {
-    final ap = context.read<AssistantProvider>();
-    final data = await _showRegexEditor(context, rule: rule);
-    if (data == null) return;
-    final assistant = ap.getById(widget.assistantId);
-    if (assistant == null) return;
-    final list = List<AssistantRegex>.of(assistant.regexRules);
-    final updated = AssistantRegex(
-      id: rule?.id ?? const Uuid().v4(),
-      name: data.name,
-      pattern: data.pattern,
-      replacement: data.replacement,
-      scopes: _normalizeScopes(data.scopes),
-      visualOnly: data.visualOnly,
-      replaceOnly: data.replaceOnly,
-      enabled: rule?.enabled ?? true,
-    );
-    if (rule == null) {
-      list.add(updated);
-    } else {
-      final idx = list.indexWhere((r) => r.id == rule.id);
-      if (idx == -1) {
-        list.add(updated);
-      } else {
-        list[idx] = updated;
-      }
-    }
-    await ap.updateAssistant(assistant.copyWith(regexRules: list));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final assistant = context.watch<AssistantProvider>().getById(
-      widget.assistantId,
-    );
-    if (assistant == null) return const SizedBox.shrink();
-    final rules = assistant.regexRules;
-
-    return Container(
-      alignment: Alignment.topCenter,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.assistantEditPageRegexTab,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: AppFontWeights.emphasis,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        l10n.assistantEditRegexDescription,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: cs.onSurface.withValues(alpha: 0.65),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IosCardPress(
-                  onTap: () => _addOrEdit(),
-                  borderRadius: BorderRadius.circular(12),
-                  baseColor: cs.primary.withValues(alpha: isDark ? 0.18 : 0.12),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  pressedBlendStrength: 0.18,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Lucide.Plus, size: 16, color: cs.primary),
-                      const SizedBox(width: 6),
-                      Text(
-                        l10n.assistantEditAddRegexButton,
-                        style: TextStyle(
-                          color: cs.primary,
-                          fontWeight: AppFontWeights.emphasis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: rules.isEmpty
-                ? Center(
-                    child: Text(
-                      l10n.assistantEditRegexDescription,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: cs.onSurface.withValues(alpha: 0.6),
-                      ),
-                    ),
-                  )
-                : ReorderableListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                    itemCount: rules.length,
-                    buildDefaultDragHandles: false,
-                    proxyDecorator: (child, index, animation) {
-                      return AnimatedBuilder(
-                        animation: animation,
-                        builder: (context, _) {
-                          final t = Curves.easeOut.transform(animation.value);
-                          return Transform.scale(
-                            scale: 0.985 + 0.015 * t,
-                            child: child,
-                          );
-                        },
-                      );
-                    },
-                    onReorderItem: _reorder,
-                    itemBuilder: (context, index) {
-                      final rule = rules[index];
-                      return KeyedSubtree(
-                        key: ValueKey('assistant-regex-desktop-${rule.id}'),
-                        child: ReorderableDragStartListener(
-                          index: index,
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _RegexRuleCard(
-                              rule: rule,
-                              onTap: () => _addOrEdit(rule: rule),
-                              onDelete: () => _deleteRule(rule),
-                              onToggle: (v) => _toggleRule(rule, v),
-                              desktop: true,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _RegexRuleCard extends StatefulWidget {
   const _RegexRuleCard({
     required this.rule,
     required this.onTap,
     required this.onDelete,
     required this.onToggle,
-    required this.desktop,
   });
 
   final AssistantRegex rule;
   final VoidCallback onTap;
   final VoidCallback onDelete;
   final ValueChanged<bool> onToggle;
-  final bool desktop;
 
   @override
   State<_RegexRuleCard> createState() => _RegexRuleCardState();
@@ -450,7 +242,7 @@ class _RegexRuleCardState extends State<_RegexRuleCard> {
     final borderBase = cs.outlineVariant.withValues(
       alpha: isDark ? 0.08 : 0.06,
     );
-    final borderColor = widget.desktop && _hovered
+    final borderColor = _hovered
         ? cs.primary.withValues(alpha: 0.55)
         : borderBase;
 
@@ -666,16 +458,7 @@ class _RegexFormData {
 Future<_RegexFormData?> _showRegexEditor(
   BuildContext context, {
   AssistantRegex? rule,
-}) async {
-  final platform = Theme.of(context).platform;
-  final isDesktop =
-      platform == TargetPlatform.macOS ||
-      platform == TargetPlatform.linux ||
-      platform == TargetPlatform.windows;
-  return isDesktop
-      ? _showRegexDialog(context, rule: rule)
-      : _showRegexBottomSheet(context, rule: rule);
-}
+}) => _showRegexBottomSheet(context, rule: rule);
 
 Future<_RegexFormData?> _showRegexBottomSheet(
   BuildContext context, {
@@ -847,7 +630,6 @@ Future<_RegexFormData?> _showRegexBottomSheet(
                                       }
                                     });
                                   },
-                                  desktop: false,
                                 ),
                                 _ScopeChoiceCard(
                                   label: l10n.assistantRegexScopeAssistant,
@@ -869,7 +651,6 @@ Future<_RegexFormData?> _showRegexBottomSheet(
                                       }
                                     });
                                   },
-                                  desktop: false,
                                 ),
                                 _ScopeChoiceCard(
                                   label: l10n.assistantRegexScopeVisualOnly,
@@ -880,7 +661,6 @@ Future<_RegexFormData?> _showRegexBottomSheet(
                                       if (visualOnly) replaceOnly = false;
                                     });
                                   },
-                                  desktop: false,
                                 ),
                                 _ScopeChoiceCard(
                                   label: l10n.assistantRegexScopeReplaceOnly,
@@ -891,7 +671,6 @@ Future<_RegexFormData?> _showRegexBottomSheet(
                                       if (replaceOnly) visualOnly = false;
                                     });
                                   },
-                                  desktop: false,
                                 ),
                               ],
                             ),
@@ -908,261 +687,6 @@ Future<_RegexFormData?> _showRegexBottomSheet(
       );
     },
   );
-  return result;
-}
-
-Future<_RegexFormData?> _showRegexDialog(
-  BuildContext context, {
-  AssistantRegex? rule,
-}) async {
-  final cs = Theme.of(context).colorScheme;
-  final l10n = AppLocalizations.of(context)!;
-  final nameCtrl = TextEditingController(text: rule?.name ?? '');
-  final patternCtrl = TextEditingController(text: rule?.pattern ?? '');
-  final replacementCtrl = TextEditingController(text: rule?.replacement ?? '');
-  final Set<AssistantRegexScope> scopes = {
-    ...(rule?.scopes ?? <AssistantRegexScope>[AssistantRegexScope.user]),
-  };
-  bool visualOnly = rule?.visualOnly ?? false;
-  bool replaceOnly = rule?.replaceOnly ?? false;
-
-  final result = await showDialog<_RegexFormData>(
-    context: context,
-    barrierDismissible: true,
-    builder: (ctx) {
-      return Dialog(
-        backgroundColor: context.overlaySurface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        child: StatefulBuilder(
-          builder: (ctx, setState) {
-            Future<void> submit() async {
-              final name = nameCtrl.text.trim();
-              final pattern = patternCtrl.text.trim();
-              if (name.isEmpty || pattern.isEmpty || scopes.isEmpty) {
-                showAppSnackBar(
-                  ctx,
-                  message: l10n.assistantRegexValidationError,
-                  type: NotificationType.warning,
-                );
-                return;
-              }
-              try {
-                RegExp(pattern);
-              } catch (_) {
-                showAppSnackBar(
-                  ctx,
-                  message: l10n.assistantRegexInvalidPattern,
-                  type: NotificationType.warning,
-                );
-                return;
-              }
-              Navigator.of(ctx).pop(
-                _RegexFormData(
-                  name: name,
-                  pattern: pattern,
-                  replacement: replacementCtrl.text,
-                  scopes: scopes.toList(),
-                  visualOnly: visualOnly,
-                  replaceOnly: replaceOnly,
-                ),
-              );
-            }
-
-            return ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: IntrinsicHeight(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      height: 48,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                rule == null
-                                    ? l10n.assistantRegexAddTitle
-                                    : l10n.assistantRegexEditTitle,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: AppFontWeights.emphasis,
-                                ),
-                              ),
-                            ),
-                            IosIconButton(
-                              icon: Lucide.X,
-                              size: 18,
-                              padding: const EdgeInsets.all(8),
-                              onTap: () => Navigator.of(ctx).maybePop(),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _RegexTextField(
-                              controller: nameCtrl,
-                              label: l10n.assistantRegexNameLabel,
-                              autofocus: true,
-                            ),
-                            const SizedBox(height: 12),
-                            _RegexTextField(
-                              controller: patternCtrl,
-                              label: l10n.assistantRegexPatternLabel,
-                            ),
-                            const SizedBox(height: 12),
-                            _RegexTextField(
-                              controller: replacementCtrl,
-                              label: l10n.assistantRegexReplacementLabel,
-                              multiline: true,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              l10n.assistantRegexScopeLabel,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: AppFontWeights.emphasis,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 10,
-                              children: [
-                                _ScopeChoiceCard(
-                                  label: l10n.assistantRegexScopeUser,
-                                  selected: scopes.contains(
-                                    AssistantRegexScope.user,
-                                  ),
-                                  onTap: () {
-                                    setState(() {
-                                      if (scopes.contains(
-                                        AssistantRegexScope.user,
-                                      )) {
-                                        scopes.remove(AssistantRegexScope.user);
-                                      } else {
-                                        scopes.add(AssistantRegexScope.user);
-                                      }
-                                    });
-                                  },
-                                  desktop: true,
-                                ),
-                                _ScopeChoiceCard(
-                                  label: l10n.assistantRegexScopeAssistant,
-                                  selected: scopes.contains(
-                                    AssistantRegexScope.assistant,
-                                  ),
-                                  onTap: () {
-                                    setState(() {
-                                      if (scopes.contains(
-                                        AssistantRegexScope.assistant,
-                                      )) {
-                                        scopes.remove(
-                                          AssistantRegexScope.assistant,
-                                        );
-                                      } else {
-                                        scopes.add(
-                                          AssistantRegexScope.assistant,
-                                        );
-                                      }
-                                    });
-                                  },
-                                  desktop: true,
-                                ),
-                                _ScopeChoiceCard(
-                                  label: l10n.assistantRegexScopeVisualOnly,
-                                  selected: visualOnly,
-                                  onTap: () {
-                                    setState(() {
-                                      visualOnly = !visualOnly;
-                                      if (visualOnly) replaceOnly = false;
-                                    });
-                                  },
-                                  desktop: true,
-                                ),
-                                _ScopeChoiceCard(
-                                  label: l10n.assistantRegexScopeReplaceOnly,
-                                  selected: replaceOnly,
-                                  onTap: () {
-                                    setState(() {
-                                      replaceOnly = !replaceOnly;
-                                      if (replaceOnly) visualOnly = false;
-                                    });
-                                  },
-                                  desktop: true,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          IosCardPress(
-                            onTap: () => Navigator.of(ctx).maybePop(),
-                            borderRadius: BorderRadius.circular(12),
-                            baseColor: Colors.transparent,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            pressedBlendStrength: 0.12,
-                            child: Text(
-                              l10n.assistantRegexCancelButton,
-                              style: TextStyle(
-                                color: cs.onSurface.withValues(alpha: 0.8),
-                                fontWeight: AppFontWeights.semibold,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          IosCardPress(
-                            onTap: submit,
-                            borderRadius: BorderRadius.circular(12),
-                            baseColor: cs.primary.withValues(alpha: 0.12),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            pressedBlendStrength: 0.16,
-                            child: Text(
-                              rule == null
-                                  ? l10n.assistantRegexAddAction
-                                  : l10n.assistantRegexSaveAction,
-                              style: TextStyle(
-                                color: cs.primary,
-                                fontWeight: AppFontWeights.emphasis,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      );
-    },
-  );
-
-  nameCtrl.dispose();
-  patternCtrl.dispose();
-  replacementCtrl.dispose();
   return result;
 }
 
@@ -1215,13 +739,11 @@ class _ScopeChoiceCard extends StatefulWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    required this.desktop,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final bool desktop;
 
   @override
   State<_ScopeChoiceCard> createState() => _ScopeChoiceCardState();
@@ -1240,7 +762,7 @@ class _ScopeChoiceCardState extends State<_ScopeChoiceCard> {
     final borderBase = widget.selected
         ? cs.primary.withValues(alpha: 0.55)
         : cs.outlineVariant.withValues(alpha: isDark ? 0.14 : 0.12);
-    final borderColor = (widget.desktop && _hovered) ? cs.primary : borderBase;
+    final borderColor = _hovered ? cs.primary : borderBase;
     final fg = widget.selected
         ? cs.primary
         : cs.onSurface.withValues(alpha: 0.8);

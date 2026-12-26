@@ -1,24 +1,23 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:Kelivo/core/models/api_keys.dart';
 import 'package:Kelivo/core/models/model_spec.dart';
+import 'package:Kelivo/core/models/provider_oauth.dart';
 import 'package:Kelivo/core/models/reasoning_request.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/api/chat_api_helpers.dart';
 import 'package:Kelivo/core/services/api/chat_api_service.dart';
-import 'package:Kelivo/core/services/api_key_manager.dart';
-import 'package:Kelivo/core/services/model_spec/model_spec_resolver.dart';
-import 'package:Kelivo/features/provider/widgets/share_provider_sheet.dart';
+import 'package:Kelivo/core/services/api/opencode_free.dart';
+import 'package:Kelivo/core/services/media/fal_model_catalog.dart';
+import 'package:Kelivo/core/services/media/modelscope_models.dart';
+import 'package:Kelivo/core/services/media/replicate_models.dart';
+import 'package:Kelivo/utils/brand_assets.dart';
 
 void main() {
-  test('only exact Grok or xAI keys default to the xAI endpoint', () {
-    for (final key in ['Grok', 'xAI', 'x.ai']) {
-      expect(ProviderConfig.defaultsFor(key).baseUrl, 'https://api.x.ai/v1');
-    }
+  test('OpenAI custom provider names keep the generic endpoint', () {
     for (final key in [
       'OpenAI - MaxAI',
       'OpenAI - ngrok',
@@ -32,134 +31,97 @@ void main() {
     }
   });
 
-  test('KelivoIN defaults expose the requested models and capabilities', () {
-    final config = ProviderConfig.defaultsFor('KelivoIN');
-    expect(config.baseUrl, 'https://api.psycheas.top/v1');
-    expect(config.chatPath, '/chat/completions');
-    expect(config.useResponseApi, isFalse);
-    expect(config.models, [
-      'Qwen/Qwen3-8B',
-      'Qwen/Qwen3.5-4B',
-      'THUDM/GLM-4-9B-0414',
-      'auto',
-    ]);
-    for (final id in config.models) {
-      final spec = ModelSpecResolver.instance.spec(config, id);
-      expect(spec.supportsTool, isTrue, reason: id);
-      expect(spec.supportsReasoning, id != 'THUDM/GLM-4-9B-0414', reason: id);
+  test('OpenCode Free is built in and seeded', () {
+    expect(SettingsProvider.isBuiltInProvider('OpenRouter'), isTrue);
+    expect(SettingsProvider.isBuiltInProvider('OpenCode Free'), isTrue);
+    for (final key in [
+      'OpenAI',
+      'Gemini',
+      'Claude',
+      'Grok',
+      'fal',
+      'OpenAI Custom',
+    ]) {
+      expect(SettingsProvider.isBuiltInProvider(key), isFalse, reason: key);
     }
-    expect(
-      ModelSpecResolver.instance.spec(config, 'auto').reasoning.dialect,
-      ReasoningDialect.openaiReasoningEffort,
-    );
-  });
-
-  test('Sean AI enables its four trial models with 入梦 Flash capabilities', () {
-    final config = ProviderConfig.defaultsFor('Sean AI');
+    final config = ProviderConfig.defaultsFor('OpenCode Free');
     expect(config.enabled, isTrue);
     expect(config.providerType, ProviderKind.openai);
-    expect(config.baseUrl, 'https://speed.toter.me/v1');
+    expect(config.baseUrl, 'https://opencode.ai/inference/v1');
     expect(config.chatPath, '/chat/completions');
     expect(config.useResponseApi, isFalse);
-    expect(config.enabledModels, [
-      'deepseek-v4.1-flash',
-      'deepseek-v4-pro',
-      'gemini-3.1-pro',
-      '入梦 Flash',
+    expect(config.models, isEmpty);
+    expect(config.apiKey, 'public');
+    expect(config.modelOverrides, isEmpty);
+  });
+
+  test('OpenCode Zen is a disabled API-key Chat Completions built-in', () {
+    expect(SettingsProvider.isBuiltInProvider('OpenCode Zen'), isTrue);
+    final config = ProviderConfig.defaultsFor('OpenCode Zen');
+    expect(config.enabled, isFalse);
+    expect(config.apiKey, isEmpty);
+    expect(config.isOAuth, isFalse);
+    expect(config.providerType, ProviderKind.openai);
+    expect(config.baseUrl, 'https://opencode.ai/inference/openai/v1');
+    expect(config.chatPath, '/chat/completions');
+    expect(config.useResponseApi, isFalse);
+    expect(isOpenCodeFreeProvider(config), isFalse);
+  });
+
+  test('Nous Research is a disabled OAuth Chat Completions built-in', () {
+    expect(SettingsProvider.isBuiltInProvider('Nous Research'), isTrue);
+    final config = ProviderConfig.defaultsFor('Nous Research');
+    expect(config.id, OAuthProvider.nous.displayName);
+    expect(config.name, 'Nous Research');
+    expect(config.enabled, isFalse);
+    expect(config.apiKey, isEmpty);
+    expect(config.oauthProvider, OAuthProvider.nous);
+    expect(config.oauthCredentials, isNull);
+    expect(config.providerType, ProviderKind.openai);
+    expect(config.baseUrl, 'https://inference-api.nousresearch.com/v1');
+    expect(config.chatPath, '/chat/completions');
+    expect(config.useResponseApi, isFalse);
+    expect(OAuthProvider.nous.usesResponsesApi, isFalse);
+    expect(config.avatarType, 'icon');
+    expect(config.avatar?.value, 'assets/icons/nous.svg');
+    expect(
+      BrandAssets.selectableAssetOrNull(OAuthProvider.nous.icon),
+      config.avatar?.value,
+    );
+    expect(BrandAssets.assetNeedsDarkInvert(OAuthProvider.nous.icon), isTrue);
+    expect(File(OAuthProvider.nous.icon).existsSync(), isTrue);
+    expect(ProviderConfig.defaultsFor('OpenAI Nous Research').isOAuth, isFalse);
+  });
+
+  test('retired media presets retain callable catalog and URL defaults', () {
+    final fal = ProviderConfig.defaultsFor('fal');
+    expect(fal.models, falModels.keys.toList());
+    expect(fal.models, contains('fal-ai/flux-2-pro'));
+    expect(fal.baseUrl, 'https://queue.fal.run');
+    expect(fal.autoVersionDisabled, isTrue);
+    expect(fal.avatar?.value, 'assets/icons/fal-color.svg');
+    final modelScope = ProviderConfig.defaultsFor('ModelScope');
+    expect(modelScope.baseUrl, 'https://api-inference.modelscope.cn/v1');
+    expect(modelScope.models, ModelScopeRegion.china.creationModels);
+    final replicate = ProviderConfig.defaultsFor('Replicate');
+    expect(replicate.baseUrl, 'https://api.replicate.com/v1');
+    expect(replicate.models, [
+      for (final model in ReplicateMediaModel.values) model.id,
     ]);
-    final spec = ModelSpecResolver.instance.spec(config, '入梦 Flash');
-    expect(spec.type, ModelType.chat);
-    expect(spec.supportsImageInput, isTrue);
-    expect(spec.supportsTool, isTrue);
-    expect(spec.supportsReasoning, isTrue);
-  });
-
-  test('Sean AI uses its trial key only for the built-in HTTPS provider', () {
-    final defaults = ProviderConfig.defaultsFor('Sean AI');
-    final config = ProviderConfig.fromJson(defaults.toJson());
-    expect(config.apiKey, isEmpty);
-    final digest = sha256.convert(
-      utf8.encode(apiKeyForRequest(config, config.models.first)),
-    );
-    expect(
-      digest.toString(),
-      '95b3e4c1bdf66be9be9bedf30f4767286f2ceea4271d3924f2b0e78baec0bd17',
-    );
-    expect(effectiveApiKey(config.copyWith(apiKey: 'user-key')), 'user-key');
-    expect(effectiveApiKey(config.copyWith(id: 'Other')), isEmpty);
-    expect(
-      effectiveApiKey(config.copyWith(providerType: ProviderKind.google)),
-      isEmpty,
-    );
-    for (final baseUrl in [
-      'https://example.test/v1',
-      'https://speed.toter.me.example.test/v1',
-      'http://speed.toter.me/v1',
-      'https://speed.toter.me:8443/v1',
-      'https://speed.toter.me',
-      'https://speed.toter.me/v2',
-    ]) {
-      expect(effectiveApiKey(config.copyWith(baseUrl: baseUrl)), isEmpty);
+    final bytePlus = ProviderConfig.defaultsFor('BytePlus');
+    expect(bytePlus.baseUrl, 'https://ark.ap-southeast.bytepluses.com/api/v3');
+    expect(bytePlus.models, isEmpty);
+    for (final config in [fal, modelScope, replicate, bytePlus]) {
+      expect(SettingsProvider.isBuiltInProvider(config.id), isFalse);
+      expect(config.enabled, isFalse);
+      expect(config.apiKey, isEmpty);
+      expect(config.modelOverrides, isEmpty);
     }
-  });
-
-  test('KelivoIN resolves its token without storing it in settings', () {
-    final config = ProviderConfig.defaultsFor('KelivoIN');
-    final restored = ProviderConfig.fromJson(config.toJson());
-    expect(config.apiKey, isEmpty);
-    expect(config.toJson()['apiKey'], isEmpty);
-    expect(restored.apiKey, isEmpty);
-    final key = ApiKeyManager().effectiveKeyForProvider(restored);
-    expect(
-      sha256.convert(utf8.encode(key)).toString(),
-      '1fb95460e2cb9531b2e7399f272af2974f5968e9a98b31f1214d19280c5dd44c',
-    );
-    expect(apiKeyForRequest(restored, 'auto'), key);
-  });
-
-  test('the built-in token is limited to the Kelivo HTTPS endpoint', () {
-    final config = ProviderConfig.defaultsFor('KelivoIN');
-    final manager = ApiKeyManager();
-    for (final baseUrl in [
-      'https://example.test/v1',
-      'https://api.psycheas.top.example.test/v1',
-      'http://api.psycheas.top/v1',
-      'https://api.psycheas.top:8443/v1',
-      '',
-    ]) {
-      expect(
-        manager.effectiveKeyForProvider(config.copyWith(baseUrl: baseUrl)),
-        isEmpty,
-        reason: baseUrl,
-      );
-    }
-  });
-
-  test('shared KelivoIN configurations keep authentication after import', () {
-    final config = ProviderConfig.defaultsFor('KelivoIN');
-    final shared =
-        jsonDecode(
-              utf8.decode(
-                base64Decode(
-                  encodeProviderConfig(
-                    config,
-                  ).substring('ai-provider:v1:'.length),
-                ),
-              ),
-            )
-            as Map<String, dynamic>;
-    expect(shared['apiKey'], isEmpty);
-    final imported = ProviderConfig.fromJson({
-      ...shared,
-      'id': 'OpenAI - KelivoIN',
-    });
-    expect(effectiveApiKey(imported), effectiveApiKey(config));
-    expect(effectiveApiKey(imported.copyWith(apiKey: 'user-key')), 'user-key');
   });
 
   test('explicit keys and multi-key selection take precedence', () {
     final config = ProviderConfig.defaultsFor(
-      'KelivoIN',
+      'OpenAI',
     ).copyWith(apiKey: 'user-key');
     expect(effectiveApiKey(config), 'user-key');
     final multiKey = config.copyWith(
@@ -173,22 +135,8 @@ void main() {
     expect(effectiveApiKey(multiKey), 'next-key');
   });
 
-  test('SiliconFlow has no built-in models or fallback credentials', () {
-    final config = ProviderConfig.defaultsFor('SiliconFlow');
-    expect(config.baseUrl, 'https://api.siliconflow.cn/v1');
-    expect(config.models, isEmpty);
-    expect(config.modelOverrides, isEmpty);
-    for (final id in ['THUDM/GLM-4-9B-0414', 'Qwen/Qwen3-8B']) {
-      expect(apiKeyForRequest(config, id), isEmpty);
-      expect(
-        apiKeyForRequest(config.copyWith(apiKey: 'user-key'), id),
-        'user-key',
-      );
-    }
-  });
-
   test(
-    'auto sends tools and OpenAI reasoning controls on chat requests',
+    'a configured auto model sends tools and OpenAI reasoning controls',
     () async {
       final requests = <Map<String, dynamic>>[];
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -217,9 +165,14 @@ void main() {
         );
         await request.response.close();
       });
-      final config = ProviderConfig.defaultsFor('KelivoIN').copyWith(
+      final config = ProviderConfig.defaultsFor('OpenAI').copyWith(
         apiKey: 'user-key',
         baseUrl: 'http://${server.address.address}:${server.port}/v1',
+        modelOverrides: const {
+          'auto': {
+            'abilities': ['tool', 'reasoning'],
+          },
+        },
       );
       const tools = [
         {

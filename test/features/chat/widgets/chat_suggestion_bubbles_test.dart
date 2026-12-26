@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -71,9 +70,7 @@ void main() {
 
       await tester.longPress(
         find.text(suggestion),
-        kind: defaultTargetPlatform == TargetPlatform.macOS
-            ? PointerDeviceKind.mouse
-            : PointerDeviceKind.touch,
+        kind: PointerDeviceKind.touch,
       );
       await tester.pumpAndSettle();
 
@@ -84,9 +81,6 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
     },
-    variant: TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.macOS,
-    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 }

@@ -1,6 +1,7 @@
+import 'dart:ui' show ImageFilter;
+
 import '../../subagent/subagent_detail.dart';
 import '../../subagent/subagent_avatar.dart';
-import '../../side_panel/desktop_side_panel_controller.dart';
 import '../../../core/utils/token_format.dart';
 import '../../../core/services/subagent/delegation.dart';
 import '../../../core/services/subagent/subagent_runtime.dart';
@@ -13,7 +14,6 @@ import '../../home/controllers/chat_actions.dart';
 import '../../home/services/app_control_ui.dart';
 import '../services/conversation_find_service.dart';
 import 'conversation_find_highlights.dart';
-import 'package:Kelivo/desktop/desktop_overlay_backdrop.dart';
 import '../utils/message_reasoning_source.dart';
 import '../../intelligent_ui/host/ui_copy_actions.dart';
 import '../../intelligent_ui/host/ui_user_message_content.dart';
@@ -85,7 +85,9 @@ import '../../../utils/protected_text.dart';
 import '../../../utils/source_text_map.dart';
 import '../../../core/models/assistant.dart';
 import '../../../core/providers/tts_provider.dart';
+import '../../../shared/markdown/markdown_surface_scope.dart';
 import '../../../shared/markdown/markdown_with_code_highlight.dart';
+import 'frosted/chat_frosted_backdrop.dart';
 import '../../../shared/markdown/quote_syntax.dart';
 import '../controllers/quote_editing_controller.dart' show buildQuoteTextSpan;
 import 'quote_chip.dart';
@@ -110,10 +112,7 @@ import '../../../shared/widgets/ios_checkbox.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/thinking_sheen.dart';
 import '../../../shared/animations/status_animation.dart';
-import '../../../desktop/desktop_context_menu.dart';
-import '../../../desktop/menu_anchor.dart';
 import '../../../shared/widgets/emoji_text.dart';
-import '../../../utils/platform_utils.dart';
 import '../../home/services/ask_user_interaction_service.dart';
 import '../../home/services/local_tools_service.dart';
 import '../../home/services/tool_approval_service.dart';
@@ -1113,29 +1112,6 @@ void _showToolDetail(
       ? weather.attribution
       : null;
 
-  if (PlatformUtils.isDesktopTarget) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        builder: (dialogContext) => _ToolDetailDesktopDialog(
-          title: title,
-          closeSemanticLabel: closeSemanticLabel,
-          argsPretty: argsPretty,
-          resultText: resultText,
-          images: images,
-          argumentsLabel: l10n.chatMessageWidgetArguments,
-          resultLabel: l10n.chatMessageWidgetResult,
-          imagesLabel: l10n.chatMessageWidgetImages,
-          screenTimeResult: useScreenTimeDetail ? screenTime : null,
-          weatherAttribution: weatherAttribution,
-          header: detailHeader,
-        ),
-      ),
-    );
-    return;
-  }
-
   unawaited(
     showCustomBottomSheet<void>(
       context: context,
@@ -1165,142 +1141,6 @@ void _showToolDetail(
   );
 }
 
-class _ToolDetailDesktopDialog extends StatefulWidget {
-  const _ToolDetailDesktopDialog({
-    required this.title,
-    required this.closeSemanticLabel,
-    required this.argsPretty,
-    required this.resultText,
-    required this.images,
-    required this.argumentsLabel,
-    required this.resultLabel,
-    required this.imagesLabel,
-    this.screenTimeResult,
-    this.weatherAttribution,
-    this.header,
-  });
-
-  static const dialogKey = ValueKey('tool_detail_desktop_dialog');
-  static const closeButtonKey = ValueKey('tool_detail_desktop_dialog_close');
-
-  final String title;
-  final String closeSemanticLabel;
-  final String argsPretty;
-  final String resultText;
-  final List<String> images;
-  final String argumentsLabel;
-  final String resultLabel;
-  final String imagesLabel;
-  final ScreenTimeResult? screenTimeResult;
-  final WeatherAttribution? weatherAttribution;
-  final Widget? header;
-
-  @override
-  State<_ToolDetailDesktopDialog> createState() =>
-      _ToolDetailDesktopDialogState();
-}
-
-class _ToolDetailDesktopDialogState extends State<_ToolDetailDesktopDialog> {
-  late final ScrollController _scrollController;
-
-  @override
-  void initState() {
-    super.initState();
-    _scrollController = ScrollController();
-  }
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Dialog(
-      key: _ToolDetailDesktopDialog.dialogKey,
-      elevation: 12,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          minWidth: 420,
-          maxWidth: 640,
-          maxHeight: 680,
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Material(
-            color: context.overlaySurface,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: cs.onSurface,
-                            fontSize: 16,
-                            fontWeight: AppFontWeights.emphasis,
-                            height: 1.2,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        key: _ToolDetailDesktopDialog.closeButtonKey,
-                        width: 28,
-                        height: 28,
-                        child: IosIconButton(
-                          icon: Lucide.X,
-                          size: 20,
-                          padding: EdgeInsets.zero,
-                          color: cs.onSurface.withValues(alpha: 0.62),
-                          semanticLabel: widget.closeSemanticLabel,
-                          onTap: () => Navigator.of(context).maybePop(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Scrollbar(
-                    controller: _scrollController,
-                    child: widget.screenTimeResult != null
-                        ? ScreenTimeToolDetailBody(
-                            result: widget.screenTimeResult!,
-                            scrollController: _scrollController,
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                          )
-                        : _ToolDetailBody(
-                            scrollController: _scrollController,
-                            argsPretty: widget.argsPretty,
-                            resultText: widget.resultText,
-                            images: widget.images,
-                            argumentsLabel: widget.argumentsLabel,
-                            resultLabel: widget.resultLabel,
-                            imagesLabel: widget.imagesLabel,
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                            weatherAttribution: widget.weatherAttribution,
-                            header: widget.header,
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _ToolDetailBody extends StatelessWidget {
   const _ToolDetailBody({
     required this.scrollController,
@@ -1310,7 +1150,6 @@ class _ToolDetailBody extends StatelessWidget {
     required this.argumentsLabel,
     required this.resultLabel,
     required this.imagesLabel,
-    this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 24),
     this.weatherAttribution,
     this.header,
   });
@@ -1322,7 +1161,6 @@ class _ToolDetailBody extends StatelessWidget {
   final String argumentsLabel;
   final String resultLabel;
   final String imagesLabel;
-  final EdgeInsets padding;
   final WeatherAttribution? weatherAttribution;
   final Widget? header;
 
@@ -1334,7 +1172,7 @@ class _ToolDetailBody extends StatelessWidget {
         controller: scrollController,
         slivers: [
           SliverPadding(
-            padding: padding,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             sliver: SliverMainAxisGroup(
               slivers: [
                 if (header != null)
@@ -1610,10 +1448,6 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
   // User message context menu state
   final GlobalKey _userBubbleKey = GlobalKey();
   OverlayEntry? _userMenuOverlay;
-  // Desktop anchored menus for bottom action buttons
-  final GlobalKey _moreBtnKey1 = GlobalKey();
-  final GlobalKey _moreBtnKey2 = GlobalKey();
-  final GlobalKey _translateBtnKey2 = GlobalKey();
   // ValueNotifier for reasoning animation tick - avoids full widget rebuild
   final ValueNotifier<int> _reasoningTick = ValueNotifier<int>(0);
   Timer? _reasoningTimer;
@@ -2047,8 +1881,8 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(16),
-                    child: DesktopOverlayBackdrop(
-                      sigma: 14,
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: cs.surfaceContainerHigh.withValues(
@@ -2383,22 +2217,8 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
             // Message content (context menu: long-press on mobile, right-click on desktop)
           ],
           GestureDetector(
-            onLongPressStart: (_) {
-              final isDesktop =
-                  defaultTargetPlatform == TargetPlatform.macOS ||
-                  defaultTargetPlatform == TargetPlatform.windows ||
-                  defaultTargetPlatform == TargetPlatform.linux;
-              if (isDesktop) return; // Desktop uses right-click menu
-              _showUserContextMenu();
-            },
-            onSecondaryTapDown: (details) {
-              final isDesktop =
-                  defaultTargetPlatform == TargetPlatform.macOS ||
-                  defaultTargetPlatform == TargetPlatform.windows ||
-                  defaultTargetPlatform == TargetPlatform.linux;
-              if (!isDesktop) return; // Mobile keeps long-press
-              _showUserContextMenuAt(details.globalPosition);
-            },
+            onLongPressStart: (_) => _showUserContextMenu(),
+            onSecondaryTapDown: (_) => _showUserContextMenu(),
             behavior: HitTestBehavior.translucent,
             child: Container(
               key: _userBubbleKey,
@@ -2481,42 +2301,12 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
                         width: 28,
                         height: 28,
                         child: Center(
-                          child: GestureDetector(
-                            key: _moreBtnKey1,
-                            onTapDown: (d) {
-                              final isDesktop =
-                                  defaultTargetPlatform ==
-                                      TargetPlatform.macOS ||
-                                  defaultTargetPlatform ==
-                                      TargetPlatform.windows ||
-                                  defaultTargetPlatform == TargetPlatform.linux;
-                              if (isDesktop) {
-                                try {
-                                  DesktopMenuAnchor.setPosition(
-                                    d.globalPosition,
-                                  );
-                                } catch (_) {}
-                              }
-                            },
-                            onTap: () {
-                              final isDesktop =
-                                  defaultTargetPlatform ==
-                                      TargetPlatform.macOS ||
-                                  defaultTargetPlatform ==
-                                      TargetPlatform.windows ||
-                                  defaultTargetPlatform == TargetPlatform.linux;
-                              if (isDesktop) {
-                                _setAnchorFromKey(_moreBtnKey1);
-                              }
-                              widget.onMore?.call();
-                            },
-                            child: IosIconButton(
-                              size: 16,
-                              padding: EdgeInsets.all(4),
-                              icon: Lucide.Ellipsis,
-                              color: cs.onSurface.withValues(alpha: 0.9),
-                              onTap: null,
-                            ),
+                          child: IosIconButton(
+                            size: 16,
+                            padding: const EdgeInsets.all(4),
+                            icon: Lucide.Ellipsis,
+                            color: cs.onSurface.withValues(alpha: 0.9),
+                            onTap: widget.onMore,
                           ),
                         ),
                       ),
@@ -2540,54 +2330,6 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
     );
   }
 
-  void _showUserContextMenuAt(Offset globalPosition) async {
-    final l10n = AppLocalizations.of(context)!;
-    // Haptic feedback
-    try {
-      Haptics.light();
-    } catch (_) {}
-    await showDesktopContextMenuAt(
-      context,
-      globalPosition: globalPosition,
-      items: [
-        DesktopContextMenuItem(
-          icon: Lucide.Copy,
-          label: l10n.shareProviderSheetCopyButton,
-          onTap: () async {
-            if (widget.onCopy != null) {
-              widget.onCopy!.call();
-            } else {
-              await copyUiMessage(context, widget.message);
-            }
-          },
-        ),
-        if (widget.onEdit != null)
-          DesktopContextMenuItem(
-            icon: Lucide.Pencil,
-            label: l10n.messageMoreSheetEdit,
-            onTap: () => widget.onEdit?.call(),
-          ),
-        DesktopContextMenuItem(
-          icon: Lucide.Trash2,
-          label: l10n.messageMoreSheetDelete,
-          danger: true,
-          onTap: () => (widget.onDelete ?? widget.onMore)?.call(),
-        ),
-      ],
-    );
-  }
-
-  void _setAnchorFromKey(GlobalKey key) {
-    final rb = key.currentContext?.findRenderObject() as RenderBox?;
-    if (rb == null) return;
-    try {
-      final center = rb.localToGlobal(
-        Offset(rb.size.width / 2, rb.size.height),
-      );
-      DesktopMenuAnchor.setPosition(center);
-    } catch (_) {}
-  }
-
   /// Number of text lines kept visible when a long user message is collapsed.
   static const int _collapsedUserTextLines = 9;
 
@@ -2598,11 +2340,7 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
     bool enableUserMarkdown,
     int collapseChars,
   ) {
-    final bool isDesktop =
-        defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux;
-    final double baseUser = isDesktop ? 14.0 : 15.5;
+    const double baseUser = 15.5;
     final quoteRanges = quoteSourceHighlights(
       context,
       widget.message,
@@ -2690,15 +2428,17 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
         child: content,
       ),
     );
-    if (isDesktop) {
-      content = AppSelectionArea(
-        key: ValueKey('user_${widget.message.id}'),
-        message: widget.message,
-        sourceText: visualText,
-        sourceMap: sourceMap,
+    content = AppSelectionArea(
+      key: ValueKey('user_${widget.message.id}'),
+      message: widget.message,
+      sourceText: visualText,
+      sourceMap: sourceMap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onLongPressStart: (_) => _showUserContextMenu(),
         child: content,
-      );
-    }
+      ),
+    );
 
     if (collapseChars > 0 && visualText.length > collapseChars) {
       final lineHeight =
@@ -3162,11 +2902,7 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
     UiTextSlice? uiSource,
     SourceTextMap? sourceMap,
   }) {
-    final bool isDesktop =
-        defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux;
-    final double baseAssistant = isDesktop ? 14.0 : 15.7;
+    const double baseAssistant = 15.7;
     final quoteRanges = quoteSourceHighlights(
       context,
       widget.message,
@@ -4172,17 +3908,10 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
                                   const SizedBox(width: 8),
                                   Builder(
                                     builder: (context) {
-                                      final bool isDesktop =
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.macOS ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.windows ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.linux;
                                       return Text(
                                         l10n.chatMessageWidgetTranslating,
                                         style: TextStyle(
-                                          fontSize: isDesktop ? 14.0 : 15.5,
+                                          fontSize: 15.5,
                                           color: fg.muted,
                                           fontStyle: FontStyle.italic,
                                         ),
@@ -4203,16 +3932,7 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
                                   findPart: FindPart.translation,
                                   child: Builder(
                                     builder: (context) {
-                                      final bool isDesktop =
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.macOS ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.windows ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.linux;
-                                      final double baseTranslation = isDesktop
-                                          ? 14.0
-                                          : 15.5;
+                                      const double baseTranslation = 15.5;
                                       final ranges =
                                           ConversationFindHighlights.of(
                                             context,
@@ -4438,47 +4158,12 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
                                 width: 28,
                                 height: 28,
                                 child: Center(
-                                  child: GestureDetector(
-                                    key: _translateBtnKey2,
-                                    behavior: HitTestBehavior.opaque,
-                                    onTapDown: (d) {
-                                      final isDesktop =
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.macOS ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.windows ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.linux;
-                                      if (isDesktop) {
-                                        try {
-                                          DesktopMenuAnchor.setPosition(
-                                            d.globalPosition,
-                                          );
-                                        } catch (_) {}
-                                      }
-                                    },
-                                    onTap: () {
-                                      final isDesktop =
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.macOS ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.windows ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.linux;
-                                      if (isDesktop) {
-                                        _setAnchorFromKey(_translateBtnKey2);
-                                      }
-                                      widget.onTranslate?.call();
-                                    },
-                                    child: IosIconButton(
-                                      size: 16,
-                                      padding: EdgeInsets.all(4),
-                                      icon: Lucide.Languages,
-                                      color: cs.onSurface.withValues(
-                                        alpha: 0.9,
-                                      ),
-                                      onTap: null,
-                                    ),
+                                  child: IosIconButton(
+                                    size: 16,
+                                    padding: const EdgeInsets.all(4),
+                                    icon: Lucide.Languages,
+                                    color: cs.onSurface.withValues(alpha: 0.9),
+                                    onTap: widget.onTranslate,
                                   ),
                                 ),
                               ),
@@ -4486,46 +4171,12 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
                                 width: 28,
                                 height: 28,
                                 child: Center(
-                                  child: GestureDetector(
-                                    key: _moreBtnKey2,
-                                    onTapDown: (d) {
-                                      final isDesktop =
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.macOS ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.windows ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.linux;
-                                      if (isDesktop) {
-                                        try {
-                                          DesktopMenuAnchor.setPosition(
-                                            d.globalPosition,
-                                          );
-                                        } catch (_) {}
-                                      }
-                                    },
-                                    onTap: () {
-                                      final isDesktop =
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.macOS ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.windows ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.linux;
-                                      if (isDesktop) {
-                                        _setAnchorFromKey(_moreBtnKey2);
-                                      }
-                                      widget.onMore?.call();
-                                    },
-                                    child: IosIconButton(
-                                      size: 16,
-                                      padding: EdgeInsets.all(4),
-                                      icon: Lucide.Ellipsis,
-                                      color: cs.onSurface.withValues(
-                                        alpha: 0.9,
-                                      ),
-                                      onTap: null,
-                                    ),
+                                  child: IosIconButton(
+                                    size: 16,
+                                    padding: const EdgeInsets.all(4),
+                                    icon: Lucide.Ellipsis,
+                                    color: cs.onSurface.withValues(alpha: 0.9),
+                                    onTap: widget.onMore,
                                   ),
                                 ),
                               ),
@@ -6255,7 +5906,7 @@ class _TimelineIconColumn extends StatelessWidget {
         isLast: isLast,
         lineColor: lineColor,
       ),
-      child: SizedBox.expand(child: Center(child: icon)),
+      child: Center(child: icon),
     );
   }
 }
@@ -6538,37 +6189,106 @@ class _ChainOfThoughtReasoningStepState
 
     Widget? content;
     if (state == _ReasoningStepState.preview) {
+      final surface = MarkdownSurfaceScope.maybeOf(context);
+      final scaffoldColor = Theme.of(context).scaffoldBackgroundColor;
+      final fadeColor = Color.alphaBlend(
+        surface?.backgroundColor ?? scaffoldColor,
+        scaffoldColor,
+      );
+      final useMask =
+          surface?.kind == MarkdownSurfaceKind.frosted ||
+          (surface?.kind == MarkdownSurfaceKind.tinted &&
+              surface?.isDefaultTint != true) ||
+          ChatFrostedBackdropScope.maybeOf(context)?.backgroundActive == true ||
+          fadeColor.a < 1.0;
+      final scrolling = SingleChildScrollView(
+        controller: _scroll,
+        // Bouncing physics already declines drags when content fits.
+        // Keeping it stable also retains ScrollPosition on overflow.
+        physics: const BouncingScrollPhysics(),
+        child: reasoningContent(display),
+      );
       content = ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 100),
-        child: OptionalShaderMask(
-          enabled: _hasOverflow,
-          shaderCallback: (rect) {
-            final h = rect.height;
-            const double topFade = 12;
-            const double bottomFade = 28;
-            final double sTop = (topFade / h).clamp(0.0, 1.0);
-            final double sBot = (1.0 - bottomFade / h).clamp(0.0, 1.0);
-            return LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: const [
-                Color(0x00FFFFFF), // color-gate: ignore (dstIn alpha mask)
-                Color(0xFFFFFFFF), // color-gate: ignore (dstIn alpha mask)
-                Color(0xFFFFFFFF), // color-gate: ignore (dstIn alpha mask)
-                Color(0x00FFFFFF), // color-gate: ignore (dstIn alpha mask)
-              ],
-              stops: [0.0, sTop, sBot, 1.0],
-            ).createShader(rect);
-          },
-          blendMode: BlendMode.dstIn,
-          child: SingleChildScrollView(
-            controller: _scroll,
-            // Bouncing physics already declines drags when content fits.
-            // Keeping it stable also retains ScrollPosition on overflow.
-            physics: const BouncingScrollPhysics(),
-            child: reasoningContent(display),
-          ),
-        ),
+        child: useMask
+            ? OptionalShaderMask(
+                enabled: _hasOverflow,
+                shaderCallback: (rect) {
+                  final h = rect.height;
+                  const double topFade = 12;
+                  const double bottomFade = 28;
+                  final double sTop = (topFade / h).clamp(0.0, 1.0);
+                  final double sBot = (1.0 - bottomFade / h).clamp(0.0, 1.0);
+                  return LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: const [
+                      Color(
+                        0x00FFFFFF,
+                      ), // color-gate: ignore (dstIn alpha mask)
+                      Color(
+                        0xFFFFFFFF,
+                      ), // color-gate: ignore (dstIn alpha mask)
+                      Color(
+                        0xFFFFFFFF,
+                      ), // color-gate: ignore (dstIn alpha mask)
+                      Color(
+                        0x00FFFFFF,
+                      ), // color-gate: ignore (dstIn alpha mask)
+                    ],
+                    stops: [0.0, sTop, sBot, 1.0],
+                  ).createShader(rect);
+                },
+                blendMode: BlendMode.dstIn,
+                child: scrolling,
+              )
+            : Stack(
+                children: [
+                  scrolling,
+                  if (_hasOverflow) ...[
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: 12,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                fadeColor,
+                                fadeColor.withValues(alpha: 0),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      height: 28,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                fadeColor.withValues(alpha: 0),
+                                fadeColor,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
       );
     } else if (state == _ReasoningStepState.expanded) {
       content = reasoningContent(display);

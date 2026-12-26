@@ -140,20 +140,19 @@ void main() {
     picker.file.writeAsBytesSync(ZipEncoder().encode(archive));
   }
 
-  for (final desktop in [false, true]) {
-    final platform = desktop ? 'desktop' : 'mobile';
-    final locale = Locale(desktop ? 'zh' : 'en');
+  for (final wide in [false, true]) {
+    final platform = wide ? 'wide' : 'mobile';
+    final locale = Locale(wide ? 'zh' : 'en');
     final l10n = lookupAppLocalizations(locale);
     Future<void> openPage(WidgetTester tester) async {
       await tester.binding.setSurfaceSize(
-        desktop ? const Size(1100, 800) : const Size(390, 844),
+        wide ? const Size(1200, 800) : const Size(390, 844),
       );
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await pumpBackupSettingsPage(
         tester,
         settings: settings,
         business: business,
-        desktop: desktop,
         locale: locale,
         chat: chat,
         backup: backup,
@@ -171,7 +170,7 @@ void main() {
       '$platform opens the toolbox from the entry, version errors and notifications',
       (tester) async {
         await openPage(tester);
-        final title = desktop ? '从其他APP导入' : 'Import from Other Apps';
+        final title = wide ? '从其他APP导入' : 'Import from Other Apps';
         expect(l10n.backupPageImportFromOtherApps, title);
         final subtitle = l10n.backupPageImportFromOtherAppsSubtitle;
         expect(find.text(subtitle), findsOneWidget);
@@ -180,7 +179,7 @@ void main() {
         }
         expect(
           subtitle,
-          contains(desktop ? '文件不会上传' : 'the file is not uploaded'),
+          contains(wide ? '文件不会上传' : 'the file is not uploaded'),
         );
         expect(
           tester.getTopLeft(find.text(title)).dy,
@@ -232,21 +231,19 @@ void main() {
                 ? l10n.backupPageImportFromCherryStudio
                 : l10n.backupPageImportFromChatbox,
           );
-          if (cherry && !desktop) await tap(tester, l10n.backupPageOK);
+          if (cherry) await tap(tester, l10n.backupPageOK);
           await tap(tester, l10n.backupPageMergeMode);
           final error = cherry
               ? l10n.backupPageCherryStudioUnsupportedBackupVersion('$version')
               : l10n.backupPageChatboxUnsupportedBackupVersion('$version');
           expect(
             error,
-            contains(desktop ? '格式版本 $version' : 'format version $version'),
+            contains(wide ? '格式版本 $version' : 'format version $version'),
           );
           expect(
             error,
             contains(
-              desktop
-                  ? '「备份文件导入」，并选择「合并」'
-                  : 'Import Backup File and choose Merge',
+              wide ? '「备份文件导入」，并选择「合并」' : 'Import Backup File and choose Merge',
             ),
           );
           await _waitFor(tester, error);

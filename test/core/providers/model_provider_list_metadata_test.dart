@@ -9,11 +9,52 @@ import 'package:Kelivo/core/services/model_catalog/catalog_entry.dart';
 import 'package:Kelivo/core/services/model_catalog/model_catalog_service.dart';
 import 'package:Kelivo/core/services/model_spec/model_list_metadata_cache.dart';
 import 'package:Kelivo/core/services/model_spec/model_spec_resolver.dart';
+import 'package:Kelivo/core/database/business_settings_router.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/opencode_native_loopback.dart';
+
+class _OfficialLoopback extends HttpOverrides {
+  _OfficialLoopback(this.port) {
+    mockOpenCodeNativeLoopback(port);
+  }
+
+  final int port;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => _OfficialClient(
+    super.createHttpClient(context)..findProxy = (_) => 'DIRECT',
+    port,
+  );
+}
+
+class _OfficialClient implements HttpClient {
+  _OfficialClient(this.inner, this.port);
+
+  final HttpClient inner;
+  final int port;
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) => inner.openUrl(
+    method,
+    url.replace(scheme: 'http', host: '127.0.0.1', port: port),
+  );
+
+  @override
+  set connectionTimeout(Duration? value) => inner.connectionTimeout = value;
+  @override
+  set idleTimeout(Duration value) => inner.idleTimeout = value;
+  @override
+  void close({bool force = false}) => inner.close(force: force);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   setUp(() {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     SharedPreferences.setMockInitialValues({});
     ModelCatalogService.instance.debugSetData(
       ModelCatalogData(
@@ -22,6 +63,222 @@ void main() {
         providers: const {},
       ),
     );
+  });
+  tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+  test(
+    'OpenCode discovery filters rows and persisted metadata identically',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var discoveryAttempts = 0;
+      var discoveryBody = '';
+      late String method;
+      late String path;
+      late Map<String, String> headers;
+      server.listen((request) async {
+        discoveryAttempts++;
+        method = request.method;
+        path = request.uri.path;
+        headers = {};
+        request.headers.forEach((name, values) {
+          headers[name.toLowerCase()] = values.join(',');
+        });
+        discoveryBody = await utf8.decoder.bind(request).join();
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'data': [
+              {'id': 'big-pickle', 'context_length': 1234},
+              {'id': 'sample-free'},
+              {'id': 'big-pickle', 'context_length': 1234},
+              {'id': 'sample-free'},
+              {'id': ''},
+              {'id': 'BIG-PICKLE'},
+              {'id': 'SAMPLE-FREE'},
+              {'id': 'sample-free-extra'},
+              {'id': 'almostfree'},
+              {'id': 'deepseek-v4-flash-free'},
+            ],
+          }),
+        );
+        await request.response.close();
+      });
+      final cfg = ProviderConfig.defaultsFor('opencode free');
+      await ModelListMetadataCache.instance.clearProvider(cfg.id);
+
+      final models = await HttpOverrides.runZoned(
+        () => ProviderManager.listModels(cfg),
+        createHttpClient: _OfficialLoopback(server.port).createHttpClient,
+      );
+
+      final ids = models.map((model) => model.id).toList();
+      expect(ids, ['big-pickle', 'sample-free']);
+      expect(ids, isNot(contains('deepseek-v4-flash-free')));
+      expect(discoveryBody, isEmpty);
+      expect(discoveryAttempts, 1);
+      expect(method, 'GET');
+      expect(path, '/inference/v1/models');
+      expect(headers['content-type'], contains('application/json'));
+      expect(headers['authorization'], 'Bearer public');
+      expect(headers['x-opencode-session'], isNotEmpty);
+      expect(headers['x-opencode-session-id'], headers['x-opencode-session']);
+      expect(headers['x-session-affinity'], headers['x-opencode-session']);
+      expect(headers['x-session-id'], headers['x-opencode-session']);
+      expect(
+        ModelListMetadataCache.instance.lookup(cfg, 'deepseek-v4-flash-free'),
+        isNull,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(
+        BusinessKeyRegistry.modelListMetadataCacheKey,
+      );
+      expect(raw, isNotNull, reason: 'stored keys: ${prefs.getKeys()}');
+      final stored = jsonDecode(raw!) as Map;
+      final provider = stored[cfg.id] as Map;
+      final persisted = provider['models'] as Map;
+      expect(persisted.keys.toList(), ids);
+      expect((persisted['big-pickle'] as Map)['context_window'], 1234);
+    },
+  );
+
+  test(
+    'malformed and overloaded OpenCode discovery does not retry or seed',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var attempts = 0;
+      var malformed = true;
+      server.listen((request) async {
+        attempts++;
+        expect(await utf8.decoder.bind(request).join(), isEmpty);
+        request.response.headers.contentType = ContentType.json;
+        if (malformed) {
+          request.response.write(jsonEncode({'data': 'not-a-list'}));
+        } else {
+          request.response.statusCode = HttpStatus.tooManyRequests;
+          request.response.write('overloaded');
+        }
+        await request.response.close();
+      });
+      final cfg = ProviderConfig.defaultsFor('OPENCODE FREE');
+      await ModelListMetadataCache.instance.clearProvider(cfg.id);
+
+      await HttpOverrides.runZoned(() async {
+        await expectLater(
+          ProviderManager.listModels(cfg),
+          throwsFormatException,
+        );
+        malformed = false;
+        await expectLater(
+          ProviderManager.listModels(cfg),
+          throwsA(
+            isA<HttpException>().having(
+              (error) => error.message,
+              'message',
+              contains('HTTP 429'),
+            ),
+          ),
+        );
+      }, createHttpClient: _OfficialLoopback(server.port).createHttpClient);
+
+      expect(attempts, 2);
+      expect(ModelListMetadataCache.instance.lookup(cfg, 'big-pickle'), isNull);
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(
+        BusinessKeyRegistry.modelListMetadataCacheKey,
+      );
+      final stored = raw == null ? <String, dynamic>{} : jsonDecode(raw) as Map;
+      expect(stored[cfg.id], isNull);
+    },
+  );
+
+  test('OpenRouter discovery preserves its previous header behavior', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    late Map<String, String> headers;
+    server.listen((request) async {
+      if (request.uri.path == '/api/v1/models') {
+        headers = {};
+        request.headers.forEach((name, values) {
+          headers[name.toLowerCase()] = values.join(',');
+        });
+      }
+      expect(await utf8.decoder.bind(request).join(), isEmpty);
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode({'data': []}));
+      await request.response.close();
+    });
+    final cfg = ProviderConfig(
+      id: 'OpenRouter',
+      name: 'OpenRouter',
+      enabled: true,
+      apiKey: 'router-key',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      providerType: ProviderKind.openai,
+      customHeaders: const [
+        {'name': 'X-Custom', 'value': 'kept'},
+      ],
+    );
+
+    await HttpOverrides.runZoned(
+      () => ProviderManager.listModels(cfg),
+      createHttpClient: _OfficialLoopback(server.port).createHttpClient,
+    );
+
+    expect(headers['authorization'], 'Bearer router-key');
+    expect(headers['x-custom'], 'kept');
+    expect(headers['http-referer'], isNull);
+    expect(headers['x-openrouter-title'], isNull);
+    expect(headers['x-openrouter-categories'], isNull);
+    expect(headers['x-opencode-session'], isNull);
+  });
+
+  test('a custom provider at the OpenCode URL remains unfiltered', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    late Map<String, String> headers;
+    server.listen((request) async {
+      headers = {};
+      request.headers.forEach((name, values) {
+        headers[name.toLowerCase()] = values.join(',');
+      });
+      expect(await utf8.decoder.bind(request).join(), isEmpty);
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(
+        jsonEncode({
+          'data': [
+            {'id': 'deepseek-v4-flash-free'},
+            {'id': 'BIG-PICKLE'},
+            {'id': 'sample-free-extra'},
+            {'id': 'ordinary'},
+          ],
+        }),
+      );
+      await request.response.close();
+    });
+    final cfg = ProviderConfig(
+      id: 'OpenCode Free custom',
+      name: 'Custom',
+      enabled: true,
+      apiKey: 'custom-key',
+      baseUrl: 'https://opencode.ai/inference/v1',
+      providerType: ProviderKind.openai,
+    );
+
+    final models = await HttpOverrides.runZoned(
+      () => ProviderManager.listModels(cfg),
+      createHttpClient: _OfficialLoopback(server.port).createHttpClient,
+    );
+
+    expect(models.map((model) => model.id), [
+      'deepseek-v4-flash-free',
+      'BIG-PICKLE',
+      'sample-free-extra',
+      'ordinary',
+    ]);
+    expect(headers['authorization'], 'Bearer custom-key');
+    expect(headers['x-opencode-session'], isNull);
   });
 
   test(

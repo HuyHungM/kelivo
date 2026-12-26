@@ -12,6 +12,30 @@ import 'package:Kelivo/core/services/sandbox/mirror_speed_test.dart';
 
 import '../../../support/business_test_harness.dart';
 
+class _StalledBodyClient extends http.BaseClient {
+  _StalledBodyClient({this.status = 206});
+
+  final int status;
+  final bodies = <StreamController<List<int>>>[];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.method == 'HEAD') {
+      return http.StreamedResponse(const Stream.empty(), 405);
+    }
+    final body = StreamController<List<int>>();
+    bodies.add(body);
+    return http.StreamedResponse(body.stream, status);
+  }
+
+  @override
+  void close() {
+    for (final body in bodies) {
+      unawaited(body.close());
+    }
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -19,6 +43,7 @@ void main() {
 
   setUp(() async {
     env = EnvironmentProvider(preferences: createBusinessTestPreferences());
+    addTearDown(env.dispose);
     await env.loaded;
     await env.setState(const EnvironmentState(arch: 'arm64'));
   });
@@ -248,6 +273,60 @@ void main() {
     expect(emitted.first, isNot('pip.official'));
     expect(emitted.contains('pip.official'), isTrue);
   });
+
+  test('a stalled rootfs mirror body is detached after timeout', () async {
+    final client = _StalledBodyClient();
+    addTearDown(client.close);
+    final result = await MirrorSpeedTest(client: client).probe([
+      Uri.parse('https://mirror.example/image.tar.gz'),
+    ], timeout: const Duration(milliseconds: 20));
+    expect(result.single.error, isA<TimeoutException>());
+    expect(client.bodies.single.hasListener, isFalse);
+  });
+
+  test(
+    'a rejected rootfs probe releases the body without waiting for a byte',
+    () async {
+      final client = _StalledBodyClient(status: 403);
+      addTearDown(client.close);
+      final result = await MirrorSpeedTest(client: client).probe([
+        Uri.parse('https://mirror.example/image.tar.gz'),
+      ], timeout: const Duration(milliseconds: 20));
+      expect(result.single.error, 'HTTP 403');
+      expect(client.bodies.single.hasListener, isFalse);
+    },
+  );
+
+  test('stalled mirror fallback bodies are detached after timeouts', () async {
+    final client = _StalledBodyClient();
+    addTearDown(client.close);
+    final results = await service(
+      client: client,
+      timeout: const Duration(milliseconds: 20),
+    ).probeCategory(MirrorCategory.npm).toList();
+    expect(results, hasLength(4));
+    expect(results.every((item) => item.timedOut), isTrue);
+    expect(client.bodies, hasLength(results.length));
+    expect(client.bodies.where((body) => body.hasListener), isEmpty);
+  });
+
+  test(
+    'cancelling a mirror probe detaches every active fallback body',
+    () async {
+      final client = _StalledBodyClient();
+      addTearDown(client.close);
+      final token = MirrorCancelToken();
+      final results = service(
+        client: client,
+      ).probeCategory(MirrorCategory.npm, cancelToken: token).toList();
+      await pumpEventQueue();
+      expect(client.bodies.where((body) => body.hasListener), hasLength(4));
+      token.cancel();
+      expect(await results, isEmpty);
+      await pumpEventQueue();
+      expect(client.bodies.where((body) => body.hasListener), isEmpty);
+    },
+  );
 
   test('probe times out a hung candidate', () async {
     final client = MockClient((request) async {

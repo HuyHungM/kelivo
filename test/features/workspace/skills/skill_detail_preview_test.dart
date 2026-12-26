@@ -126,20 +126,17 @@ void main() {
 
   Future<void> pumpDetail(
     WidgetTester tester, {
-    bool desktop = false,
+    bool wide = false,
     Brightness brightness = Brightness.light,
     String? skillId,
   }) async {
-    tester.view.physicalSize = desktop
+    tester.view.physicalSize = wide
         ? const Size(1280, 800)
         : const Size(400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final detail = SkillDetailView(
-      skillId: skillId ?? skill.record.id,
-      dialog: desktop,
-    );
+    final detail = SkillDetailView(skillId: skillId ?? skill.record.id);
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -153,13 +150,7 @@ void main() {
           locale: const Locale('zh'),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: desktop
-              ? Scaffold(
-                  body: Center(
-                    child: SizedBox(width: 720, height: 640, child: detail),
-                  ),
-                )
-              : detail,
+          home: detail,
         ),
       ),
     );
@@ -169,8 +160,8 @@ void main() {
   AppLocalizations localizations(WidgetTester tester) =>
       AppLocalizations.of(tester.element(find.byType(SkillDetailView)))!;
 
-  for (final desktop in [false, true]) {
-    testWidgets('skill preview owns a table selection area: desktop=$desktop', (
+  for (final wide in [false, true]) {
+    testWidgets('skill preview owns a table selection area: wide=$wide', (
       tester,
     ) async {
       file.replace(
@@ -189,7 +180,7 @@ void main() {
         () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
       );
       await IOOverrides.runWithIOOverrides(() async {
-        await pumpDetail(tester, desktop: desktop);
+        await pumpDetail(tester, wide: wide);
         await tester.pumpAndSettle();
         final region = tester.state<SelectableRegionState>(
           find.byType(SelectableRegion),
@@ -237,15 +228,15 @@ void main() {
     });
   }
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     for (final brightness in Brightness.values) {
-      testWidgets('oversized file hint: desktop=$desktop, $brightness', (
+      testWidgets('oversized file hint: wide=$wide, $brightness', (
         tester,
       ) async {
         file.replace('界' * 40000);
         expect(utf8.decode(file.bytes).length, lessThan(_limit));
         await IOOverrides.runWithIOOverrides(() async {
-          await pumpDetail(tester, desktop: desktop, brightness: brightness);
+          await pumpDetail(tester, wide: wide, brightness: brightness);
           await tester.pumpAndSettle();
           final l10n = localizations(tester);
           final hint = find.text(
@@ -292,8 +283,8 @@ void main() {
     }, _SkillFileOverrides([file]));
   });
 
-  for (final desktop in [false, true]) {
-    testWidgets('long preview retains full tables and state: desktop=$desktop', (
+  for (final wide in [false, true]) {
+    testWidgets('long preview retains full tables and state: wide=$wide', (
       tester,
     ) async {
       file.replace(
@@ -308,7 +299,7 @@ void main() {
       );
       await IOOverrides.runWithIOOverrides(() async {
         Finder row(String label) => find.text(label, findRichText: true);
-        await pumpDetail(tester, desktop: desktop);
+        await pumpDetail(tester, wide: wide);
         await tester.pumpAndSettle();
         expect(
           markdownParagraph(tester, 'End of the skill').text.toPlainText(),
@@ -349,44 +340,43 @@ void main() {
     });
   }
 
-  for (final desktop in [false, true]) {
-    testWidgets(
-      'edited skill survives a math setting toggle: desktop=$desktop',
-      (tester) async {
-        const original = r'Original $x$';
-        file.replace(original);
-        await IOOverrides.runWithIOOverrides(() async {
-          await pumpDetail(tester, desktop: desktop);
-          await tester.pumpAndSettle();
-          final state = tester.state(find.byType(MarkstreamView));
-          expect(find.byType(Math), findsOneWidget);
+  for (final wide in [false, true]) {
+    testWidgets('edited skill survives a math setting toggle: wide=$wide', (
+      tester,
+    ) async {
+      const original = r'Original $x$';
+      file.replace(original);
+      await IOOverrides.runWithIOOverrides(() async {
+        await pumpDetail(tester, wide: wide);
+        await tester.pumpAndSettle();
+        final state = tester.state(find.byType(MarkstreamView));
+        expect(find.byType(Math), findsOneWidget);
 
-          file.replace('$original appended');
-          await service.updateBody(skill.record.id, utf8.decode(file.bytes));
-          await tester.pumpAndSettle();
-          expect(find.byType(Math), findsOneWidget);
-          expect(tester.state(find.byType(MarkstreamView)), same(state));
-          await tester.runAsync(() => settings.setEnableDollarLatex(false));
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          expect(find.byType(Math), findsNothing);
-          expect(tester.state(find.byType(MarkstreamView)), same(state));
-          expect(
-            markdownParagraphs(tester).map((text) => text.text.toPlainText()),
-            contains('$original appended'),
-          );
-          await tester.runAsync(() => settings.setEnableDollarLatex(true));
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          expect(find.byType(Math), findsOneWidget);
-          expect(tester.state(find.byType(MarkstreamView)), same(state));
-          expect(file.reads, 2);
-          await tester.pumpWidget(const SizedBox.shrink());
-        }, _SkillFileOverrides([file]));
-      },
-    );
+        file.replace('$original appended');
+        await service.updateBody(skill.record.id, utf8.decode(file.bytes));
+        await tester.pumpAndSettle();
+        expect(find.byType(Math), findsOneWidget);
+        expect(tester.state(find.byType(MarkstreamView)), same(state));
+        await tester.runAsync(() => settings.setEnableDollarLatex(false));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(Math), findsNothing);
+        expect(tester.state(find.byType(MarkstreamView)), same(state));
+        expect(
+          markdownParagraphs(tester).map((text) => text.text.toPlainText()),
+          contains('$original appended'),
+        );
+        await tester.runAsync(() => settings.setEnableDollarLatex(true));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(Math), findsOneWidget);
+        expect(tester.state(find.byType(MarkstreamView)), same(state));
+        expect(file.reads, 2);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }, _SkillFileOverrides([file]));
+    });
 
-    testWidgets('skill preview keeps cross-paragraph math: desktop=$desktop', (
+    testWidgets('skill preview keeps cross-paragraph math: wide=$wide', (
       tester,
     ) async {
       file.replace(
@@ -395,7 +385,7 @@ void main() {
         r'$$',
       );
       await IOOverrides.runWithIOOverrides(() async {
-        await pumpDetail(tester, desktop: desktop);
+        await pumpDetail(tester, wide: wide);
         await tester.pumpAndSettle();
         expect(find.byType(Math), findsOneWidget);
 

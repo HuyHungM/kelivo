@@ -409,10 +409,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.macOS,
-    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(

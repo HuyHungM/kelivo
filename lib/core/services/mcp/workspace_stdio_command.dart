@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:uuid/uuid.dart';
 import '../workspace/workspace_runtime.dart';
 import 'stdio_arguments.dart';
@@ -35,7 +36,11 @@ Future<void> requireWorkspaceStdioCommand({
       if (event is CommandExited) exit = event;
     }
   } catch (_) {
-    await runtime.cancel(id);
+    try {
+      await runtime.cancel(id);
+    } catch (_) {
+      debugPrint('Failed to stop the workspace STDIO probe during cleanup');
+    }
     rethrow;
   }
   if (isCancelled()) throw StateError('STDIO startup cancelled');

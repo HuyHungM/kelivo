@@ -187,17 +187,17 @@ class TerminalSession {
 
   /// Types [text] into the shell input line (no trailing newline).
   void appendInput(String text) {
-    if (text.isEmpty || exited) return;
+    if (text.isEmpty || exited || _closed) return;
     terminal.textInput(text);
   }
 
   void sendText(String text) {
-    if (text.isEmpty || exited) return;
+    if (text.isEmpty || exited || _closed) return;
     terminal.textInput(text);
   }
 
   void sendKey(TerminalKey key, {bool applyModifiers = true}) {
-    if (exited) return;
+    if (exited || _closed) return;
     final ctrl = applyModifiers && ctrlModifier;
     final alt = applyModifiers && altModifier;
     terminal.keyInput(key, ctrl: ctrl, alt: alt);
@@ -207,7 +207,7 @@ class TerminalSession {
   }
 
   void pasteText(String text) {
-    if (text.isEmpty || exited) return;
+    if (text.isEmpty || exited || _closed) return;
     terminal.paste(text);
   }
 
@@ -235,12 +235,21 @@ class TerminalSession {
   Future<void> dispose() async {
     if (_closed) return;
     _closed = true;
-    await _outputSub?.cancel();
+    terminal.onOutput = null;
+    terminal.onResize = null;
+    final output = _outputSub;
     _outputSub = null;
+    try {
+      await output?.cancel();
+    } catch (error, stack) {
+      debugPrint('Terminal output cancellation failed: $error\n$stack');
+    }
     _closeUtf8Sink();
     try {
       await pty.close();
-    } catch (_) {}
+    } catch (error, stack) {
+      debugPrint('Terminal PTY close failed: $error\n$stack');
+    }
     if (!_openUrls.isClosed) {
       await _openUrls.close();
     }
@@ -367,17 +376,7 @@ class TerminalSessionManager extends ChangeNotifier {
     }
     final terminal = Terminal(
       maxLines: 10000,
-      platform: defaultTargetPlatform == TargetPlatform.iOS
-          ? TerminalTargetPlatform.ios
-          : defaultTargetPlatform == TargetPlatform.android
-          ? TerminalTargetPlatform.android
-          : defaultTargetPlatform == TargetPlatform.macOS
-          ? TerminalTargetPlatform.macos
-          : defaultTargetPlatform == TargetPlatform.windows
-          ? TerminalTargetPlatform.windows
-          : defaultTargetPlatform == TargetPlatform.linux
-          ? TerminalTargetPlatform.linux
-          : TerminalTargetPlatform.unknown,
+      platform: TerminalTargetPlatform.android,
     );
     final rawTitle = (title != null && title.isNotEmpty)
         ? title
@@ -403,7 +402,9 @@ class TerminalSessionManager extends ChangeNotifier {
       conversationId: conversationId,
       workspaceId: workspaceId,
       fontSize: clampTerminalFontSize(defaultFontSize),
-      onChanged: notifyListeners,
+      onChanged: () {
+        if (!_disposed) notifyListeners();
+      },
       openUrlController: openUrls,
     );
 
@@ -415,10 +416,13 @@ class TerminalSessionManager extends ChangeNotifier {
 
     terminal.onOutput = (data) {
       final payload = _applyStickyModifiers(session, data);
-      if (payload.isEmpty || session.exited) return;
+      if (payload.isEmpty || session.isClosed || session.exited || _disposed) {
+        return;
+      }
       unawaited(pty.write(Uint8List.fromList(utf8.encode(payload))));
     };
     terminal.onResize = (width, height, pixelWidth, pixelHeight) {
+      if (session.isClosed || _disposed) return;
       unawaited(pty.resize(width, height));
     };
 
@@ -427,6 +431,7 @@ class TerminalSessionManager extends ChangeNotifier {
     ).startChunkedConversion(_TerminalWriteSink(terminal));
     session._outputSub = pty.output.listen(
       (bytes) {
+        if (session.isClosed || _disposed) return;
         final filtered = interceptor.process(bytes);
         if (filtered.isEmpty) return;
         session._utf8Sink?.add(filtered);
@@ -452,8 +457,19 @@ class TerminalSessionManager extends ChangeNotifier {
 
     _sessions.add(session);
     await _syncWakelock();
+    if (_disposed ||
+        session.isClosed ||
+        !identical(byId(session.id), session)) {
+      await session.dispose();
+      throw StateError('terminal_session_closed');
+    }
     notifyListeners();
 
+    if (_disposed ||
+        session.isClosed ||
+        !identical(byId(session.id), session)) {
+      throw StateError('terminal_session_closed');
+    }
     if (initialCommand != null && initialCommand.isNotEmpty) {
       session.appendInput(initialCommand);
     }
@@ -466,7 +482,7 @@ class TerminalSessionManager extends ChangeNotifier {
     final session = _sessions.removeAt(index);
     await session.dispose();
     await _syncWakelock();
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> closeAll() async {
@@ -476,7 +492,7 @@ class TerminalSessionManager extends ChangeNotifier {
       await session.dispose();
     }
     await _syncWakelock();
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   void rename(String id, String title) {
@@ -539,13 +555,22 @@ class TerminalSessionManager extends ChangeNotifier {
   }
 
   Future<void> _syncWakelock() async {
-    final should = _sessions.isNotEmpty;
+    final should = !_disposed && _sessions.isNotEmpty;
     if (should == _wakelockOn) return;
     _wakelockOn = should;
+    await _applyWakelock(should);
+  }
+
+  Future<void> _applyWakelock(bool applied) async {
     try {
-      await _setWakelock(should);
+      await _setWakelock(applied);
     } catch (error, stack) {
       debugPrint('Terminal wakelock failed: $error\n$stack');
+    }
+    final desired = !_disposed && _sessions.isNotEmpty;
+    if (desired != applied) {
+      _wakelockOn = desired;
+      await _applyWakelock(desired);
     }
   }
 
@@ -576,11 +601,7 @@ class TerminalSessionManager extends ChangeNotifier {
     _sessions.clear();
     if (_wakelockOn) {
       _wakelockOn = false;
-      unawaited(
-        _setWakelock(false).catchError((Object error, StackTrace stack) {
-          debugPrint('Terminal wakelock failed: $error\n$stack');
-        }),
-      );
+      unawaited(_applyWakelock(false));
     }
     super.dispose();
   }

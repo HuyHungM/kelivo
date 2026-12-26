@@ -19,30 +19,13 @@ final class DeviceStorageProbe {
   @visibleForTesting
   static Future<int?> Function()? debugOverride;
 
-  /// Keeps [path] out of the platform's cloud backup.
-  ///
-  /// On iOS the native app excludes its Documents and Library roots at launch
-  /// and foreground activation. Local snapshot directories also carry their
-  /// own exclusion so standalone copies retain the same backup policy.
-  /// Android needs nothing here: the manifest disables backup entirely.
-  ///
-  /// Best effort. A platform that cannot do it simply keeps backing the path
-  /// up. System backup exclusion is advisory and cannot remove older backups.
-  static Future<void> excludeFromCloudBackup(String path) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
-    try {
-      await _channel.invokeMethod<void>('excludeFromBackup', {'path': path});
-    } catch (_) {}
-  }
+  /// Android's manifest disables system cloud backup for the app.
+  static Future<void> excludeFromCloudBackup(String path) async {}
 
   static Future<int?> freeBytes() async {
     final override = debugOverride;
     if (override != null) return override();
-    if (kIsWeb) return null;
-    if (defaultTargetPlatform != TargetPlatform.iOS &&
-        defaultTargetPlatform != TargetPlatform.android) {
-      return null;
-    }
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
     try {
       final value = await _channel.invokeMethod<Object?>('freeBytes');
       if (value is! int) return null;

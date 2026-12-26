@@ -196,6 +196,19 @@ void main() {
     reloaded.dispose();
   });
 
+  test('failed native busy reset still releases the screen lock', () async {
+    workspace.freeBytes = 8 * 1024 * 1024 * 1024;
+    workspace.rejectBusyReset = true;
+    final installer = buildInstaller(servingTarball());
+    await installer.install();
+    expect(env.state.phase, EnvironmentPhase.ready);
+    expect(workspace.busyCalls, [true, false]);
+    expect(workspace.keepScreenOnCalls, [true, false]);
+    workspace.rejectBusyReset = false;
+    await installer.reset();
+    expect(env.state.phase, EnvironmentPhase.notInstalled);
+  });
+
   test('happy path installs rootfs and writes version file', () async {
     workspace.freeBytes = 8 * 1024 * 1024 * 1024;
     final installer = buildInstaller(servingTarball());
@@ -311,6 +324,78 @@ void main() {
     expect(env.state.phase, EnvironmentPhase.error);
     expect(env.state.errorMessage, EnvironmentError.insufficientDisk);
   });
+
+  test(
+    'cancellation during freeSpace skips selection and preserves resumable data',
+    () async {
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      workspace.freeBytes = 8 * 1024 * 1024 * 1024;
+      workspace.onFreeSpace = () {
+        entered.complete();
+        return release.future;
+      };
+      final requests = <http.BaseRequest>[];
+      final installer = buildInstaller(servingTarball(onRequest: requests.add));
+      await installer.downloadsDir.create(recursive: true);
+      final part = File(
+        p.join(
+          installer.downloadsDir.path,
+          '${installer.source.tarballFileName('arm64')}.part',
+        ),
+      );
+      final origin = File('${part.path}.url');
+      await part.writeAsBytes([1, 2, 3]);
+      await origin.writeAsString('https://previous.test/image.tar.gz');
+      final installing = installer.install();
+      try {
+        await entered.future.timeout(const Duration(seconds: 3));
+        expect(env.state.phase, EnvironmentPhase.downloading);
+        await installer.cancel();
+      } finally {
+        release.complete();
+        await installing.timeout(const Duration(seconds: 3));
+      }
+      expect(requests, isEmpty);
+      expect(await part.readAsBytes(), [1, 2, 3]);
+      expect(await origin.readAsString(), 'https://previous.test/image.tar.gz');
+      expect(env.state.phase, EnvironmentPhase.error);
+      expect(env.state.errorMessage, EnvironmentError.cancelled);
+      expect(workspace.busyCalls, [true, false]);
+      expect(workspace.keepScreenOnCalls, [true, false]);
+    },
+  );
+
+  test(
+    'cancelling a stalled archive probe detaches it before download',
+    () async {
+      workspace.freeBytes = 8 * 1024 * 1024 * 1024;
+      final started = Completer<void>();
+      final probe = StreamController<List<int>>(onListen: started.complete);
+      final download = Completer<void>();
+      final installer = buildInstaller(
+        _SlowTarballClient(
+          tarball: tarball,
+          digest: digest,
+          onDownload: download,
+          probe: probe.stream,
+        ),
+      );
+      final installing = installer.install();
+      await started.future.timeout(const Duration(seconds: 3));
+      try {
+        await installer.cancel();
+        await pumpEventQueue();
+        expect(probe.hasListener, isFalse);
+      } finally {
+        await probe.close();
+        await installing;
+      }
+      expect(download.isCompleted, isFalse);
+      expect(env.state.errorMessage, EnvironmentError.cancelled);
+      expect(workspace.keepScreenOnCalls, [true, false]);
+    },
+  );
 
   test('cancel mid-download', () async {
     workspace.freeBytes = 8 * 1024 * 1024 * 1024;
@@ -940,7 +1025,9 @@ class _WorkspaceHarness {
   Map<String, Object?>? patchArgs;
   final deletePaths = <String>[];
   Future<void> Function(String path)? deleteDirectory;
+  Future<void> Function()? onFreeSpace;
   bool rejectKeepScreenOn = false;
+  bool rejectBusyReset = false;
   bool rejectStop = false;
 
   void install() {
@@ -969,6 +1056,7 @@ class _WorkspaceHarness {
             'reason': probeReason,
           };
         case 'freeSpace':
+          await onFreeSpace?.call();
           return <String, Object?>{
             'freeBytes': freeBytes,
             'totalBytes': freeBytes * 2,
@@ -979,7 +1067,7 @@ class _WorkspaceHarness {
           return sha256.convert(await File(path).readAsBytes()).toString();
         case 'setEnvironmentBusy':
           busyCalls.add((call.arguments as Map)['busy'] == true);
-          if (busyCalls.last && rejectStop) {
+          if (busyCalls.last ? rejectStop : rejectBusyReset) {
             throw PlatformException(code: 'workspace');
           }
           return null;
@@ -1045,11 +1133,13 @@ class _SlowTarballClient extends http.BaseClient {
     required this.tarball,
     required this.digest,
     required this.onDownload,
+    this.probe,
   });
 
   final List<int> tarball;
   final String digest;
   final Completer<void> onDownload;
+  final Stream<List<int>>? probe;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -1067,7 +1157,7 @@ class _SlowTarballClient extends http.BaseClient {
     final range = request.headers['range'] ?? request.headers['Range'];
     if (range == 'bytes=0-1023') {
       return http.StreamedResponse(
-        Stream<List<int>>.value(tarball.take(8).toList()),
+        probe ?? Stream<List<int>>.value(tarball.take(8).toList()),
         206,
         contentLength: 8,
       );

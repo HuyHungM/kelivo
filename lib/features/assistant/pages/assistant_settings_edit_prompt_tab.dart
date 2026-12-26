@@ -134,54 +134,11 @@ class _PromptTabState extends State<_PromptTab> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       ),
-      builder: (_) => _ExpandedSystemPromptEditor(
-        initial: initial,
-        save: save,
-        desktop: false,
-      ),
-    );
-  }
-
-  Future<void> _showSystemPromptDesktopDialog(
-    String initial,
-    Future<void> Function(SystemPromptDraft) save,
-  ) {
-    return showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'system-prompt-editor',
-      barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.12),
-      pageBuilder: (ctx, _, __) {
-        return _ExpandedSystemPromptEditor(
-          initial: initial,
-          save: save,
-          desktop: true,
-        );
-      },
-      transitionBuilder: (ctx, anim, _, child) {
-        final curved = CurvedAnimation(
-          parent: anim,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
-        );
-        return FadeTransition(
-          opacity: curved,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.98, end: 1.0).animate(curved),
-            child: child,
-          ),
-        );
-      },
+      builder: (_) => _ExpandedSystemPromptEditor(initial: initial, save: save),
     );
   }
 
   Future<void> _openSystemPromptEditor() async {
-    final platform = Theme.of(context).platform;
-    final bool isDesktop =
-        kIsWeb ||
-        platform == TargetPlatform.macOS ||
-        platform == TargetPlatform.linux ||
-        platform == TargetPlatform.windows;
     final revision = _session.revision;
     final initial = await _prompt.snapshot();
     if (!mounted || revision != _session.revision) return;
@@ -200,11 +157,7 @@ class _PromptTabState extends State<_PromptTab> {
       }
     }
 
-    if (isDesktop) {
-      await _showSystemPromptDesktopDialog(initial, save);
-    } else {
-      await _showSystemPromptMobileSheet(initial, save);
-    }
+    await _showSystemPromptMobileSheet(initial, save);
   }
 
   Future<void> _onAppendCurrentTimeChanged(bool enabled) async {
@@ -622,15 +575,8 @@ class _PromptTabState extends State<_PromptTab> {
     Widget presetCard() {
       final a = ap.getById(widget.assistantId)!;
       final items = a.presetMessages;
-      final isDesktop =
-          Theme.of(context).platform == TargetPlatform.macOS ||
-          Theme.of(context).platform == TargetPlatform.linux ||
-          Theme.of(context).platform == TargetPlatform.windows;
-
       Widget dragWrapper({required int index, required Widget child}) {
-        return isDesktop
-            ? ReorderableDragStartListener(index: index, child: child)
-            : ReorderableDelayedDragStartListener(index: index, child: child);
+        return ReorderableDelayedDragStartListener(index: index, child: child);
       }
 
       Widget headerButtons() {
@@ -1249,11 +1195,9 @@ class _ExpandedSystemPromptEditor extends StatefulWidget {
   const _ExpandedSystemPromptEditor({
     required this.initial,
     required this.save,
-    required this.desktop,
   });
   final String initial;
   final Future<void> Function(SystemPromptDraft) save;
-  final bool desktop;
   @override
   State<_ExpandedSystemPromptEditor> createState() =>
       _ExpandedSystemPromptEditorState();
@@ -1298,12 +1242,9 @@ class _ExpandedSystemPromptEditorState
     child: GestureDetector(
       // The sheet's outer drag dismisses its route directly. Own the drag
       // only while saving, when back and the editor controls are also locked.
-      onVerticalDragStart: _saving && !widget.desktop ? (_) {} : null,
+      onVerticalDragStart: _saving ? (_) {} : null,
       behavior: HitTestBehavior.opaque,
-      child: AbsorbPointer(
-        absorbing: _saving,
-        child: widget.desktop ? _desktop(context) : _mobile(context),
-      ),
+      child: AbsorbPointer(absorbing: _saving, child: _mobile(context)),
     ),
   );
 
@@ -1322,7 +1263,7 @@ class _ExpandedSystemPromptEditorState
       color: Theme.of(context).colorScheme.primary,
       onTap: _save,
       dense: true,
-      enableHover: widget.desktop,
+      enableHover: false,
     );
   }
 
@@ -1377,107 +1318,6 @@ class _ExpandedSystemPromptEditorState
       ),
     );
   }
-
-  Widget _desktop(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Center(
-      child: Material(
-        type: MaterialType.transparency,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 860, maxHeight: 660),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: context.overlaySurface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: cs.outlineVariant.withValues(
-                  alpha: isDark ? 0.22 : 0.18,
-                ),
-              ),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 12, 6),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            l10n.assistantEditSystemPromptTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: AppFontWeights.emphasis,
-                            ),
-                          ),
-                        ),
-                        _HoverTextButton(
-                          label: MaterialLocalizations.of(
-                            context,
-                          ).closeButtonLabel,
-                          color: cs.onSurface,
-                          onTap: () => Navigator.of(context).maybePop(),
-                          dense: true,
-                        ),
-                      ],
-                    ),
-                  ),
-                  Divider(
-                    height: 1,
-                    thickness: 0.6,
-                    color: cs.outlineVariant.withValues(alpha: 0.14),
-                  ),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: context.appColors.surfaceFill,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: cs.outlineVariant.withValues(alpha: 0.2),
-                          ),
-                        ),
-                        child: SystemPromptEditor(
-                          draft: _controller,
-                          readOnly: _saving,
-                          expanded: true,
-                          decoration: InputDecoration(
-                            hintText: l10n.assistantEditSystemPromptHint,
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              14,
-                              14,
-                              14,
-                              14,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: _saveButton(context),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _HoverPillButton extends StatefulWidget {
@@ -1487,10 +1327,12 @@ class _HoverPillButton extends StatefulWidget {
     required this.label,
     required this.onTap,
   });
+
   final IconData icon;
   final Color color;
   final String label;
   final VoidCallback onTap;
+
   @override
   State<_HoverPillButton> createState() => _HoverPillButtonState();
 }
@@ -1498,6 +1340,7 @@ class _HoverPillButton extends StatefulWidget {
 class _HoverPillButtonState extends State<_HoverPillButton> {
   bool _hover = false;
   bool _press = false;
+
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
@@ -1551,11 +1394,7 @@ Future<void> _showEditPresetDialog(
   final l10n = AppLocalizations.of(context)!;
   final cs = Theme.of(context).colorScheme;
   final controller = TextEditingController(text: m.content);
-  final platform = Theme.of(context).platform;
-  final isDesktop =
-      platform == TargetPlatform.macOS ||
-      platform == TargetPlatform.linux ||
-      platform == TargetPlatform.windows;
+
   Future<void> save() async {
     final text = controller.text.trim();
     if (text.isEmpty) return;
@@ -1569,93 +1408,6 @@ Future<void> _showEditPresetDialog(
     );
   }
 
-  if (isDesktop) {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      builder: (ctx) => Dialog(
-        backgroundColor: context.overlaySurface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.assistantEditPresetEditDialogTitle,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: AppFontWeights.emphasis,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: MaterialLocalizations.of(ctx).closeButtonTooltip,
-                      icon: const Icon(Lucide.X, size: 18),
-                      color: cs.onSurface,
-                      onPressed: () => Navigator.of(ctx).maybePop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: controller,
-                  minLines: 3,
-                  maxLines: 8,
-                  decoration: InputDecoration(
-                    hintText: m.role == 'assistant'
-                        ? l10n.assistantEditPresetInputHintAssistant
-                        : l10n.assistantEditPresetInputHintUser,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(
-                        color: cs.primary.withValues(alpha: 0.5),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    _IosButton(
-                      label: l10n.assistantEditEmojiDialogCancel,
-                      onTap: () => Navigator.of(ctx).pop(),
-                      filled: false,
-                      neutral: true,
-                      dense: true,
-                    ),
-                    const SizedBox(width: 8),
-                    _IosButton(
-                      label: l10n.assistantEditEmojiDialogSave,
-                      onTap: () async {
-                        await save();
-                        if (context.mounted) Navigator.of(ctx).pop();
-                      },
-                      filled: true,
-                      neutral: false,
-                      dense: true,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    return;
-  }
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,

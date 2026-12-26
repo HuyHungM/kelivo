@@ -1,7 +1,6 @@
 import '../../../core/services/chat/context_compression_service.dart';
 import '../services/composer_document_route.dart';
 import 'package:Kelivo/features/chat/utils/prompt_injection_selection.dart';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -57,7 +56,6 @@ class ChatInputSection extends StatelessWidget {
     required this.inputFocus,
     required this.inputController,
     required this.mediaController,
-    required this.isTablet,
     required this.isLoading,
     required this.isToolModel,
     required this.isReasoningModel,
@@ -91,7 +89,7 @@ class ChatInputSection extends StatelessWidget {
     this.onUploadFiles,
     this.onOpenBrowser,
     this.onToggleLearningMode,
-    this.onOpenWorldBook, // 新增世界书支持桌面端
+    this.onOpenWorldBook,
     this.onLongPressLearning,
     this.onClearContext,
     this.onCompressContext,
@@ -108,7 +106,6 @@ class ChatInputSection extends StatelessWidget {
   final FocusNode inputFocus;
   final TextEditingController inputController;
   final ChatInputBarController mediaController;
-  final bool isTablet;
   final bool isLoading;
 
   // Model capability checkers
@@ -210,16 +207,10 @@ class ChatInputSection extends StatelessWidget {
       _enforceModelCapabilities(context, settings, ap, a, pk, mid);
     }
 
-    final isDesktop = _isDesktopPlatform(context);
     final hasWorldBooks =
-        isTablet && context.watch<WorldBookProvider>().books.isNotEmpty;
-    final showWorkspaceButton = isDesktop && onOpenWorkspace != null;
-    final openSkills = isDesktop || isTablet ? onOpenSkills : null;
-    final showEnvChip = !isDesktop && (Platform.isAndroid || Platform.isIOS);
-    var workspaceBound = false;
-    if (showWorkspaceButton || showEnvChip) {
-      workspaceBound = _isWorkspaceBound(context);
-    }
+        onOpenWorldBook != null &&
+        context.watch<WorldBookProvider>().books.isNotEmpty;
+    final workspaceBound = _isWorkspaceBound(context);
 
     final tools = supportsModelTools
         ? _toolsState(context, a, workspaceBound)
@@ -235,10 +226,10 @@ class ChatInputSection extends StatelessWidget {
       onOpenTools: onOpenTools,
       onLongPressTools: onLongPressTools,
       onOpenWorkspace: onOpenWorkspace,
-      showWorkspaceButton: showWorkspaceButton,
+      showWorkspaceButton: onOpenWorkspace != null,
       workspaceActive: workspaceBound,
-      onOpenSkills: openSkills,
-      skillsActive: openSkills != null && _isSkillsActive(context, a),
+      onOpenSkills: onOpenSkills,
+      skillsActive: onOpenSkills != null && _isSkillsActive(context, a),
       onStop: onStop,
       modelIcon: (pk != null && mid != null)
           ? CurrentModelIcon(
@@ -280,36 +271,31 @@ class ChatInputSection extends StatelessWidget {
       showQuickPhraseButton: _hasQuickPhrases(context, a),
       onQuickPhrase: onQuickPhrase,
       onLongPressQuickPhrase: onLongPressQuickPhrase,
-      // OCR button: show on desktop for mobile layout, always check settings for tablet layout
-      showOcrButton: isTablet
-          ? (settings.ocrModelProvider != null && settings.ocrModelId != null)
-          : (isDesktop &&
-                settings.ocrModelProvider != null &&
-                settings.ocrModelId != null),
+      showOcrButton:
+          settings.ocrModelProvider != null && settings.ocrModelId != null,
       ocrActive: settings.ocrEnabled,
       onToggleOcr: onToggleOcr,
-      // Tablet-specific parameters
-      showMiniMapButton: isTablet,
-      onOpenMiniMap: isTablet ? onOpenMiniMap : null,
-      onPickCamera: isTablet ? (isDesktop ? null : onPickCamera) : null,
-      onPickPhotos: isTablet ? (isDesktop ? null : onPickPhotos) : null,
-      onUploadFiles: isTablet ? onUploadFiles : null,
-      onOpenBrowser: isTablet ? onOpenBrowser : null,
-      onToggleLearningMode: isTablet ? onToggleLearningMode : null,
+      showMiniMapButton: onOpenMiniMap != null,
+      onOpenMiniMap: onOpenMiniMap,
+      onPickCamera: onPickCamera,
+      onPickPhotos: onPickPhotos,
+      onUploadFiles: onUploadFiles,
+      onOpenBrowser: onOpenBrowser,
+      onToggleLearningMode: onToggleLearningMode,
       onOpenWorldBook: hasWorldBooks ? onOpenWorldBook : null,
-      onLongPressLearning: isTablet ? onLongPressLearning : null,
+      onLongPressLearning: onLongPressLearning,
       learningModeActive:
-          isTablet &&
+          onToggleLearningMode != null &&
           _isPromptSelectionActive(context, a, PromptSelectionKind.instruction),
       worldBookActive:
-          isTablet &&
+          hasWorldBooks &&
           _isPromptSelectionActive(context, a, PromptSelectionKind.worldBook),
-      showMoreButton: !isTablet,
-      onClearContext: isTablet ? onClearContext : null,
-      onCompressContext: isTablet ? onCompressContext : null,
+      showMoreButton: onMore != null,
+      onClearContext: onClearContext,
+      onCompressContext: onCompressContext,
       onQuickCompression: onQuickCompression,
-      onCustomCompress: isTablet ? onCustomCompress : null,
-      onContextOperations: isTablet ? onContextOperations : null,
+      onCustomCompress: onCustomCompress,
+      onContextOperations: onContextOperations,
       backgroundImageActive: backgroundImageActive,
       inputBackgroundOpacityLight: settings.chatInputBackgroundOpacityLight,
       inputBackgroundOpacityDark: settings.chatInputBackgroundOpacityDark,
@@ -326,7 +312,7 @@ class ChatInputSection extends StatelessWidget {
             conversationId: conversationId!,
             onOpen: onContextOperations!,
           ),
-        if (showEnvChip && workspaceBound)
+        if (workspaceBound)
           Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.sm,
@@ -393,13 +379,6 @@ class ChatInputSection extends StatelessWidget {
     }
   }
 
-  bool _isDesktopPlatform(BuildContext context) {
-    final platform = Theme.of(context).platform;
-    return platform == TargetPlatform.macOS ||
-        platform == TargetPlatform.windows ||
-        platform == TargetPlatform.linux;
-  }
-
   void _enforceModelCapabilities(
     BuildContext context,
     SettingsProvider settings,
@@ -413,6 +392,7 @@ class ChatInputSection extends StatelessWidget {
     final supportsTools = isToolModel(pk, mid);
     if (!supportsTools && (a?.mcpServerIds.isNotEmpty ?? false)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
         final aa = ap.currentAssistant;
         if (aa != null && aa.mcpServerIds.isNotEmpty) {
           ap.updateAssistant(aa.copyWith(mcpServerIds: const <String>[]));

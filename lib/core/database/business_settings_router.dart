@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import '../models/assistant.dart';
 import '../models/backup_encryption_algorithm.dart';
 import '../models/provider_balance_refresh_interval.dart';
+import '../models/provider_oauth.dart';
 import '../models/world_book_grouping.dart';
 import 'business_data.dart';
 
@@ -336,6 +337,7 @@ final class BusinessSettingsRouter {
     bool preserveExplicitEmptyInstructionList = false,
     Map<String, Object?>? entityRowIds,
     bool assumePreV3EmbeddingMigrationWhenVersionMissing = false,
+    bool preserveStoredProviderConflicts = false,
   }) {
     final normalized = Map<String, Object?>.from(source);
     final rowIdsByKind = _rowIdsByKind(entityRowIds, source);
@@ -356,6 +358,7 @@ final class BusinessSettingsRouter {
       entities[kind] = kind == BusinessEntityKind.provider
           ? _routeProviders(
               normalized,
+              preserveStoredProviderConflicts: preserveStoredProviderConflicts,
               normalizeLegacyEmbeddingOverrides:
                   shouldNormalizeLegacyEmbeddingOverrides,
             )
@@ -459,6 +462,7 @@ final class BusinessSettingsRouter {
   static List<BusinessEntityValue> _routeProviders(
     Map<String, Object?> source, {
     required bool normalizeLegacyEmbeddingOverrides,
+    required bool preserveStoredProviderConflicts,
   }) {
     final key = BusinessEntityKind.provider.sourceKey;
     final rawOrder = source[_providerOrderKey];
@@ -479,7 +483,18 @@ final class BusinessSettingsRouter {
           _normalizeLegacyEmbeddingOverrides(payload);
         }
         _validateEntityPayload(BusinessEntityKind.provider, payload);
-        providers[entry.key.toString()] = payload;
+        final providerKey = entry.key.toString();
+        if (!preserveStoredProviderConflicts &&
+            providerAuthConflict(
+              payload['id'] ?? payload['name'],
+              payload['oauthProvider'],
+              storageKey: providerKey,
+            )) {
+          throw const FormatException(
+            'Invalid built-in provider authentication',
+          );
+        }
+        providers[providerKey] = payload;
       }
     }
     final orderedKeys = <String>[];
@@ -964,7 +979,13 @@ final class BusinessSettingsRouter {
     }
     final oauthProvider = payload['oauthProvider'];
     if (oauthProvider != null &&
-        !{'chatgpt', 'grok', 'kimi', 'claude'}.contains(oauthProvider)) {
+        !{
+          'chatgpt',
+          'grok',
+          'kimi',
+          'claude',
+          'nous',
+        }.contains(oauthProvider)) {
       throw const FormatException('Invalid OAuth provider');
     }
     final credentials = payload['oauthCredentials'];

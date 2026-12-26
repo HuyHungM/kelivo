@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
     show RenderAbstractViewport, RenderProxySliver, SliverLayoutDimensions;
-import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -19,15 +18,11 @@ import '../../../core/services/chat/chat_service.dart';
 import '../../../core/services/haptics.dart';
 import '../../../core/services/media/media_models.dart';
 import '../../../core/services/model_spec/model_spec_resolver.dart';
-import '../../../desktop/desktop_settings_page.dart'
-    show openDesktopProviderSettings;
-import '../../../desktop/model_spec_edit_dialog.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_checkbox.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/ios_text_button.dart';
-import '../../../shared/widgets/keyboard_shortcut_hint.dart';
 import '../../../shared/widgets/model_tag_wrap.dart';
 import '../../../shared/widgets/optional_shader_mask.dart';
 import '../../../shared/widgets/plain_text_input.dart';
@@ -37,7 +32,6 @@ import '../../../shared/widgets/tip_icon.dart';
 import '../../../theme/app_font_weights.dart';
 import '../../../theme/app_semantic_colors.dart';
 import '../../../theme/palettes.dart';
-import '../../../utils/platform_utils.dart';
 import '../../../utils/provider_grouping_logic.dart';
 import '../../home/controllers/home_page_controller.dart';
 import '../../home/utils/model_display_helper.dart';
@@ -82,7 +76,6 @@ Future<ModelSelection?> showModelSelector(
   bool allowInherit = false,
   String? inheritLabel,
   String? inheritModelName,
-  bool pinInheritAction = false,
 }) => _showModelPicker<ModelSelection>(
   context,
   _ModelPicker(
@@ -93,7 +86,6 @@ Future<ModelSelection?> showModelSelector(
     allowInherit: allowInherit,
     inheritLabel: inheritLabel,
     inheritModelName: inheritModelName,
-    pinInheritAction: pinInheritAction,
     parentContext: context,
   ),
 );
@@ -117,43 +109,14 @@ Future<T?> _showModelPicker<T>(
   BuildContext context,
   _ModelPicker picker,
 ) async {
-  // Desktop shortcuts target the root dialog. On mobile, a provider page
-  // pushed over a picker needs its own picker. Use the route's storage bucket
-  // without subscribing the calling page to route changes.
-  final scope = picker.desktop
-      ? Navigator.of(context, rootNavigator: true)
-      : PageStorage.maybeOf(context) ?? Navigator.of(context);
+  // A provider page pushed over a picker needs its own picker. Use the route's
+  // storage bucket without subscribing the calling page to route changes.
+  final scope = PageStorage.maybeOf(context) ?? Navigator.of(context);
   if (_modelSelectorOpen[scope] == true) return null;
   _modelSelectorOpen[scope] = true;
   try {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final barrier = Colors.black.withValues(alpha: dark ? .54 : .30);
-    if (picker.desktop) {
-      return await showGeneralDialog<T>(
-        context: context,
-        barrierDismissible: true,
-        barrierLabel: MaterialLocalizations.of(
-          context,
-        ).modalBarrierDismissLabel,
-        barrierColor: barrier,
-        transitionDuration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 180),
-        pageBuilder: (_, _, _) => picker,
-        transitionBuilder: (_, animation, _, child) {
-          final curved = animation.drive(
-            CurveTween(curve: Curves.easeOutCubic),
-          );
-          return FadeTransition(
-            opacity: curved,
-            child: ScaleTransition(
-              scale: Tween(begin: .97, end: 1.0).animate(curved),
-              child: child,
-            ),
-          );
-        },
-      );
-    }
     return await showModalBottomSheet<T>(
       context: context,
       isScrollControlled: true,
@@ -300,7 +263,7 @@ Future<void> showModelSelectSheet(
 }
 
 class _ModelPicker extends StatefulWidget {
-  _ModelPicker({
+  const _ModelPicker({
     required BuildContext parentContext,
     this.limitProviderKey,
     this.creationSlot,
@@ -310,22 +273,13 @@ class _ModelPicker extends StatefulWidget {
     this.multiSelect,
     this.inheritLabel,
     this.inheritModelName,
-    this.pinInheritAction = false,
-  }) : onOpenProvider = ((key) {
-         if (parentContext.mounted) {
-           openDesktopProviderSettings(parentContext, key);
-         }
-       });
-
-  final bool desktop = !kIsWeb && PlatformUtils.isDesktopTarget;
+  });
   final bool allowInherit;
   final ({String title, String help, Iterable<ModelRoute> initial, int limit})?
   multiSelect;
   final String? limitProviderKey, initialProviderKey, initialModelId;
   final String? inheritLabel, inheritModelName;
-  final bool pinInheritAction;
   final CreationModelSlot? creationSlot;
-  final ValueChanged<String> onOpenProvider;
 
   @override
   State<_ModelPicker> createState() => _ModelPickerState();
@@ -333,7 +287,7 @@ class _ModelPicker extends StatefulWidget {
 
 class _ModelPickerState extends State<_ModelPicker> {
   final _search = TextEditingController();
-  late final _focus = FocusNode(onKeyEvent: _onKey);
+  final _focus = FocusNode();
   final _list = GlobalKey<_PickerListState>();
   final _dock = GlobalKey<_ProviderDockState>();
   final _rail = GlobalKey<_MobileProviderRailBodyState>();
@@ -444,7 +398,6 @@ class _ModelPickerState extends State<_ModelPicker> {
       _applyFilters();
     });
     _list.currentState?.resetPosition();
-    if (widget.desktop) _focus.requestFocus();
   }
 
   void _pick(_PickerModel model) {
@@ -521,91 +474,31 @@ class _ModelPickerState extends State<_ModelPicker> {
     return expanded;
   }
 
-  Future<void> _edit(_PickerModel model) async {
-    if (widget.desktop) {
-      await showDesktopModelSpecEditDialog(
-        context,
-        providerKey: model.providerKey,
-        modelKey: model.id,
-      );
-      if (mounted) _focus.requestFocus();
-    } else {
-      await showModelSpecEditPage(
-        context,
-        providerKey: model.providerKey,
-        modelKey: model.id,
-      );
-    }
-  }
+  Future<void> _edit(_PickerModel model) => showModelSpecEditPage(
+    context,
+    providerKey: model.providerKey,
+    modelKey: model.id,
+  );
 
   void _providerSettings(String key) {
-    if (widget.desktop) {
-      Navigator.of(context).pop();
-      widget.onOpenProvider(key);
-    } else {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ProviderDetailPage(
-            keyName: key,
-            displayName: _providers[key] ?? key,
-            initialTabIndex: 1,
-          ),
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ProviderDetailPage.forProvider(
+          context,
+          keyName: key,
+          displayName: _providers[key] ?? key,
+          initialTabIndex: 1,
         ),
-      );
-    }
-  }
-
-  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (!widget.desktop ||
-        event is KeyUpEvent ||
-        HardwareKeyboard.instance.isControlPressed ||
-        HardwareKeyboard.instance.isMetaPressed ||
-        HardwareKeyboard.instance.isAltPressed ||
-        !_search.value.composing.isCollapsed) {
-      return KeyEventResult.ignored;
-    }
-    final key = event.logicalKey;
-    if (HardwareKeyboard.instance.isShiftPressed &&
-        key != LogicalKeyboardKey.tab) {
-      return KeyEventResult.ignored;
-    }
-    final list = _list.currentState;
-    if (key == LogicalKeyboardKey.arrowDown ||
-        key == LogicalKeyboardKey.arrowUp) {
-      list?.moveHighlight(key == LogicalKeyboardKey.arrowDown ? 1 : -1);
-    } else if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter) {
-      list?.activateHighlight();
-    } else if ((key == LogicalKeyboardKey.arrowLeft ||
-            key == LogicalKeyboardKey.arrowRight) &&
-        (_search.text.isEmpty || list?.navigating == true)) {
-      list?.foldHighlight(key == LogicalKeyboardKey.arrowLeft);
-    } else if (key == LogicalKeyboardKey.tab && _checked == null) {
-      final filters = _ModelFilter.standard;
-      final step = HardwareKeyboard.instance.isShiftPressed ? -1 : 1;
-      _changeFilter(
-        filters[(filters.indexOf(_filter) + step) % filters.length],
-      );
-    } else if (key == LogicalKeyboardKey.escape) {
-      if (_search.text.isNotEmpty) {
-        _changeFilter(_filter, clearSearch: true);
-      } else {
-        Navigator.of(context).pop();
-      }
-    } else {
-      return KeyEventResult.ignored;
-    }
-    return KeyEventResult.handled;
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final desktop = widget.desktop;
     final settings = context.watch<SettingsProvider>();
-    final twoLine = !desktop && settings.mobileModelSelectorTwoLine;
+    final twoLine = settings.mobileModelSelectorTwoLine;
     final grouped = widget.limitProviderKey == null;
     final useRightRail =
-        !desktop &&
         grouped &&
         _providers.isNotEmpty &&
         settings.mobileModelSelectorRightRail;
@@ -616,7 +509,6 @@ class _ModelPickerState extends State<_ModelPicker> {
         canFold &&
         _results.sections.every((s) => folded.contains(s.providerKey));
     final toolbar = _PickerToolbar(
-      desktop: desktop,
       search: _search,
       focus: _focus,
       filter: _filter,
@@ -637,41 +529,32 @@ class _ModelPickerState extends State<_ModelPicker> {
     );
     final inherit = widget.allowInherit && _search.text.trim().isEmpty
         ? _InheritButton(
-            desktop: desktop,
             label: widget.inheritLabel ?? l10n.modelSelectSheetFollowAssistant,
             model: widget.inheritModelName,
           )
         : null;
-    final pinned = desktop && widget.pinInheritAction && inherit != null;
-    final header = _checked != null || pinned
+    final header = _checked != null
         ? Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_checked != null)
-                _ModelSelectionBar(
-                  title: widget.multiSelect!.title,
-                  help: widget.multiSelect!.help,
-                  checked: _checked,
-                  onClear: () {
-                    _checked.value = {};
-                    if (_filter == _ModelFilter.selected) {
-                      _resetFilters();
-                    }
-                  },
-                ),
+              _ModelSelectionBar(
+                title: widget.multiSelect!.title,
+                help: widget.multiSelect!.help,
+                checked: _checked,
+                onClear: () {
+                  _checked.value = {};
+                  if (_filter == _ModelFilter.selected) {
+                    _resetFilters();
+                  }
+                },
+              ),
               toolbar,
-              if (pinned)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: inherit,
-                ),
             ],
           )
         : toolbar;
     final list = _PickerList(
       key: _list,
-      desktop: desktop,
       twoLine: twoLine,
       rightRail: useRightRail,
       grouped: grouped,
@@ -682,7 +565,7 @@ class _ModelPickerState extends State<_ModelPicker> {
       onPick: _pick,
       query: _search.text.trim(),
       sorting: _sort,
-      inherit: desktop && !pinned ? inherit : null,
+      inherit: null,
       onToggle: _toggleGroup,
       onEdit: _edit,
       onSort: () => setState(() => _sort = !_sort),
@@ -696,15 +579,6 @@ class _ModelPickerState extends State<_ModelPicker> {
       },
       onReset: _filtering ? _resetFilters : null,
     );
-    if (desktop) {
-      return TextFieldTapRegion(
-        child: _DesktopPickerPanel(
-          toolbar: header,
-          list: list,
-          grouped: grouped,
-        ),
-      );
-    }
     final Widget body;
     if (useRightRail) {
       final stops = <_RailStop>[

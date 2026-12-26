@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:Kelivo/features/intelligent_ui/host/ui_user_context_parts.dart';
@@ -270,10 +269,7 @@ Future<List<String>> exerciseGenUiScenarios(
       isTrue,
     );
     await type('nameInput', 'Ada');
-    final modifier = switch (defaultTargetPlatform) {
-      TargetPlatform.iOS || TargetPlatform.macOS => LogicalKeyboardKey.metaLeft,
-      _ => LogicalKeyboardKey.controlLeft,
-    };
+    const modifier = LogicalKeyboardKey.controlLeft;
     await tester.sendKeyDownEvent(modifier);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
     await tester.sendKeyUpEvent(modifier);

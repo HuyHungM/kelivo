@@ -1009,9 +1009,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get assistantEditClearButton => 'Clear';
 
   @override
-  String get desktopNavChatTooltip => 'Chat';
-
-  @override
   String get desktopNavTranslateTooltip => 'Translate';
 
   @override
@@ -1021,13 +1018,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get desktopNavGlobalSearchTooltip => 'Global Search';
 
   @override
-  String get desktopNavThemeToggleTooltip => 'Theme';
-
-  @override
   String get desktopNavSettingsTooltip => 'Settings';
-
-  @override
-  String get desktopAvatarMenuUseEmoji => 'Use emoji';
 
   @override
   String get cameraPermissionDeniedMessage =>
@@ -1035,12 +1026,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get openSystemSettings => 'Open Settings';
-
-  @override
-  String get desktopAvatarMenuChangeFromImage => 'Change from image…';
-
-  @override
-  String get desktopAvatarMenuReset => 'Reset avatar';
 
   @override
   String get assistantEditAvatarChooseImage => 'Choose Image';
@@ -1526,21 +1511,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get assistantSettingsAddSheetSave => 'Save';
-
-  @override
-  String get desktopAssistantsListTitle => 'Assistants';
-
-  @override
-  String get desktopSidebarTabAssistants => 'Assistants';
-
-  @override
-  String get desktopSidebarTabTopics => 'Topics';
-
-  @override
-  String get desktopTrayMenuShowWindow => 'Show Window';
-
-  @override
-  String get desktopTrayMenuExit => 'Exit';
 
   @override
   String get hotkeyToggleAppVisibility => 'Show/Hide App';
@@ -3436,6 +3406,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatInputBarMoreTooltip => 'Add';
 
   @override
+  String get chatInputBarAttachmentsTooltip => 'Attach';
+
+  @override
+  String get chatInputBarActionsMoreTooltip => 'More';
+
+  @override
+  String get chatInputBarSendTooltip => 'Send message';
+
+  @override
+  String get chatInputBarStopTooltip => 'Stop generating';
+
+  @override
+  String get chatInputBarQueueTooltip => 'Queue message';
+
+  @override
   String get chatInputBarVoiceInputTooltip => 'Voice input';
 
   @override
@@ -5250,15 +5235,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shareProviderSheetShareButton => 'Share';
 
   @override
-  String get desktopProviderContextMenuShare => 'Share';
-
-  @override
-  String get desktopProviderShareCopyText => 'Copy code';
-
-  @override
-  String get desktopProviderShareCopyQr => 'Copy QR';
-
-  @override
   String get providerDetailPageApiBaseUrlLabel => 'API Base URL';
 
   @override
@@ -6142,22 +6118,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Auto switch to Topics';
 
   @override
-  String get desktopDisplaySettingsFullWidthChatTitle => 'Full-width chat';
-
-  @override
-  String get desktopDisplaySettingsFullWidthChatSubtitle =>
-      'Expand messages and the input box to fill the chat area.';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionTitle => 'Topic position';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionLeft => 'Left';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionRight => 'Right';
-
-  @override
   String get displaySettingsPageNewChatOnLaunchSubtitle =>
       'Automatically create a new chat on launch';
 
@@ -6195,9 +6155,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get displaySettingsPageThemeColorTitle => 'Theme Color';
 
   @override
-  String get desktopSettingsFontsTitle => 'Fonts';
-
-  @override
   String get linuxHideTitleBarTitle => 'Hide system title bar';
 
   @override
@@ -6210,20 +6167,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get desktopShowWindowPinButton => 'Show window pin button';
-
-  @override
-  String get desktopShowWindowPinButtonDescription =>
-      'Pinning lasts until you unpin or quit Kelivo, even if you hide the button.';
-
-  @override
-  String get desktopPinWindow => 'Keep window on top';
-
-  @override
-  String get desktopUnpinWindow => 'Unpin window';
-
-  @override
-  String get desktopWindowPinError =>
-      'Could not change the window’s always-on-top state.';
 
   @override
   String get linuxHideTitleBarDescription =>
@@ -6244,19 +6187,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Minimize to tray on close';
 
   @override
-  String get desktopFontAppLabel => 'App Font';
-
-  @override
-  String get desktopFontCodeLabel => 'Code Font';
-
-  @override
   String get desktopFontFamilySystemDefault => 'System Default';
 
   @override
   String get desktopFontFamilyMonospaceDefault => 'Monospace';
-
-  @override
-  String get desktopFontFilterHint => 'Filter fonts...';
 
   @override
   String get displaySettingsPageAppFontTitle => 'App Font';
@@ -6273,9 +6207,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get fontPickerImportFailed =>
       'Couldn’t apply this font. Choose a valid TTF or OTF file.';
-
-  @override
-  String get desktopFontLoading => 'Loading fonts…';
 
   @override
   String get displaySettingsPageFontLocalFileLabel => 'Local file';
@@ -7833,9 +7764,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get assistantEditPresetRoleAssistant => 'Assistant';
 
   @override
-  String get desktopTtsPleaseAddProvider => 'Please add a TTS provider first';
-
-  @override
   String get settingsPageNetworkProxy => 'Network Proxy';
 
   @override
@@ -7955,10 +7883,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String autoRetryCountdown(int seconds, int attempt, int maxRetries) {
     return '${seconds}s until retry ($attempt/$maxRetries)';
   }
-
-  @override
-  String get desktopShowProviderInModelCapsule =>
-      'Show provider in model capsule';
 
   @override
   String get messageWebViewOpenInBrowser => 'Open in Browser';
@@ -11390,12 +11314,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get terminalTitle => 'Terminal';
-
-  @override
-  String get terminalOpenInSystem => 'Open in system terminal';
-
-  @override
-  String get terminalHostDirectory => 'Host directory';
 
   @override
   String get terminalBindWorkspaceFirst => 'Bind a workspace first';
@@ -18003,28 +17921,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get workspaceEnvNativeShellSave => 'Save';
 
   @override
-  String get desktopAutostartTitle => 'Launch at startup';
-
-  @override
-  String get desktopAutostartDescription =>
-      'Start Kelivo when you sign in to this computer.';
-
-  @override
-  String get desktopAutostartHiddenTitle => 'Hide to tray on automatic startup';
-
-  @override
-  String get desktopAutostartHiddenDescription =>
-      'Requires launch at startup and the tray icon. Opening Kelivo manually still shows the window.';
-
-  @override
-  String get desktopAutostartUnsupported =>
-      'Launch at startup requires macOS 13 or later.';
-
-  @override
-  String get desktopAutostartError =>
-      'Could not apply the startup setting. Check this app in your system startup or login-item settings and try again.';
-
-  @override
   String get compressionOutputBudget => 'Total output limit (tokens)';
 
   @override
@@ -18478,9 +18374,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backupAutoDestinationS3 => 'S3';
 
   @override
-  String get backupAutoDestinationLocal => 'Local folder';
-
-  @override
   String get backupAutoNeedRemoteHint => 'Set up WebDAV or S3 first.';
 
   @override
@@ -18510,9 +18403,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backupAutoLocalRetentionUnlimited => 'No limit';
-
-  @override
-  String get backupAutoLocalNow => 'Back up to this folder now';
 
   @override
   String get backupAutoLocalDirUnavailable =>

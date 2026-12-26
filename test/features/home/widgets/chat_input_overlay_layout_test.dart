@@ -345,7 +345,7 @@ void main() {
     (dpr: 1.0, top: 0.0),
     (dpr: 2.975, top: 0.0),
     (dpr: 2.9875, top: 0.0),
-    (dpr: 1.1875, top: 40.0), // Windows custom scaling and title bar.
+    (dpr: 1.1875, top: 40.0), // Fractional DPR with a top system inset.
   });
   testWidgets('壁纸渐隐遮罩覆盖裁剪边缘且保持壁纸对齐', (tester) async {
     const bottomFadeKey = Key('chat-input-overlay-bottom-fade');

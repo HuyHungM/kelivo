@@ -2,9 +2,8 @@
 
 The browser is a self-contained UI pilot. It does not change the appearance of
 other Kelivo pages. Open it from the chat attachment menu or chat tools menu;
-desktop chat tools also contain an **Open browser** entry. On desktop this opens
-a resizable browser beside chat; its expand action opens the full browser route.
-Browser tool results return to the corresponding conversation's browser.
+chat tools also contain an **Open browser** entry. Browser tool results return
+to the corresponding conversation's browser.
 
 ## Features
 
@@ -12,7 +11,7 @@ Browser tool results return to the corresponding conversation's browser.
   page loading/error states, and tab overview.
 - Bookmarks with editing and search; searchable history grouped by date, with
   individual removal and confirmed clearing.
-- Search-engine selection, desktop website mode, tab restoration, history
+- Search-engine selection, website desktop mode, tab restoration, history
   recording, Agent access, and clearing cookies/storage/cache.
 - Downloads using website cookies, bounded redirects, progress, cancellation,
   opening completed files and removing download records.
@@ -20,42 +19,38 @@ Browser tool results return to the corresponding conversation's browser.
 - A mobile toolbar floating over the webpage: back, address and more controls
   contract to a short address capsule while scrolling, and expand on return
   scrolling or a tap. When navigation history exists, the left control is a
-  shared back/forward capsule. Desktop keeps tabs above the address row.
+  shared back/forward capsule.
 - Browser-only liquid glass, frosted and solid styles, saved in browser
   settings. Menus and controls use the selected material, without Material
-  ink or the app's older press decoration. Mobile bookmarks, history, downloads,
-  settings and tab overview are full pages. Desktop management uses dialogs;
-  tab overview fills the browser content area with a preview grid and new-tab
-  card while retaining the header and existing native page.
+  ink or the app's older press decoration. Bookmarks, history, downloads,
+  settings and tab overview are full pages; tab overview fills the browser
+  content area with a preview grid and new-tab card while retaining the header
+  and existing native page.
 
 ## Browser material and interaction
 
-Android and iOS share the Flutter controls, menus, gestures and motion. There
-is no separate UIKit button or UIMenu implementation. Apple platform views are
-passive material renderers and WebViews; they do not own browser interactions.
+Android is the only browser target. The Flutter controls, menus, gestures and
+motion are shared by every layout size; there is no separate native menu
+implementation.
 
-The mobile webpage extends behind the floating toolbar, so the material has
-real page content to sample. Collapsing the toolbar changes its own geometry;
-it does not resize, replace or capture the WebView. The more menu opens from
-the lower-right control. Mobile management uses full Cupertino page routes;
-desktop uses dialogs rather than bottom sheets.
+The webpage extends behind the floating toolbar, so the material has real page
+content to sample. Collapsing the toolbar changes its own geometry; it does not
+resize, replace or capture the WebView. The more menu opens from the lower-right
+control. Management pages use full Cupertino page routes.
 
-| Style | Apple native rendering | Flutter rendering |
-| --- | --- | --- |
-| Liquid glass | `UIGlassEffect` on iOS 26+; `NSGlassEffectView` on macOS 26+. Earlier Apple releases use native blur and do not reproduce the refractive material. | The vendored `liquid_glass_widgets` Impeller shader uses an edge-displacement lens derived from Telegram's legacy mesh. It leaves the center undistorted and disables chromatic separation. Android requests a texture-backed TLHC WebView so the shader can sample webpage pixels. |
-| Frosted | `UIBlurEffect` / within-window `NSVisualEffectView`, with rounded clipping on the effect view itself. | A rounded, clipped backdrop blur with a translucent tint. |
-| Solid | No native material host is created. | The same opaque Flutter surface on every platform; also the deliberate fallback when shader image filters are unavailable. |
+| Style | Rendering |
+| --- | --- |
+| Liquid glass | The vendored `liquid_glass_widgets` Impeller shader uses an edge-displacement lens derived from Telegram's legacy mesh. It leaves the center undistorted and disables chromatic separation. Android requests a texture-backed TLHC WebView so the shader can sample webpage pixels. |
+| Frosted | A rounded, clipped backdrop blur with a translucent tint. |
+| Solid | The same opaque Flutter surface; also the deliberate fallback when shader image filters are unavailable. |
 
-The Apple bridge is a passive material underneath sharp Flutter text and icons.
-It does not synthesize native touches. A light/dark tint on the system glass
-keeps those Flutter foregrounds legible when webpage colors change. Each native
-effect owns its rounded shape; Flutter opacity layers and ancestor masks are
-avoided so UIKit can sample the live backdrop. Changing style removes the
-previous style's clipping requirements. Native effects are reused during press
-animation rather than recreated for every frame. Switching from solid keeps
-a Flutter cover until the new material reports readiness, then fades only that
-cover. Switching back covers the material before releasing its native host;
-the foreground remains a single stable subtree.
+The material sits underneath sharp Flutter text and icons. It does not
+synthesize native touches. Changing style removes the previous style's clipping
+requirements. Material surfaces are reused during press animation rather than
+recreated for every frame. Switching from solid keeps a Flutter cover until the
+new material reports readiness, then fades only that cover. Switching back
+covers the material before releasing its resources; the foreground remains a
+single stable subtree.
 
 `BrowserPress` supplies pointer, keyboard and accessibility actions. Mobile
 touch expands the control, a drag stretches it toward the finger with bounded
@@ -65,36 +60,24 @@ feedback; scrolling cancels an active control. Management rows use static feedba
 no press scaling or dragging. Standalone mobile icon/text buttons retain
 spring and touch-light feedback; the navigation pair shares one pressed glass
 capsule with two independent actions. Mobile switches use an oval glass thumb
-and a ring-only highlight that leaves the center sampling the real track. Desktop mouse input uses hover,
-pressed tint and focus without touch scaling or dragging. There is no ink ripple
-or rectangular pressed overlay. Reduced motion removes geometric movement;
-high contrast selects Flutter solid surfaces. When a native liquid/frosted
-adapter is active, Apple accessibility settings may also make that effect opaque.
+and a ring-only highlight that leaves the center sampling the real track.
+Pointer input uses hover, pressed tint and focus without touch scaling or
+dragging. There is no ink ripple or rectangular pressed overlay. Reduced motion
+removes geometric movement; high contrast selects Flutter solid surfaces.
 
 Touch menus prepare their source-sized material at zero opacity while keeping
 the original More control visible. `BrowserGlass.onReady` waits for shader
-preparation on the shader path, or native creation and queued parameter updates
-on Apple, followed by a framework frame containing the host. Only then does
-the menu start its animation and take over the source. This readiness signal
-does **not** mean the GPU has presented the material. Cancellation, host removal
-and replacement suppress pending starts; the original held pointer is acquired
-synchronously and its early up/cancel events survive preparation. Solid uses
-the Flutter frame path and needs neither a native material view nor a backdrop.
+preparation, followed by a framework frame containing the material. Only then
+does the menu start its animation and take over the source. This readiness
+signal does **not** mean the GPU has presented the material. Cancellation,
+removal and replacement suppress pending starts; the original held pointer is
+acquired synchronously and its early up/cancel events survive preparation.
+Solid uses the Flutter frame path and needs neither a shader nor a backdrop.
 Back and More retain their State in `Offstage` only at fully collapsed progress
 (`t >= .995`); the address is never offstaged. More's fixed 48 × 48 resting
 anchor remains outside that subtree. While a menu owns a held pointer, its
-zero-opacity source stays in the native view hierarchy so hiding the material
-does not cancel the operating-system gesture.
-
-On macOS, `BrowserWindowChrome` also owns a route-scoped keyboard bridge.
-WKWebView or AppKit can consume Command shortcuts before Flutter receives
-them, so a local key-event monitor forwards Cmd-F/L/T/W/R from the active
-browser window to its Flutter page. It consumes the original event and ignores
-autorepeat, preventing duplicate actions or Cmd-W closing the app window.
-Covered browser routes stop receiving commands; queued callbacks recheck the
-current route. This bridge receives operating-system keyboard events, not
-commands from webpage JavaScript. Repeated Cmd-F focuses the existing find
-query instead of toggling the panel closed.
+zero-opacity source stays in the widget hierarchy so hiding the material does
+not cancel the operating-system gesture.
 
 The current touch response follows Telegram's custom `TouchEffect`: 20-point
 long-side growth, bounded 24-point drag, reciprocal directional stretch and
@@ -116,7 +99,7 @@ Mobile menus morph from the actual painted bounds of the triggering control.
 The silhouette passes through an ellipse before settling into its panel corners;
 content scales and briefly blurs independently of the material. Companion
 toolbar controls fade through the renderer's visibility parameter, preserving
-their native view identity. A 320 ms hold keeps the original pointer through
+their identity. A 320 ms hold keeps the original pointer through
 menu creation; moving between rows and footer entries moves one selection
 capsule, and release executes the current item once. An already open menu also
 supports press-and-slide selection. Long, scrollable menus keep normal scrolling
@@ -127,22 +110,8 @@ opening continues from the visible shape. Grouped actions and a page-options sub
 height bounded. The mobile submenu is a second layer anchored to its source row above a
 receding parent; it clamps to the usable screen on short displays. Back restores
 the parent. Mobile row icons sit 24pt from the outer surface and 12pt inside
-the shared selection capsule, with matching footer selection insets. Desktop submenus open beside their source row, with
-a hover corridor between the two surfaces. Desktop menus use 32-point rows and 256-point width, constrained
-by available space; outside clicks and Escape dismiss them. Desktop panels are
-centered, window-constrained dialogs. Desktop has compact tabs above an address capsule between navigation/action
-groups. Closing a tab and reload use smaller icons than mobile controls. Desktop tab
-overview keeps the native view mounted but hidden; selecting a card or entering
-an address returns to it, and Escape dismisses the overview. Find controls
-float at the upper right without resizing the webpage. The macOS browser route
-uses wider traffic-light spacing aligned with its toolbar, restoring the
-application's original spacing on exit. The embedded pane leaves window-control
-spacing alone, and only takes native keyboard commands after focus or a pointer
-enters it. Hidden panes stop listening. On macOS 26, a uniquely marked WKWebView
-uses the public obscured-content inset API to scroll underneath the translucent
-header without hiding website controls. Acknowledged native support is required
-before underlap is enabled; other engines reserve header space. Native glass hosts include transparent room for AppKit's
-shadow, avoiding rectangular clipping at the material's outer bounds.
+the shared selection capsule, with matching footer selection insets. Find
+controls float at the upper right without resizing the webpage.
 
 ## Agent and user control
 
@@ -185,11 +154,10 @@ need those permissions must be opened in the system browser.
 ## Runtime and performance
 
 `BrowserService` owns state and native engines independently of route lifetime.
-Android uses Android WebView, iOS/macOS use WKWebView, and Windows uses WebView2
-through `flutter_inappwebview` 6.1.5. Linux has an explicit unsupported state.
-The resolved Windows plugin does not implement complete website-data clearing;
-that control is disabled with an explanation before any tabs or cookies change.
-Android, iOS and macOS support the complete clear operation.
+Android is the only browser target and uses Android WebView through
+`flutter_inappwebview` 6.1.5, with a texture-backed TLHC WebView so the liquid
+glass shader can sample webpage pixels. Clearing cookies, storage and cache is
+supported.
 
 Only three native views are retained. Other tab URLs remain available and are
 reloaded on demand; an evicted page's unsaved DOM/form state is not serialized.
@@ -218,32 +186,23 @@ there is no screenshot loop or animated wallpaper. The native bridge coalesces
 pending parameter updates and unregisters its channel and accessibility
 observers on disposal. A visible active page caches one small JPEG preview on
 load completion and refreshes before switching away or opening tab overview.
-The capture requests snapshot width 440 and JPEG quality 70; Apple may encode
-more pixels at its display scale. Decoding is capped at 640px wide and the
-eight-tab quota bounds the cache. New navigation invalidates its image; URL,
-renderer identity and document epochs reject late results. It never captures
-frames continuously or wakes an inactive engine. These previews are separate
-from the Agent's full-resolution screenshot tool.
+The capture requests snapshot width 440 and JPEG quality 70. Decoding is capped
+at 640px wide and the eight-tab quota bounds the cache. New navigation
+invalidates its image; URL, renderer identity and document epochs reject late
+results. It never captures frames continuously or wakes an inactive engine.
+These previews are separate from the Agent's full-resolution screenshot tool.
 
-iOS platform views do not support Flutter shader filters over WKWebView, which
-is why Apple platforms use their native material. Android sets
-`useHybridComposition: false` for both headless setup and the visible host,
-requesting Flutter's texture-layer composition. TLHC has platform tradeoffs,
-including fast-scroll and text-magnifier behavior; an emulator smoke test does
-not establish their performance on every device or webpage. Windows retains
-the WebView2 browser engine, but is not claimed to have equivalent optical glass.
+Android sets `useHybridComposition: false` for both headless setup and the
+visible host, requesting Flutter's texture-layer composition. TLHC has platform
+tradeoffs, including fast-scroll and text-magnifier behavior; an emulator smoke
+test does not establish their performance on every device or webpage.
 
 The supplied `deliverable(1)` notes and Safari screenshots informed the floating
 controls and motion direction. The optical implementation supersedes the
 initial blur-and-rim prototype; it does not claim that a painted highlight is
 refraction. Renderer provenance and local changes are recorded in
 [the vendored package notes](../dependencies/liquid_glass_widgets/UPSTREAM.md).
-Relevant platform references are [Apple's Liquid Glass overview](https://developer.apple.com/videos/play/wwdc2025/219/),
-[UIKit custom glass](https://developer.apple.com/videos/play/wwdc2025/284/),
-[menu guidance](https://developer.apple.com/design/human-interface-guidelines/menus),
-[popover guidance](https://developer.apple.com/design/human-interface-guidelines/popovers),
-[UIKit 2026 updates](https://developer.apple.com/videos/play/wwdc2026/278/),
-[AppKit 2026 updates](https://developer.apple.com/videos/play/wwdc2026/289/),
+Relevant references are [menu guidance](https://developer.apple.com/design/human-interface-guidelines/menus),
 [Flutter platform-view composition](https://docs.flutter.dev/platform-integration/android/platform-views)
 and [Flutter shader filters](https://docs.flutter.dev/ui/design/graphics/fragment-shaders).
 See [Agent design references](browser-agent-design.md) for OpenMinis and
@@ -256,8 +215,7 @@ dart analyze --fatal-infos lib test
 flutter test test/core/services/browser test/features/browser
 flutter test test/view_image_provider_test.dart
 KELIVO_PLAYWRIGHT_MODULE=/path/to/playwright node tool/browser_dom_smoke.mjs
-flutter run -d macos --profile -t tool/browser_smoke.dart
-flutter run -d <ios-or-android-device> -t tool/browser_smoke.dart
+flutter run -d android -t tool/browser_smoke.dart
 ```
 
 The native smoke entry uses an isolated browser store and an in-memory settings
@@ -270,7 +228,7 @@ WebView PNG under its reported `browser-smoke-*` directory. Its frame timings
 describe that scene and execution mode only; they do not establish physical
 device battery, memory, thermal or third-party-site performance.
 
-Widget tests cover mobile/desktop layouts, browser controls, settings, library
+Widget tests cover phone and wide layouts, browser controls, settings, library
 operations, material selection and reduced motion. Widget tests and the web
 preview use a software fallback and cannot establish native optical fidelity.
 Native material checks must include light/dark webpage content, colored content
@@ -283,8 +241,8 @@ model-account test.
 
 For native popup lifecycle checks, serve `tool/browser_popup_fixture` with
 `python3 -m http.server 8764 --bind 127.0.0.1 --directory tool/browser_popup_fixture`.
-Open `http://127.0.0.1:8764/` in the iOS simulator (Android emulator:
-`http://10.0.2.2:8764/`). Tap the page's open and close buttons using real input.
+Open `http://10.0.2.2:8764/` in the Android emulator. Tap the page's open and
+close buttons using real input.
 The child must show **Opener preserved**; after it closes, the parent must still
 show **Popup connected** without another parent request. Repeat and leave/reopen
 the browser route to verify retained DOM state.

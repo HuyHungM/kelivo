@@ -12,11 +12,8 @@ import 'package:Kelivo/shared/widgets/snackbar.dart';
 import '../../../core/models/media_creation.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/media/media_models.dart';
-import '../../../desktop/desktop_settings_navigation_bus.dart';
-import '../../../utils/platform_utils.dart';
 import '../../model/widgets/creation_default_models.dart';
 import '../../provider/pages/providers_page.dart';
-import 'health_data_selection.dart';
 import 'local_tools_service.dart';
 import 'app_control_ui.dart';
 import '../../settings/pages/phone_control_settings_page.dart';
@@ -39,10 +36,6 @@ Future<bool> configureChatImageModel(BuildContext context) async {
       message: AppLocalizations.of(context)!.creationConfigureImageProvider,
       type: NotificationType.info,
     );
-    if (PlatformUtils.isDesktopTarget) {
-      DesktopSettingsNavigationBus.instance.openProviders();
-      return false;
-    }
     await Navigator.of(
       context,
     ).push<void>(MaterialPageRoute(builder: (_) => const ProvidersPage()));
@@ -188,39 +181,6 @@ Future<void> setLocalToolEnabled(
       }
     }
     await write(true);
-    return;
-  }
-
-  if ((toolId == LocalToolNames.remindersQuery ||
-          toolId == LocalToolNames.remindersCreate ||
-          toolId == LocalToolNames.remindersComplete) &&
-      DeviceLocalTools.remindersSupported) {
-    final granted = await DeviceLocalTools.hasRemindersPermission();
-    if (!granted) {
-      final requested = await DeviceLocalTools.requestRemindersPermission();
-      if (!requested) return;
-    }
-    await write(true);
-    return;
-  }
-
-  if (toolId == LocalToolNames.healthSummary &&
-      DeviceLocalTools.healthSupported) {
-    final next = HealthDataSelection.setMasterEnabled(
-      assistant,
-      enabled: true,
-      availableIds: DeviceLocalTools.availableHealthTypeIds,
-    );
-    final types = HealthDataSelection.queryTypes(
-      next,
-      availableIds: DeviceLocalTools.availableHealthTypeIds,
-    );
-    final requested = await DeviceLocalTools.requestHealthPermission(
-      types: types,
-    );
-    if (!requested) return;
-    if (!context.mounted) return;
-    await context.read<AssistantProvider>().updateAssistant(next);
     return;
   }
 

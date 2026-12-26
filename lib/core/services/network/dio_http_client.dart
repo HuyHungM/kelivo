@@ -95,13 +95,19 @@ class StreamingMultipartRequest extends http.MultipartRequest {
 
 class DioHttpClient extends http.BaseClient {
   DioHttpClient({
-    this._proxy,
+    NetworkProxyConfig? proxy,
     CancelToken? cancelToken,
     Duration? timeout,
     this.logMode = HttpLogMode.standard,
     this.onRequestDispatched,
     HttpClientAdapter? adapter,
+    bool preserveErrorBody = false,
   }) : _cancelToken = cancelToken ?? CancelToken(),
+       // The public option must not expose the credential-bearing proxy field.
+       // ignore: prefer_initializing_formals
+       _proxy = proxy,
+       // ignore: prefer_initializing_formals
+       _preserveErrorBody = preserveErrorBody,
        _options = BaseOptions(
          connectTimeout: timeout,
          sendTimeout: timeout,
@@ -176,6 +182,7 @@ class DioHttpClient extends http.BaseClient {
   final BaseOptions _options;
   late final HttpClientAdapter _adapter;
   final NetworkProxyConfig? _proxy;
+  final bool _preserveErrorBody;
   final CancelToken _cancelToken;
 
   @override
@@ -320,9 +327,38 @@ class DioHttpClient extends http.BaseClient {
           ? body.contentLength
           : null;
       const maxErrorBodyBytes = 256 * 1024;
+      final preservingLoggedError = _preserveErrorBody && statusCode >= 400;
+      final errorBodyLog =
+          preservingLoggedError && logged && !media && RequestLogger.enabled
+          ? BytesBuilder(copy: false)
+          : null;
+      var errorBodyLogBytes = 0;
+      void observeErrorBody(Uint8List chunk) {
+        final log = errorBodyLog;
+        if (log == null || errorBodyLogBytes >= maxErrorBodyBytes) return;
+        final remaining = maxErrorBodyBytes - errorBodyLogBytes;
+        final count = chunk.length < remaining ? chunk.length : remaining;
+        log.add(count == chunk.length ? chunk : chunk.sublist(0, count));
+        errorBodyLogBytes += count;
+      }
+
+      void finishErrorBodyLog() {
+        final log = errorBodyLog;
+        if (log == null || !RequestLogger.enabled) return;
+        final text = RequestLogger.safeDecodeUtf8(log.takeBytes());
+        if (text.isNotEmpty) {
+          RequestLogger.logLine(
+            '[RES $reqId] body=${RequestLogger.escape(LogRedactor.redactBody(RequestLogger.elidePayloads(text)))}',
+          );
+        }
+      }
 
       final logChunks =
-          logged && !media && RequestLogger.enabled && RequestLogger.saveOutput;
+          logged &&
+          !media &&
+          RequestLogger.enabled &&
+          RequestLogger.saveOutput &&
+          !preservingLoggedError;
       MediaResponseLog? mediaBody =
           media &&
               logged &&
@@ -384,6 +420,7 @@ class DioHttpClient extends http.BaseClient {
         }
         responseState.subscription = source.listen(
           (chunk) {
+            observeErrorBody(chunk);
             // A synchronous consumer can cancel and close the decoder from
             // controller.add, so log this chunk before forwarding it.
             if (mediaBody != null) {
@@ -400,6 +437,7 @@ class DioHttpClient extends http.BaseClient {
           onError: (Object error, StackTrace stack) {
             responseState.finished = true;
             finishLog(complete: false);
+            finishErrorBodyLog();
             if (logged && RequestLogger.enabled) {
               RequestLogger.logLine(
                 '[RES $reqId] error=${RequestLogger.escape(errorText(error))}',
@@ -422,6 +460,7 @@ class DioHttpClient extends http.BaseClient {
           onDone: () {
             responseState.finished = true;
             finishLog(complete: true);
+            finishErrorBodyLog();
             if (logged && RequestLogger.enabled) {
               RequestLogger.logLine('[RES $reqId] done');
             }
@@ -438,6 +477,7 @@ class DioHttpClient extends http.BaseClient {
         }
         responseState.finished = true;
         finishLog(complete: false);
+        finishErrorBodyLog();
         final subscription = responseState.subscription;
         responseState.subscription = null;
         await subscription?.cancel();
@@ -446,7 +486,11 @@ class DioHttpClient extends http.BaseClient {
 
       // Error payloads are small; read them now so the log does not depend
       // on the caller consuming the stream (and the viewer can parse body=).
-      if (logged && !media && RequestLogger.enabled && statusCode >= 400) {
+      if (logged &&
+          !media &&
+          RequestLogger.enabled &&
+          statusCode >= 400 &&
+          !_preserveErrorBody) {
         final bytes = await _readLimited(controller.stream, maxErrorBodyBytes);
         final text = RequestLogger.safeDecodeUtf8(bytes);
         if (text.isNotEmpty) {

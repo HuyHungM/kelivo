@@ -5,8 +5,6 @@ import 'dart:typed_data';
 
 import 'package:Kelivo/core/services/haptics.dart';
 import 'package:Kelivo/core/services/skills/skills_service.dart';
-import 'package:Kelivo/desktop/menu_anchor.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/features/workspace/widgets/files/file_browser.dart';
 import 'package:Kelivo/features/workspace/widgets/files/workspace_prompts.dart';
 import 'package:Kelivo/features/workspace/widgets/preview/preview_states.dart';
@@ -14,7 +12,6 @@ import 'package:Kelivo/features/workspace/widgets/skills/skill_import.dart';
 import 'package:Kelivo/features/workspace/widgets/skills/skill_labels.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/shared/utils/format_bytes.dart';
 import 'package:Kelivo/shared/utils/save_file_picker.dart';
 import 'package:Kelivo/shared/widgets/action_sheet.dart';
@@ -36,17 +33,6 @@ String skillModelPath(Skill skill, String hostPath) {
 }
 
 Future<void> showSkillDetail(BuildContext context, {required String skillId}) {
-  if (useDesktopWorkspaceLayout(context)) {
-    final height = MediaQuery.sizeOf(context).height * 0.8;
-    return showAppDialog<void>(
-      context,
-      maxWidth: 720,
-      child: SizedBox(
-        height: height,
-        child: SkillDetailView(skillId: skillId, dialog: true),
-      ),
-    );
-  }
   return Navigator.of(context).push<void>(
     MaterialPageRoute<void>(builder: (_) => SkillDetailPage(skillId: skillId)),
   );
@@ -124,13 +110,11 @@ Future<void> deleteSkill(
 Future<void> showSkillItemActions(
   BuildContext context,
   Skill skill, {
-  Offset? anchor,
   bool popAfterDelete = false,
 }) {
   final l10n = AppLocalizations.of(context)!;
-  return showAdaptiveActionMenu(
+  return showMobileActionSheet(
     context,
-    anchor: anchor ?? DesktopMenuAnchor.positionOrCenter(context),
     items: [
       ActionSheetItem(
         icon: Lucide.FolderOpen,
@@ -170,14 +154,9 @@ class SkillDetailPage extends StatelessWidget {
 }
 
 class SkillDetailView extends StatelessWidget {
-  const SkillDetailView({
-    super.key,
-    required this.skillId,
-    this.dialog = false,
-  });
+  const SkillDetailView({super.key, required this.skillId});
 
   final String skillId;
-  final bool dialog;
 
   @override
   Widget build(BuildContext context) {
@@ -204,21 +183,6 @@ class SkillDetailView extends StatelessWidget {
       key: ValueKey(current.skillMdPath),
       skill: current,
     );
-
-    if (dialog) {
-      return Column(
-        children: [
-          AppDialogHeader(
-            title: current.name,
-            actions: [
-              _SkillEnabledSwitch(skill: current),
-              _SkillMoreButton(skill: current, popAfterDelete: true),
-            ],
-          ),
-          Expanded(child: body),
-        ],
-      );
-    }
 
     return Scaffold(
       backgroundColor: cs.surface,
@@ -294,15 +258,10 @@ class _SkillMoreButton extends StatelessWidget {
         semanticLabel: l10n.skillsMoreActions,
         onTap: () {
           Haptics.light();
-          final box = context.findRenderObject() as RenderBox?;
-          final anchor = (box != null && box.hasSize)
-              ? box.localToGlobal(Offset.zero)
-              : DesktopMenuAnchor.positionOrCenter(context);
           unawaited(
             showSkillItemActions(
               context,
               skill,
-              anchor: anchor,
               popAfterDelete: popAfterDelete,
             ),
           );
@@ -551,23 +510,6 @@ Future<void> browseSkillFiles(BuildContext context, Skill skill) async {
     rootLabel: skill.name,
     modelPathOf: (hostPath) => skillModelPath(skill, hostPath),
   );
-  if (useDesktopWorkspaceLayout(context)) {
-    final height = MediaQuery.sizeOf(context).height * 0.8;
-    await showAppDialog<void>(
-      context,
-      maxWidth: 720,
-      child: SizedBox(
-        height: height,
-        child: Column(
-          children: [
-            AppDialogHeader(title: l10n.skillsBrowseFiles),
-            Expanded(child: browser),
-          ],
-        ),
-      ),
-    );
-    return;
-  }
   await Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
       builder: (pageContext) => Scaffold(

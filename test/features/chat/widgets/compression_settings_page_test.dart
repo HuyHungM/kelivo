@@ -7,8 +7,6 @@ import 'package:Kelivo/core/database/chat_database_repository.dart';
 import 'package:Kelivo/core/models/compression_config.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
-import 'package:Kelivo/desktop/desktop_settings_page.dart';
-import 'package:Kelivo/desktop/setting/default_model_pane.dart';
 import 'package:Kelivo/features/chat/widgets/compression_settings_page.dart';
 import 'package:Kelivo/features/chat/widgets/compression_template_library.dart';
 import 'package:Kelivo/features/model/pages/default_model_page.dart';
@@ -46,10 +44,10 @@ void main() {
       reopened.dispose();
     },
   );
-  for (final (platform, width, desktop) in [
-    (TargetPlatform.iOS, 360.0, false),
-    (TargetPlatform.macOS, 1000.0, true),
-    (TargetPlatform.iOS, 1200.0, true),
+  for (final (platform, width) in [
+    (TargetPlatform.android, 360.0),
+    (TargetPlatform.android, 1000.0),
+    (TargetPlatform.android, 1200.0),
   ]) {
     testWidgets(
       'global compression controls on ${platform.name} at width $width',
@@ -94,9 +92,7 @@ void main() {
             child: MaterialApp(
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
-              home: desktop
-                  ? const Scaffold(body: DesktopSettingsPage())
-                  : const SettingsPage(),
+              home: const SettingsPage(),
             ),
           ),
         );
@@ -107,9 +103,7 @@ void main() {
         expect(find.text(l.compressionSettingsTitle), findsNothing);
         await tester.tap(find.text(l.settingsPageDefaultModel));
         await tester.pumpAndSettle();
-        final models = find.byType(
-          desktop ? DesktopDefaultModelPane : DefaultModelPage,
-        );
+        final models = find.byType(DefaultModelPage);
         final gear = find.byTooltip(l.compressionSettingsTitle);
         await tester.scrollUntilVisible(
           gear,
@@ -202,10 +196,7 @@ void main() {
         await tester.ensureVisible(find.text(l.compressionTrigger));
         await tester.tap(find.text(l.compressionTrigger));
         await tester.pumpAndSettle();
-        expect(
-          find.byType(BottomSheet),
-          desktop ? findsNothing : findsOneWidget,
-        );
+        expect(find.byType(BottomSheet), findsOneWidget);
         await tester.enterText(find.byType(EditableText).hitTestable(), '75');
         await tester.pump();
         await tester.tap(find.text(l.multiKeyPageSave));
@@ -213,11 +204,7 @@ void main() {
         expect(settings.compressionDefaults.triggerInputRatio, .75);
         expect(settings.compressionDefaults.confirmMultipleRequests, isTrue);
         expect(settings.compressionDefaults.mode, AutoCompressionMode.auto);
-        if (desktop) {
-          await tester.tap(find.byTooltip(l.commonClose));
-        } else {
-          await tester.pageBack();
-        }
+        await tester.pageBack();
         await tester.pumpAndSettle();
         expect(gear.hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);

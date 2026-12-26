@@ -36,7 +36,9 @@ final manifestJson = {
   },
 };
 final release = UpdateManifest.fromJson(manifestJson);
-final urls = release.packageUrls(const UpdatePlatform(UpdateTarget.macos));
+final urls = release.packageUrls(
+  const UpdatePlatform(UpdateTarget.android, arch: 'arm64-v8a'),
+);
 
 class _Adapter implements HttpClientAdapter {
   _Adapter(this.respond);
@@ -65,31 +67,21 @@ ResponseBody body(
 ]) => ResponseBody.fromString(text, code, headers: headers);
 
 class _Installer extends UpdateInstaller {
-  bool auto = true, handedOff = false;
+  bool auto = true;
   void Function()? preparing;
-  @override
-  Future<bool> canInstall(UpdatePlatform platform) async => auto;
-  @override
-  Future<bool> handoff(
-    UpdatePlatform platform,
-    File package,
-    String version, {
-    required bool Function() mayRestart,
-  }) async {
-    preparing?.call();
-    return handedOff = mayRestart();
-  }
-}
-
-class _LinuxInstaller extends UpdateInstaller {
   File? opened;
   Uri? link;
   bool canOpenPackage = true;
   bool canOpenLink = true;
   ProcessException? launchError;
+
+  @override
+  Future<bool> canInstall(UpdatePlatform platform) async => auto;
+
   @override
   Future<bool> openPackage(File package) async {
     opened = package;
+    preparing?.call();
     if (launchError case final error?) throw error;
     return canOpenPackage;
   }
@@ -120,18 +112,18 @@ class _LockedPackage extends UpdateDownloader {
   }
 }
 
-UpdateProvider _macUpdate(
+UpdateProvider _androidUpdate(
   UpdateHttp http,
   Directory directory, {
   UpdateInstaller? installer,
   UpdateDownloader? downloader,
 }) => UpdateProvider(
   source: UpdateSource(http),
-  quit: () async {},
   downloader:
       downloader ?? UpdateDownloader(http, cacheRoot: () async => directory),
   installer: installer ?? _Installer(),
-  detectPlatform: () async => const UpdatePlatform(UpdateTarget.macos),
+  detectPlatform: () async =>
+      const UpdatePlatform(UpdateTarget.android, arch: 'arm64-v8a'),
 );
 
 void version(String value) => PackageInfo.setMockInitialValues(
@@ -170,82 +162,39 @@ void main() {
       );
     },
   );
-  test(
-    'selects native assets, desktop renderer, CPU, and external destinations',
-    () {
+  test('selects Android APKs and the external release page', () {
+    for (final abi in ['arm64-v8a', 'armeabi-v7a', 'x86_64']) {
       expect(
-        release.filename(
-          const UpdatePlatform(UpdateTarget.macos, noImpeller: true),
-        ),
-        'Kelivo_macos_1.3.7+89-NoImpeller.dmg',
+        release.filename(UpdatePlatform(UpdateTarget.android, arch: abi)),
+        'Kelivo_android_1.3.7+89_$abi.apk',
       );
-      expect(
-        release.filename(const UpdatePlatform(UpdateTarget.windowsSetup)),
-        'Kelivo_windows_1.3.7+89_setup.exe',
-      );
-      expect(
-        release.filename(
-          const UpdatePlatform(UpdateTarget.windowsPortable, noImpeller: true),
-        ),
-        'Kelivo_windows_1.3.7+89-NoImpeller.zip',
-      );
-      for (final abi in ['arm64-v8a', 'armeabi-v7a', 'x86_64']) {
-        expect(
-          release.filename(UpdatePlatform(UpdateTarget.android, arch: abi)),
-          'Kelivo_android_1.3.7+89_$abi.apk',
-        );
-      }
-      for (final arch in ['x86_64', 'aarch64']) {
-        expect(
-          release.filename(
-            UpdatePlatform(
-              UpdateTarget.linuxAppImage,
-              arch: arch,
-              noImpeller: true,
-            ),
-          ),
-          'Kelivo-1.3.7+89-NoImpeller-$arch.AppImage',
-        );
-      }
-      for (final t in [UpdateTarget.appStore, UpdateTarget.releasePage]) {
-        expect(release.filename(UpdatePlatform(t)), isNull);
-      }
-      expect(urls.map((u) => u.scheme), ['https', 'https']);
-      expect(urls.last.host, 'github.com');
-      expect(urls.first.pathSegments.last, 'Kelivo_macos_1.3.7+89.dmg');
-    },
-  );
-  test(
-    'store approval and manual release must agree; equal versions never install',
-    () async {
-      var store = '1.3.6';
-      final adapter = _Adapter(
-        (o) => body(
-          jsonEncode(
-            o.uri.host == 'itunes.apple.com'
-                ? {
-                    'results': [
-                      {'version': store},
-                    ],
-                  }
-                : manifestJson,
-          ),
-        ),
-      );
-      final source = UpdateSource(_network(adapter));
-      const platform = UpdatePlatform(UpdateTarget.appStore);
-      final pending = await source.check(platform, '1.3.5');
-      expect(pending.available, isNull);
-      expect(pending.current, isNull);
-      store = '1.3.7';
-      expect((await source.check(platform, '1.3.5')).available!.version, store);
-      final count = adapter.requests.length;
-      final same = await source.check(platform, '1.3.7');
-      expect(same.available, isNull);
-      expect(same.current!.version, store);
-      expect(adapter.requests.length, count + 1);
-    },
-  );
+    }
+    expect(
+      release.filename(const UpdatePlatform(UpdateTarget.releasePage)),
+      isNull,
+    );
+    expect(urls.map((u) => u.scheme), ['https', 'https']);
+    expect(urls.last.host, 'github.com');
+    expect(
+      urls.first.pathSegments.last,
+      'Kelivo_android_1.3.7+89_arm64-v8a.apk',
+    );
+  });
+
+  test('newer and equal manifest versions need no store lookup', () async {
+    final adapter = _Adapter((_) => body(jsonEncode(manifestJson)));
+    final source = UpdateSource(_network(adapter));
+    final newer = await source.check('1.3.5');
+    expect(newer.available!.version, '1.3.7');
+    final same = await source.check('1.3.7');
+    expect(same.available, isNull);
+    expect(same.current!.version, '1.3.7');
+    expect(adapter.requests.map((r) => r.uri.host), [
+      'kelivo.psycheas.top',
+      'kelivo.psycheas.top',
+    ]);
+  });
+
   test(
     'HEAD follows secure redirects, falls back for missing mirrored assets, rejects missing size',
     () async {
@@ -289,6 +238,134 @@ void main() {
     part = File('${file.path}.part');
   });
   tearDown(() async => temp.delete(recursive: true));
+
+  for (final closeAt in ['live', 'permission', 'file']) {
+    test('Android update avoids a stale installer during $closeAt', () async {
+      SharedPreferences.setMockInitialValues({});
+      version('1.3.6');
+      final http = _network(
+        _Adapter(
+          (options) => options.uri.path == '/release.json'
+              ? body(jsonEncode(manifestJson))
+              : options.method == 'HEAD'
+              ? body('', 200, {
+                  'content-length': ['6'],
+                })
+              : body('abcdef'),
+        ),
+      );
+      final installer = _Installer();
+      final update = UpdateProvider(
+        source: UpdateSource(http),
+        downloader: UpdateDownloader(http, cacheRoot: () async => temp),
+        installer: installer,
+        detectPlatform: () async =>
+            const UpdatePlatform(UpdateTarget.android, arch: 'arm64-v8a'),
+      );
+      await update.checkForUpdates();
+      expect(update.phase, UpdatePhase.available);
+      await update.download();
+      expect(update.phase, UpdatePhase.ready);
+      final gate = Completer<void>();
+      final installing = update.confirmInstall(() async {
+        await gate.future;
+        final launch = update.install();
+        if (closeAt == 'file') update.dispose();
+        await launch;
+      });
+      if (closeAt == 'permission') update.dispose();
+      gate.complete();
+      await installing;
+      if (closeAt == 'live') {
+        update.dispose();
+        expect(installer.opened, isNotNull);
+        expect(await installer.opened!.readAsString(), 'abcdef');
+      } else {
+        expect(installer.opened, isNull);
+      }
+    });
+  }
+
+  for (final scenario in ['redirect', 'skip', 'badlength', 'oversize']) {
+    test(
+      'Android update releases stalled $scenario without cancelling fallback',
+      () async {
+        final input = StreamController<Uint8List>();
+        final parent = CancelToken();
+        var count = 0;
+        final adapter = _Adapter((options) {
+          if (++count > 1) return body('abcdef');
+          if (scenario == 'oversize') input.add(Uint8List(7));
+          return switch (scenario) {
+            'redirect' => ResponseBody(
+              input.stream,
+              302,
+              headers: {
+                'location': ['https://fixture.example/apk'],
+              },
+            ),
+            'skip' => ResponseBody(input.stream, 404),
+            'badlength' => ResponseBody(
+              input.stream,
+              200,
+              headers: {
+                'content-length': ['8'],
+              },
+            ),
+            _ => ResponseBody(input.stream, 200),
+          };
+        });
+        try {
+          final pending = UpdateDownloader(_network(adapter)).download(
+            urls: release.packageUrls(
+              const UpdatePlatform(UpdateTarget.android, arch: 'arm64-v8a'),
+            ),
+            file: file,
+            total: 6,
+            cancel: parent,
+            onProgress: (_) {},
+          );
+          if (scenario == 'redirect' || scenario == 'skip') {
+            expect(await (await pending).readAsString(), 'abcdef');
+            expect(count, 2);
+          } else {
+            await expectLater(pending, throwsFormatException);
+            expect(await file.exists(), isFalse);
+          }
+          expect(parent.isCancelled, isFalse);
+          await pumpEventQueue();
+          expect(input.hasListener, isFalse);
+        } finally {
+          unawaited(input.close());
+        }
+      },
+    );
+  }
+
+  test('Android update cancels body when opening partial fails', () async {
+    final input = StreamController<Uint8List>();
+    final adapter = _Adapter((_) => ResponseBody(input.stream, 200));
+    final target = File('${temp.path}/absent/fixture.apk');
+    try {
+      await expectLater(
+        UpdateDownloader(_network(adapter)).download(
+          urls: release.packageUrls(
+            const UpdatePlatform(UpdateTarget.android, arch: 'arm64-v8a'),
+          ),
+          file: target,
+          total: 6,
+          cancel: CancelToken(),
+          onProgress: (_) {},
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      await pumpEventQueue();
+      expect(input.hasListener, isFalse);
+    } finally {
+      unawaited(input.close());
+    }
+  });
+
   Future<File> fetch(
     _Adapter adapter, {
     CancelToken? cancel,
@@ -373,7 +450,7 @@ void main() {
     expect(a.requests.last.headers['range'], 'bytes=3-');
   });
   test(
-    'provider checks without downloading, restores offline, guards restart, and consumes successful update once',
+    'provider checks, restores offline, installs an APK, and consumes the update once',
     () async {
       final business = await createBusinessTestHarness();
       version('1.3.6');
@@ -388,15 +465,12 @@ void main() {
       );
       final http = _network(a);
       final installer = _Installer();
-      var quits = 0;
       UpdateProvider provider() => UpdateProvider(
         source: UpdateSource(http),
         downloader: UpdateDownloader(http, cacheRoot: () async => temp),
         installer: installer,
-        detectPlatform: () async => const UpdatePlatform(UpdateTarget.macos),
-        quit: () async {
-          quits++;
-        },
+        detectPlatform: () async =>
+            const UpdatePlatform(UpdateTarget.android, arch: 'arm64-v8a'),
       );
       Future<UpdateProvider> launch() async {
         await BusinessStartupGate.migrateAndLoad(
@@ -425,21 +499,10 @@ void main() {
       final second = await launch();
       expect(second.phase, UpdatePhase.ready);
       expect(a.requests.length, count);
-      var replies = 1;
-      second.activeReplyCount = () => replies;
       await second.install();
-      expect(quits, 0);
-      expect(installer.handedOff, false);
-      replies = 0;
-      installer.preparing = () {
-        replies = 1;
-      };
-      await second.install();
-      expect(second.phase, UpdatePhase.ready);
-      expect(quits, 0);
-      await second.install(interruptReplies: true);
-      expect(quits, 1);
-      expect(installer.handedOff, true);
+      expect(installer.opened, isNotNull);
+      expect(await installer.opened!.readAsString(), 'abcdef');
+      expect(second.openFailed, isFalse);
       second.dispose();
       version('1.3.7');
       final updated = await launch();
@@ -467,8 +530,8 @@ void main() {
       version('1.3.7');
       final adapter = _Adapter((_) => body(jsonEncode(manifestJson)));
       final http = _network(adapter);
-      final installer = _LinuxInstaller()..canOpenLink = false;
-      final first = _macUpdate(http, temp, installer: installer);
+      final installer = _Installer()..canOpenLink = false;
+      final first = _androidUpdate(http, temp, installer: installer);
       await first.initialize();
       expect(await first.openInstalledRelease(), isFalse);
       expect(first.openFailed, isFalse);
@@ -485,7 +548,7 @@ void main() {
       expect(first.previousVersion, isNull);
       first.dispose();
 
-      final offline = _macUpdate(http, temp);
+      final offline = _androidUpdate(http, temp);
       await offline.initialize();
       expect(offline.installed!.toJson(), release.toJson());
       expect(offline.previousVersion, isNull);
@@ -493,7 +556,7 @@ void main() {
       offline.dispose();
 
       version('1.3.8');
-      final newer = _macUpdate(http, temp);
+      final newer = _androidUpdate(http, temp);
       await newer.initialize();
       expect(newer.installed, isNull);
       await newer.checkForUpdates();
@@ -520,7 +583,7 @@ void main() {
     expect(update.release!.version, '1.3.7');
   });
   test(
-    'cancelled transfer returns to available and can be retried; unwritable desktop opens manually',
+    'cancelled transfer returns to available and an unavailable installer stays failed',
     () async {
       SharedPreferences.setMockInitialValues({});
       version('1.3.6');
@@ -547,7 +610,8 @@ void main() {
         source: UpdateSource(http),
         downloader: UpdateDownloader(http, cacheRoot: () async => temp),
         installer: _Installer()..auto = false,
-        detectPlatform: () async => const UpdatePlatform(UpdateTarget.macos),
+        detectPlatform: () async =>
+            const UpdatePlatform(UpdateTarget.android, arch: 'arm64-v8a'),
       );
       await u.checkForUpdates();
       final downloading = u.download();
@@ -559,41 +623,44 @@ void main() {
       expect(u.phase, UpdatePhase.available);
       expect(u.received, 0);
       await u.download();
-      expect(u.phase, UpdatePhase.manual);
+      expect(u.phase, UpdatePhase.failed);
     },
   );
   test(
-    'ARM64 DEB checks, downloads and hands off without GitHub or quitting',
+    'Android APK opens after mirror fallback and retains opener errors',
     () async {
       SharedPreferences.setMockInitialValues({});
       version('1.3.6');
       var mirrored = false;
       final adapter = _Adapter((o) {
-        expect(o.uri.host, 'kelivo.psycheas.top');
         if (o.uri.path == '/release.json') {
           return body(jsonEncode(manifestJson));
         }
-        expect(o.uri.pathSegments.last, 'Kelivo_linux_1.3.7+89_arm64.deb');
+        expect(
+          o.uri.pathSegments.last,
+          'Kelivo_android_1.3.7+89_arm64-v8a.apk',
+        );
         if (!mirrored) return body('', 404);
-        return o.method == 'HEAD'
-            ? body('', 200, {
-                'content-length': ['6'],
-              })
+        if (o.method == 'HEAD') {
+          return body('', 200, {
+            'content-length': ['6'],
+          });
+        }
+        return o.uri.host == 'kelivo.psycheas.top'
+            ? body('', 404)
             : body('abcdef');
       });
       final http = _network(adapter);
-      final installer = _LinuxInstaller();
+      final installer = _Installer();
       final u = UpdateProvider(
         source: UpdateSource(http),
         downloader: UpdateDownloader(http, cacheRoot: () async => temp),
         installer: installer,
-        quit: () async => fail('system installer owns the update'),
         detectPlatform: () async =>
-            const UpdatePlatform(UpdateTarget.linuxDeb, arch: 'arm64'),
+            const UpdatePlatform(UpdateTarget.android, arch: 'arm64-v8a'),
       );
       addTearDown(u.dispose);
       await u.checkForUpdates();
-      expect(u.check, UpdateCheck.found);
       expect(u.external, true);
       await u.openRelease();
       expect(
@@ -604,22 +671,21 @@ void main() {
       await u.checkForUpdates(manual: true);
       expect(u.external, false);
       await u.download();
-      expect(u.phase, UpdatePhase.manual);
-      u.activeReplyCount = () => 1;
+      expect(u.phase, UpdatePhase.ready);
       await u.install();
       expect(await installer.opened!.readAsString(), 'abcdef');
       expect(u.openFailed, false);
       installer.canOpenPackage = false;
       await u.install();
-      expect(installer.link, installer.opened!.parent.uri);
-      expect(u.openFailed, false);
-      installer.link = null;
-      installer.launchError = const ProcessException('xdg-open', []);
+      expect(u.openFailed, true);
+      installer.canOpenPackage = true;
+      installer.launchError = const ProcessException('open', []);
       await u.install();
-      expect(installer.link, installer.opened!.parent.uri);
-      expect(u.openFailed, false);
+      expect(u.openFailed, true);
+      expect(await installer.opened!.readAsString(), 'abcdef');
     },
   );
+
   test(
     'missing optional assets open the release page and become downloadable after the mirror catches up',
     () async {
@@ -641,7 +707,7 @@ void main() {
         source: UpdateSource(http),
         downloader: UpdateDownloader(http, cacheRoot: () async => temp),
         detectPlatform: () async =>
-            const UpdatePlatform(UpdateTarget.linuxAppImage, arch: 'aarch64'),
+            const UpdatePlatform(UpdateTarget.android, arch: 'arm64-v8a'),
       );
       await u.checkForUpdates();
       expect(u.phase, UpdatePhase.available);
@@ -650,53 +716,6 @@ void main() {
       await u.checkForUpdates(manual: true);
       expect(u.external, false);
       expect(u.total, 6);
-    },
-  );
-  test(
-    'deferred restart waits through a new reply started while the replacement is being staged',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      version('1.3.6');
-      final http = _network(
-        _Adapter(
-          (o) => o.uri.path == '/release.json'
-              ? body(jsonEncode(manifestJson))
-              : o.method == 'HEAD'
-              ? body('', 200, {
-                  'content-length': ['6'],
-                })
-              : body('abcdef'),
-        ),
-      );
-      final installer = _Installer();
-      final preparing = Completer<void>(), quit = Completer<void>();
-      var replies = 1;
-      final u = UpdateProvider(
-        source: UpdateSource(http),
-        downloader: UpdateDownloader(http, cacheRoot: () async => temp),
-        installer: installer,
-        detectPlatform: () async => const UpdatePlatform(UpdateTarget.macos),
-        quit: () async => quit.complete(),
-      );
-      u.activeReplyCount = () => replies;
-      await u.checkForUpdates();
-      await u.download();
-      u.waitForReplies();
-      expect(installer.handedOff, false);
-      installer.preparing = () {
-        replies = 1;
-        preparing.complete();
-      };
-      replies = 0;
-      await preparing.future;
-      await Future<void>.delayed(Duration.zero);
-      expect(u.waitingForReplies, true);
-      expect(installer.handedOff, false);
-      installer.preparing = null;
-      replies = 0;
-      await quit.future.timeout(const Duration(seconds: 3));
-      expect(installer.handedOff, true);
-      u.dispose();
     },
   );
   test(
@@ -721,7 +740,7 @@ void main() {
           return body(content);
         }),
       );
-      final u = _macUpdate(http, temp);
+      final u = _androidUpdate(http, temp);
       await u.checkForUpdates();
       await u.download();
       expect(u.phase, UpdatePhase.failed);
@@ -777,11 +796,11 @@ void main() {
                 });
         }),
       );
-      final first = _macUpdate(http, temp);
+      final first = _androidUpdate(http, temp);
       await first.checkForUpdates();
       await first.download();
       first.dispose();
-      final next = _macUpdate(http, temp);
+      final next = _androidUpdate(http, temp);
       await next.initialize();
       expect(next.phase, UpdatePhase.failed);
       final check = next.checkForUpdates();
@@ -820,11 +839,11 @@ void main() {
           return body('abcdef');
         }),
       );
-      final u = _macUpdate(http, temp);
+      final u = _androidUpdate(http, temp);
       await u.checkForUpdates();
       await u.download();
       u.dispose();
-      final returning = _macUpdate(http, temp);
+      final returning = _androidUpdate(http, temp);
       await returning.initialize();
       offline = true;
       await returning.checkForUpdates();
@@ -839,7 +858,7 @@ void main() {
     },
   );
   test(
-    'an invalid staged bundle is rejected across restart and can be downloaded again',
+    'an APK opener failure retains the package for a successful retry',
     () async {
       SharedPreferences.setMockInitialValues({});
       version('1.3.6');
@@ -855,31 +874,30 @@ void main() {
             });
           }
           gets++;
-          return body(gets == 1 ? 'broken' : 'usable');
+          return body('usable');
         }),
       );
       final installer = _Installer()
         ..preparing = () {
-          throw const InvalidUpdatePackage('Wrong bundle ID');
+          throw const ProcessException('open', [], 'busy', 1);
         };
-      final u = _macUpdate(http, temp, installer: installer);
+      final u = _androidUpdate(http, temp, installer: installer);
       await u.checkForUpdates();
       await u.download();
       await u.install();
       final file = await u.downloader.package(release.filename(u.platform)!);
-      expect(u.invalidPackage, true);
-      expect(u.phase, UpdatePhase.failed);
-      expect(await file.exists(), false);
-      final reopened = _macUpdate(http, temp);
-      await reopened.initialize();
-      expect(reopened.invalidPackage, true);
-      await reopened.download();
-      expect(gets, 2);
-      expect(reopened.phase, UpdatePhase.ready);
-      expect(reopened.invalidPackage, false);
+      expect(u.openFailed, true);
+      expect(u.phase, UpdatePhase.ready);
       expect(await file.readAsString(), 'usable');
+      await u.install();
+      expect(gets, 1);
+      installer.preparing = null;
+      await u.install();
+      expect(u.openFailed, false);
+      expect(await installer.opened!.readAsString(), 'usable');
     },
   );
+
   test(
     'a locked partial cannot strand a cancelled transfer in the downloading state',
     () async {
@@ -903,7 +921,7 @@ void main() {
           return body('abcdef');
         }),
       );
-      final u = _macUpdate(
+      final u = _androidUpdate(
         http,
         temp,
         downloader: _LockedPartial(http, cacheRoot: () async => temp),
@@ -940,7 +958,7 @@ void main() {
       );
       final downloader = _LockedPackage(http, cacheRoot: () async => temp);
       final installer = _Installer();
-      final first = _macUpdate(
+      final first = _androidUpdate(
         http,
         temp,
         downloader: downloader,
@@ -955,9 +973,9 @@ void main() {
       expect(first.invalidPackage, true);
       expect(first.total, 7);
       await first.install();
-      expect(installer.handedOff, false);
+      expect(installer.opened, isNull);
       first.dispose();
-      final next = _macUpdate(
+      final next = _androidUpdate(
         http,
         temp,
         downloader: downloader,
@@ -967,7 +985,7 @@ void main() {
       expect(next.phase, UpdatePhase.failed);
       expect(next.total, 7);
       await next.install();
-      expect(installer.handedOff, false);
+      expect(installer.opened, isNull);
       downloader.locked = false;
       await next.download();
       expect(next.phase, UpdatePhase.ready);
@@ -976,52 +994,6 @@ void main() {
         release.filename(next.platform)!,
       );
       expect(await package.readAsString(), 'updated');
-    },
-  );
-
-  test(
-    'mount failures retain the downloaded image for retry or an explicitly requested fresh copy',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      version('1.3.6');
-      var gets = 0;
-      final http = _network(
-        _Adapter((o) {
-          if (o.uri.path == '/release.json') {
-            return body(jsonEncode(manifestJson));
-          }
-          if (o.method == 'HEAD') {
-            return body('', 200, {
-              'content-length': ['6'],
-            });
-          }
-          gets++;
-          return body('abcdef');
-        }),
-      );
-      final installer = _Installer()
-        ..preparing = () {
-          throw const UpdateImageUnavailable(
-            ProcessException('hdiutil', [], 'Resource busy', 16),
-          );
-        };
-      final u = _macUpdate(http, temp, installer: installer);
-      await u.checkForUpdates();
-      await u.download();
-      await u.install();
-      final pkg = await u.downloader.package(release.filename(u.platform)!);
-      expect(u.phase, UpdatePhase.unreadable);
-      expect(u.invalidPackage, false);
-      expect(await pkg.readAsString(), 'abcdef');
-      await u.install();
-      expect(gets, 1);
-      expect(u.phase, UpdatePhase.unreadable);
-      await u.download();
-      expect(gets, 2);
-      expect(u.phase, UpdatePhase.ready);
-      installer.preparing = null;
-      await u.install();
-      expect(installer.handedOff, true);
     },
   );
 }

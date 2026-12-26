@@ -1,5 +1,5 @@
+import 'package:Kelivo/shared/widgets/select_option.dart';
 import '../../model/widgets/model_select_sheet.dart';
-import '../../../desktop/widgets/desktop_select_dropdown.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../../../shared/widgets/ios_settings_rows.dart';
 import '../../../shared/widgets/ios_switch.dart';
@@ -17,8 +17,6 @@ import '../../../shared/widgets/ios_form_text_field.dart';
 import '../../../theme/app_semantic_colors.dart';
 import '../../../theme/app_font_weights.dart';
 import 'context_dialog.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
-import '../../../utils/platform_utils.dart';
 
 Future<ModelSelection?> pickCompressionModel(
   BuildContext context, {
@@ -29,11 +27,10 @@ Future<ModelSelection?> pickCompressionModel(
   initialProviderKey: provider,
   initialModelId: model,
   allowInherit: true,
-  pinInheritAction: true,
   inheritLabel: AppLocalizations.of(context)!.compressionChatModel,
 );
 
-/// A short list of choices. The desktop menu anchors to the value on the right.
+/// A short list of choices presented in the shared mobile action sheet.
 class CompressionSelectRow<T> extends StatelessWidget {
   const CompressionSelectRow({
     super.key,
@@ -44,31 +41,11 @@ class CompressionSelectRow<T> extends StatelessWidget {
   });
   final String label;
   final T value;
-  final List<DesktopSelectOption<T>> options;
+  final List<SelectOption<T>> options;
   final ValueChanged<T>? onSelected;
 
   @override
   Widget build(BuildContext context) {
-    if (PlatformUtils.isDesktopTarget || ResponsiveHelper.isDesktop(context)) {
-      return CompressionSettingRow(
-        label: label,
-        trailing: Expanded(
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: DesktopSelectDropdown<T>(
-              semanticLabel: label,
-              value: value,
-              options: options,
-              compact: true,
-              minHeight: 32,
-              minWidth: 140,
-              enabled: onSelected != null,
-              onSelected: (value) => onSelected?.call(value),
-            ),
-          ),
-        ),
-      );
-    }
     return CompressionSettingRow(
       label: label,
       value: options.firstWhere((option) => option.value == value).label,
@@ -106,8 +83,8 @@ class CompressionMethodRow extends StatelessWidget {
       label: l.compressionMethod,
       value: native,
       options: [
-        DesktopSelectOption(value: false, label: l.compressionTextSummary),
-        DesktopSelectOption(value: true, label: l.compressionViaServer),
+        SelectOption(value: false, label: l.compressionTextSummary),
+        SelectOption(value: true, label: l.compressionViaServer),
       ],
       onSelected: onChanged,
     );
@@ -184,9 +161,6 @@ Future<T?> showCompressionSheetOrDialog<T>(
   BuildContext context, {
   required Widget Function(bool sheet) builder,
 }) {
-  if (PlatformUtils.isDesktopTarget || ResponsiveHelper.isDesktop(context)) {
-    return showDialog<T>(context: context, builder: (_) => builder(false));
-  }
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
@@ -450,8 +424,6 @@ class CompressionPanelHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final desktop =
-        PlatformUtils.isDesktopTarget || ResponsiveHelper.isDesktop(context);
     Widget action(IconData icon, VoidCallback onTap, String label) =>
         IosIconButton(
           icon: icon,
@@ -471,13 +443,12 @@ class CompressionPanelHeader extends StatelessWidget {
               onBack!,
               MaterialLocalizations.of(context).backButtonTooltip,
             )
-          else if (!desktop)
+          else
             const SizedBox(width: 36),
-          if (desktop && onBack != null) const SizedBox(width: 8),
           Expanded(
             child: Text(
               title,
-              textAlign: desktop ? TextAlign.start : TextAlign.center,
+              textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -533,9 +504,7 @@ class _CompressionNumberRowState extends State<CompressionNumberRow> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final desktop =
-        PlatformUtils.isDesktopTarget || ResponsiveHelper.isDesktop(context);
-    final fieldHeight = desktop ? 32.0 : 36.0;
+    const fieldHeight = 36.0;
     final unitWidth = widget.unit == null
         ? 32.0
         : (widget.unit!.characters.length * 7.0 + 8).clamp(32.0, 88.0);
@@ -555,7 +524,7 @@ class _CompressionNumberRowState extends State<CompressionNumberRow> {
         keyboardType: TextInputType.numberWithOptions(
           decimal: widget.allowDecimal,
         ),
-        fieldWidth: (desktop ? 92 : 104) + unitWidth - 32,
+        fieldWidth: 104 + unitWidth - 32,
         compactInlineHeight: fieldHeight,
         textAlign: TextAlign.end,
         compact: true,

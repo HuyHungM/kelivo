@@ -5,8 +5,6 @@ import 'package:Kelivo/core/models/reasoning_request.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/api/response_speed.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
-import 'package:Kelivo/desktop/reasoning_level_popover.dart';
-import 'package:Kelivo/desktop/desktop_glass_popover.dart';
 import 'package:Kelivo/features/chat/widgets/reasoning_level_sheet.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/effort_slider.dart';
@@ -112,11 +110,15 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     for (final oauth in [false, true]) {
       testWidgets(
-        '${desktop ? 'desktop' : 'mobile'} ${oauth ? 'OAuth' : 'relay'} preserves the picker and saves speed independently',
+        '${wide ? 'wide' : 'mobile'} ${oauth ? 'OAuth' : 'relay'} preserves the picker and saves speed independently',
         (tester) async {
+          tester.view.physicalSize = Size(wide ? 1280 : 390, 900);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
           final settings = SettingsProvider(createBusinessTestPreferences());
           await settings.loaded;
           addTearDown(settings.dispose);
@@ -190,22 +192,12 @@ void main() {
                       child: Builder(
                         builder: (context) => TextButton(
                           onPressed: () {
-                            if (desktop) {
-                              showDesktopReasoningLevelPopover(
-                                context,
-                                anchorKey: anchor,
-                                config: config,
-                                modelId: 'gpt-6-astra',
-                                conversationId: conversation,
-                              );
-                            } else {
-                              showReasoningLevelSheet(
-                                context,
-                                config: config,
-                                modelId: 'gpt-6-astra',
-                                conversationId: conversation,
-                              );
-                            }
+                            showReasoningLevelSheet(
+                              context,
+                              config: config,
+                              modelId: 'gpt-6-astra',
+                              conversationId: conversation,
+                            );
                           },
                           child: const Text('open'),
                         ),
@@ -220,13 +212,6 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(EffortSlider), findsOneWidget);
           expect(find.byType(EffortSliderLabelPill), findsOneWidget);
-          if (desktop) {
-            final panel = tester.getRect(find.byType(DesktopGlassPanel));
-            final trigger = tester.getRect(find.byKey(anchor));
-            expect(panel.width, 260);
-            expect(panel.center.dx, closeTo(trigger.center.dx, 0.1));
-            expect(panel.bottom, closeTo(trigger.top - 8, 0.1));
-          }
           final speedButton = find.byKey(
             const ValueKey('response-speed-toggle'),
           );
@@ -242,19 +227,7 @@ void main() {
             find.byType(EffortSliderLabelPill),
           );
           if (label.subtitle != null) {
-            expect(
-              find.text(label.subtitle!),
-              desktop ? findsNothing : findsOneWidget,
-            );
-          }
-          if (desktop) {
-            final animation = tester.widget<AnimatedSwitcher>(
-              find.descendant(
-                of: find.byType(EffortSliderLabelPill),
-                matching: find.byType(AnimatedSwitcher),
-              ),
-            );
-            expect(animation.duration, const Duration(milliseconds: 180));
+            expect(find.text(label.subtitle!), findsOneWidget);
           }
           await toggle();
           expect(

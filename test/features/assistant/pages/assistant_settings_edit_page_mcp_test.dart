@@ -266,111 +266,106 @@ void main() {
     expect(assistants.getById(_assistantId)!.allowConversationMcp, isFalse);
   });
 
-  testWidgets(
-    'image tool saves per-model defaults and resets them',
-    (tester) async {
-      final bundle = await _createAssistantProvider(tester);
-      final assistants = bundle.assistantProvider;
-      await tester.pumpWidget(
-        _buildHarness(
-          assistantProvider: assistants,
-          chatService: bundle.chatService,
-          memoryV2: bundle.memoryV2,
-          pipeline: bundle.pipeline,
-          child: const AssistantSettingsEditPage(assistantId: _assistantId),
-        ),
-      );
+  testWidgets('image tool saves per-model defaults and resets them', (
+    tester,
+  ) async {
+    final bundle = await _createAssistantProvider(tester);
+    final assistants = bundle.assistantProvider;
+    await tester.pumpWidget(
+      _buildHarness(
+        assistantProvider: assistants,
+        chatService: bundle.chatService,
+        memoryV2: bundle.memoryV2,
+        pipeline: bundle.pipeline,
+        child: const AssistantSettingsEditPage(assistantId: _assistantId),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(AssistantSettingsEditPage));
+    final settings = context.read<SettingsProvider>();
+    final l10n = AppLocalizations.of(context)!;
+    const id = 'gemini-nano-banana-3';
+    final google = ProviderConfig.defaultsFor(
+      'Gemini',
+    ).copyWith(enabled: true, apiKey: 'fixture', models: [id]);
+    await settings.loaded;
+    await settings.setProviderConfig(google.id, google);
+    await settings.setCreationModel(CreationModelSlot.image, (
+      providerKey: google.id,
+      modelId: id,
+    ));
+    if (Theme.of(context).platform == TargetPlatform.android) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 780);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+    }
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
       await tester.pumpAndSettle();
-      final context = tester.element(find.byType(AssistantSettingsEditPage));
-      final settings = context.read<SettingsProvider>();
-      final l10n = AppLocalizations.of(context)!;
-      const id = 'gemini-nano-banana-3';
-      final google = ProviderConfig.defaultsFor(
-        'Gemini',
-      ).copyWith(enabled: true, apiKey: 'fixture', models: [id]);
-      await settings.loaded;
-      await settings.setProviderConfig(google.id, google);
-      await settings.setCreationModel(CreationModelSlot.image, (
-        providerKey: google.id,
-        modelId: id,
-      ));
-      if (Theme.of(context).platform == TargetPlatform.android) {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(360, 780);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
-      }
+      await tester.tap(finder);
       await tester.pumpAndSettle();
-      Future<void> tap(Finder finder) async {
-        await tester.ensureVisible(finder);
-        await tester.pumpAndSettle();
-        await tester.tap(finder);
-        await tester.pumpAndSettle();
-      }
+    }
 
-      await tap(find.text('Local Tools'));
-      final gear = find.byTooltip(l10n.creationParameters);
-      await tap(gear);
-      expect(find.text(l10n.creationToolDefaultsHelp), findsOneWidget);
-      expect(find.text(l10n.creationQuality), findsNothing);
-      await tap(find.text('16:9'));
-      await tap(find.text('4K'));
-      await tap(find.text('JPEG'));
-      await tap(find.text(l10n.defaultModelPageSave));
-      final restored = Assistant.decodeList(
-        assistants.preferences.getString('assistants_v1')!,
-      ).single;
-      expect(restored.imageToolDefaults, {
-        '${google.id}::$id': {
-          'aspect_ratio': '16:9',
-          'size': '4K',
-          'format': 'jpeg',
+    await tap(find.text('Local Tools'));
+    final gear = find.byTooltip(l10n.creationParameters);
+    await tap(gear);
+    expect(find.text(l10n.creationToolDefaultsHelp), findsOneWidget);
+    expect(find.text(l10n.creationQuality), findsNothing);
+    await tap(find.text('16:9'));
+    await tap(find.text('4K'));
+    await tap(find.text('JPEG'));
+    await tap(find.text(l10n.defaultModelPageSave));
+    final restored = Assistant.decodeList(
+      assistants.preferences.getString('assistants_v1')!,
+    ).single;
+    expect(restored.imageToolDefaults, {
+      '${google.id}::$id': {
+        'aspect_ratio': '16:9',
+        'size': '4K',
+        'format': 'jpeg',
+      },
+    });
+
+    await tap(gear);
+    await tap(find.text(l10n.creationTransparentOption));
+    expect(find.text('JPEG'), findsNothing);
+    await tap(find.text(l10n.defaultModelPageSave));
+    expect(
+      assistants.getById(_assistantId)!.imageToolDefaults.values.single,
+      isNot(contains('format')),
+    );
+    await tap(gear);
+    await tap(find.text(l10n.defaultModelPageResetDefault));
+    expect(find.text('JPEG'), findsOneWidget);
+    await tap(find.text(l10n.defaultModelPageSave));
+    expect(assistants.getById(_assistantId)!.imageToolDefaults, isEmpty);
+
+    await tap(gear);
+    await tap(find.text('2K'));
+    // Changing the default model does not discard pending edits when the
+    // new protocol has no generation controls.
+    final relay = google.copyWith(
+      id: 'relay',
+      modelOverrides: {
+        id: {
+          'media': {'protocol': 'chatImage'},
         },
-      });
-
-      await tap(gear);
-      await tap(find.text(l10n.creationTransparentOption));
-      expect(find.text('JPEG'), findsNothing);
-      await tap(find.text(l10n.defaultModelPageSave));
-      expect(
-        assistants.getById(_assistantId)!.imageToolDefaults.values.single,
-        isNot(contains('format')),
-      );
-      await tap(gear);
-      await tap(find.text(l10n.defaultModelPageResetDefault));
-      expect(find.text('JPEG'), findsOneWidget);
-      await tap(find.text(l10n.defaultModelPageSave));
-      expect(assistants.getById(_assistantId)!.imageToolDefaults, isEmpty);
-
-      await tap(gear);
-      await tap(find.text('2K'));
-      // Changing the default model does not discard pending edits when the
-      // new protocol has no generation controls.
-      final relay = google.copyWith(
-        id: 'relay',
-        modelOverrides: {
-          id: {
-            'media': {'protocol': 'chatImage'},
-          },
-        },
-      );
-      await settings.setProviderConfig(relay.id, relay);
-      await settings.setCreationModel(CreationModelSlot.image, (
-        providerKey: relay.id,
-        modelId: id,
-      ));
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.creationNoCommonOptions), findsOneWidget);
-      await tap(find.text(l10n.defaultModelPageSave));
-      expect(assistants.getById(_assistantId)!.imageToolDefaults, {
-        '${google.id}::$id': {'size': '2K'},
-      });
-    },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.macOS,
-    }),
-  );
+      },
+    );
+    await settings.setProviderConfig(relay.id, relay);
+    await settings.setCreationModel(CreationModelSlot.image, (
+      providerKey: relay.id,
+      modelId: id,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.creationNoCommonOptions), findsOneWidget);
+    await tap(find.text(l10n.defaultModelPageSave));
+    expect(assistants.getById(_assistantId)!.imageToolDefaults, {
+      '${google.id}::$id': {'size': '2K'},
+    });
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets('assistant local tools page uses clock icon for time info', (
     tester,
@@ -506,45 +501,27 @@ void main() {
     await tester.pumpAndSettle();
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1200.0]) {
     testWidgets(
-      'delegation settings persist the roster, limits, models and description: desktop=$desktop',
+      'delegation settings persist the roster, limits, models and description: width=$width',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = desktop
-            ? const Size(1200, 800)
-            : const Size(390, 844);
+        tester.view.physicalSize = Size(width, 844);
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         final bundle = await _createAssistantProvider(tester);
         final assistants = bundle.assistantProvider;
         await tester.pumpWidget(
           _buildHarness(
-            locale: desktop ? null : const Locale('zh'),
+            locale: width < 1200 ? const Locale('zh') : null,
             assistantProvider: assistants,
             chatService: bundle.chatService,
             memoryV2: bundle.memoryV2,
             pipeline: bundle.pipeline,
-            child: desktop
-                ? Scaffold(
-                    body: Builder(
-                      builder: (context) => TextButton(
-                        onPressed: () => showAssistantDesktopDialog(
-                          context,
-                          assistantId: _assistantId,
-                        ),
-                        child: const Text('open'),
-                      ),
-                    ),
-                  )
-                : const AssistantSettingsEditPage(assistantId: _assistantId),
+            child: const AssistantSettingsEditPage(assistantId: _assistantId),
           ),
         );
         await tester.pumpAndSettle();
-        if (desktop) {
-          await tester.tap(find.text('open'));
-          await tester.pumpAndSettle();
-        }
         final l = AppLocalizations.of(
           tester.element(find.byType(Navigator).first),
         )!;
@@ -587,17 +564,6 @@ void main() {
         await tester.tap(rounds);
         await tester.pumpAndSettle();
         final number = find.byType(EditableText).hitTestable().last;
-        if (desktop) {
-          final save = find.ancestor(
-            of: find.text(
-              MaterialLocalizations.of(tester.element(number)).saveButtonLabel,
-            ),
-            matching: find.byType(CreationAction),
-          );
-          await tester.enterText(number, '0');
-          await tester.pump();
-          expect(tester.widget<CreationAction>(save).onPressed, isNull);
-        }
         await tester.enterText(number, '18');
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
@@ -639,10 +605,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(picker, findsOneWidget);
           expect(find.byTooltip(l.subagentModelChoicesHelp), findsOneWidget);
-          expect(
-            find.byType(BottomSheet),
-            desktop ? findsNothing : findsOneWidget,
-          );
+          expect(find.byType(BottomSheet), findsOneWidget);
         }
 
         Finder checkbox(String name) => find.descendant(
@@ -655,10 +618,7 @@ void main() {
           final field = find.byWidgetPredicate(
             (w) =>
                 w is PlainTextInput &&
-                w.placeholder ==
-                    (desktop
-                        ? l.modelSelectSheetDesktopSearchHint
-                        : l.modelSelectSheetSearchHint),
+                w.placeholder == l.modelSelectSheetSearchHint,
           );
           await tester.enterText(
             find.descendant(of: field, matching: find.byType(EditableText)),
@@ -687,16 +647,12 @@ void main() {
           tester.getCenter(find.byKey(const ValueKey('model-filter-all'))).dy,
         );
         await search('writer');
-        if (desktop) {
-          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        } else {
-          await tester.tap(
-            find.descendant(
-              of: picker,
-              matching: find.text('writer', findRichText: true),
-            ),
-          );
-        }
+        await tester.tap(
+          find.descendant(
+            of: picker,
+            matching: find.text('writer', findRichText: true),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(settings.subagentModels, isEmpty);
         expect(
@@ -761,43 +717,30 @@ void main() {
         expect(find.text('2 / 300'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
-      ),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
-  testWidgets('assistant desktop dialog shows MCP menu item', (tester) async {
+  testWidgets('assistant edit page shows MCP menu item at wide width', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final bundle = await _createAssistantProvider(tester);
-    final assistantProvider = bundle.assistantProvider;
 
     await tester.pumpWidget(
       _buildHarness(
-        assistantProvider: assistantProvider,
+        assistantProvider: bundle.assistantProvider,
         chatService: bundle.chatService,
         memoryV2: bundle.memoryV2,
         pipeline: bundle.pipeline,
-        child: Scaffold(
-          body: Builder(
-            builder: (context) {
-              return TextButton(
-                onPressed: () => showAssistantDesktopDialog(
-                  context,
-                  assistantId: _assistantId,
-                ),
-                child: const Text('open'),
-              );
-            },
-          ),
-        ),
+        child: const AssistantSettingsEditPage(assistantId: _assistantId),
       ),
     );
-    await tester.pump();
-
-    await tester.tap(find.text('open'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('MCP'), findsOneWidget);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

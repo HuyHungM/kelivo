@@ -338,41 +338,6 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('desktop mouse hover and press never scale or drag', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    try {
-      var taps = 0;
-      await mount(tester, onTap: () => taps++);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      final center = tester.getCenter(find.byType(BrowserPress));
-      await mouse.addPointer(location: center);
-      await tester.pump();
-      await mouse.down(center);
-      await tester.pump(const Duration(milliseconds: 150));
-      expect(scale(tester).transform.storage[0], 1);
-      expect(
-        find.byKey(const ValueKey('browserGlassTouchLight')),
-        findsOneWidget,
-      );
-      await mouse.moveBy(const Offset(90, 12));
-      await tester.pump(const Duration(milliseconds: 150));
-      final translation = tester.widget<Transform>(
-        find.byKey(const ValueKey('browserSpringTransform')),
-      );
-      expect(translation.transform.storage[12], 0);
-      expect(scale(tester).transform.storage[0], 1);
-      await mouse.up();
-      await mouse.removePointer();
-      await tester.pumpAndSettle();
-      expect(taps, 0);
-      expect(tester.takeException(), isNull);
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
-
   testWidgets('mouse on a mobile target also avoids touch deformation', (
     tester,
   ) async {
@@ -590,7 +555,7 @@ void main() {
   testWidgets(
     'embedded controls paint mouse feedback and keyboard focus without glass',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
         await tester.pumpWidget(
           MaterialApp(
@@ -615,7 +580,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('browserControlFeedbackPaint')),
-          findsOneWidget,
+          findsNothing,
         );
         await mouse.down(center);
         await tester.pump();
@@ -641,116 +606,73 @@ void main() {
     },
   );
 
-  for (final platform in [
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-    TargetPlatform.linux,
-    TargetPlatform.iOS,
-    TargetPlatform.android,
-  ]) {
-    testWidgets(
-      'compact control has bounded idle paint only on desktop: $platform',
-      (tester) async {
-        debugDefaultTargetPlatformOverride = platform;
-        final desktop =
-            platform != TargetPlatform.android &&
-            platform != TargetPlatform.iOS;
-        try {
-          var taps = 0;
-          final captureKey = GlobalKey();
-          await tester.pumpWidget(
-            MaterialApp(
-              home: Scaffold(
-                body: Center(
-                  child: RepaintBoundary(
-                    key: captureKey,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: BrowserActionButton(
-                        compact: true,
-                        iconSize: 15,
-                        label: 'Expand',
-                        icon: LucideIcons.expand,
-                        onPressed: () => taps++,
-                      ),
+  for (final platform in [TargetPlatform.android]) {
+    testWidgets('compact Android control has bounded idle paint', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        var taps = 0;
+        final captureKey = GlobalKey();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: RepaintBoundary(
+                  key: captureKey,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: BrowserActionButton(
+                      compact: true,
+                      iconSize: 15,
+                      label: 'Expand',
+                      icon: LucideIcons.expand,
+                      onPressed: () => taps++,
                     ),
                   ),
                 ),
               ),
             ),
-          );
-          await tester.pumpAndSettle();
-          final boundary = tester.renderObject<RenderRepaintBoundary>(
-            find.byKey(captureKey),
-          );
-          final pixels = (await tester.runAsync(() async {
-            final image = await boundary.toImage(pixelRatio: 1);
-            try {
-              return (await image.toByteData(
-                format: ui.ImageByteFormat.rawRgba,
-              ))!.buffer.asUint8List();
-            } finally {
-              image.dispose();
-            }
-          }))!;
-          expect(boundary.size, const Size(62, 62));
-          int alpha(int x, int y) => pixels[(y * 62 + x) * 4 + 3];
-          // Well outside the 15px icon, but inside the original 38px control.
-          expect(alpha(14, 31), desktop ? 1 : 0);
-          expect(alpha(47, 31), desktop ? 1 : 0);
-          expect(alpha(12, 12), 0); // Circular corners remain transparent.
-          for (var y = 0; y < 62; y++) {
-            for (var x = 0; x < 62; x++) {
-              if (x < 12 || x >= 50 || y < 12 || y >= 50) {
-                expect(
-                  alpha(x, y),
-                  0,
-                  reason: 'paint outside control at $x,$y',
-                );
-              }
+          ),
+        );
+        await tester.pumpAndSettle();
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(captureKey),
+        );
+        final pixels = (await tester.runAsync(() async {
+          final image = await boundary.toImage(pixelRatio: 1);
+          try {
+            return (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!.buffer.asUint8List();
+          } finally {
+            image.dispose();
+          }
+        }))!;
+        expect(boundary.size, const Size(62, 62));
+        int alpha(int x, int y) => pixels[(y * 62 + x) * 4 + 3];
+        // Well outside the 15px icon, but inside the original 38px control.
+        expect(alpha(14, 31), 0);
+        expect(alpha(47, 31), 0);
+        expect(alpha(12, 12), 0); // Circular corners remain transparent.
+        for (var y = 0; y < 62; y++) {
+          for (var x = 0; x < 62; x++) {
+            if (x < 12 || x >= 50 || y < 12 || y >= 50) {
+              expect(alpha(x, y), 0, reason: 'paint outside control at $x,$y');
             }
           }
-          final footprint = find.byKey(
-            const ValueKey('browserControlHitFootprint'),
-          );
-          expect(footprint, desktop ? findsOneWidget : findsNothing);
-          if (desktop) {
-            final identity = tester.element(footprint);
-            final control = tester.getRect(find.byType(BrowserPress));
-            final point = control.centerLeft + const Offset(2, 0);
-            final mouse = await tester.createGesture(
-              kind: PointerDeviceKind.mouse,
-            );
-            await mouse.down(point);
-            await tester.pump(const Duration(milliseconds: 150));
-            expect(identical(tester.element(footprint), identity), isTrue);
-            expect(tester.getRect(find.byType(BrowserPress)), control);
-            expect(scale(tester).transform.storage[0], 1);
-            expect(
-              find.byKey(const ValueKey('browserControlFeedbackPaint')),
-              findsOneWidget,
-            );
-            expect(taps, 0);
-            await mouse.up();
-            await tester.pumpAndSettle();
-            expect(taps, 1);
-            await mouse.down(point);
-            await mouse.cancel();
-            await mouse.removePointer();
-            await tester.pumpAndSettle();
-            expect(taps, 1);
-            await tester.tapAt(control.centerLeft - const Offset(2, 0));
-            await tester.pumpAndSettle();
-            expect(taps, 1);
-          }
-          expect(find.byType(InkResponse), findsNothing);
-          expect(tester.takeException(), isNull);
-        } finally {
-          await tester.pumpWidget(const SizedBox.shrink());
-          debugDefaultTargetPlatformOverride = null;
         }
-      },
-    );
+        final footprint = find.byKey(
+          const ValueKey('browserControlHitFootprint'),
+        );
+        expect(footprint, findsNothing);
+        expect(find.byType(InkResponse), findsNothing);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
   }
 
   testWidgets('browser material survives captured overlay themes', (

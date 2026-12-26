@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +62,27 @@ void main() {
     },
   );
 
+  test('provider clears stay ordered after queued delegation writes', () async {
+    final preferences = createBusinessTestPreferences();
+    final settings = SettingsProvider(preferences);
+    addTearDown(settings.dispose);
+    await settings.loaded;
+    final release = Completer<void>();
+    final blocker = preferences.runExclusiveMutation(() => release.future);
+    final write = settings.setSubagentModels([
+      (providerKey: 'two', modelId: 'model-0'),
+    ]);
+    final clear = settings.clearSelectionsForProvider('two');
+
+    // Pending writes must not become visible before they commit.
+    expect(settings.subagentModels, isEmpty);
+    release.complete();
+    await Future.wait([blocker, write, clear]);
+
+    expect(settings.subagentModels, isEmpty);
+    expect(preferences.getString('subagent_models_v1'), '[]');
+  });
+
   test(
     'failed concurrent model changes restore the durable state and can be retried',
     () async {
@@ -69,7 +91,7 @@ void main() {
       final settings = SettingsProvider(prefs);
       await settings.loaded;
       final original = ProviderConfig.defaultsFor(
-        'OpenAI',
+        'OpenAI Custom',
       ).copyWith(models: ['initial']);
       await settings.setProviderConfig(original.id, original);
       final edit = original.copyWith(models: ['initial', 'added']);

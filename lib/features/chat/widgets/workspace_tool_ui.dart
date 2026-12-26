@@ -16,7 +16,6 @@ import 'package:Kelivo/core/services/workspace/workspace_tools_service.dart';
 import 'package:Kelivo/features/home/services/tool_approval_service.dart';
 import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/features/workspace/workspace_file_navigation.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/features/workspace/workspace_navigation.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
@@ -24,6 +23,7 @@ import 'package:Kelivo/shared/widgets/action_sheet.dart';
 import 'package:Kelivo/shared/widgets/ios_form_text_field.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'package:Kelivo/shared/widgets/ios_tile_button.dart';
+import 'package:Kelivo/shared/widgets/snackbar.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
 import 'package:Kelivo/utils/mcp_structured_image.dart';
@@ -386,6 +386,21 @@ T? maybeRead<T>(BuildContext context) {
     return context.read<T>();
   } on ProviderNotFoundException {
     return null;
+  }
+}
+
+Future<void> stopWorkspaceRun(BuildContext context, ToolRun run) async {
+  try {
+    final runtime = maybeRead<WorkspaceRuntimeProvider>(context)?.runtime;
+    if (runtime == null) throw StateError('Workspace runtime unavailable');
+    await runtime.cancel(run.runtimeRunId);
+  } catch (_) {
+    if (!context.mounted || run.status != ToolRunStatus.running) return;
+    showAppSnackBar(
+      context,
+      message: AppLocalizations.of(context)!.creationActionFailed,
+      type: NotificationType.error,
+    );
   }
 }
 
@@ -1067,12 +1082,7 @@ class _RunningControlsState extends State<_RunningControls> {
               label: l10n.workspaceToolStop,
               child: IosCardPress(
                 key: WorkspaceStatusBadge.stopKey,
-                onTap: () {
-                  final runtime = maybeRead<WorkspaceRuntimeProvider>(
-                    context,
-                  )?.runtime;
-                  unawaited(runtime?.cancel(widget.run.runtimeRunId));
-                },
+                onTap: () => stopWorkspaceRun(context, widget.run),
                 baseColor: _workspaceTonalFill(context),
                 borderRadius: BorderRadius.circular(14),
                 padding: EdgeInsets.zero,
@@ -1653,13 +1663,9 @@ class ToolApprovalActions extends StatelessWidget {
               color: fg.body,
               semanticLabel: l10n.workspaceToolApprovalMore,
               onTap: () {
-                final box = anchorContext.findRenderObject() as RenderBox?;
                 unawaited(
-                  showAdaptiveActionMenu(
+                  showMobileActionSheet(
                     context,
-                    anchor: box == null
-                        ? Offset.zero
-                        : box.localToGlobal(Offset(0, box.size.height)),
                     items: [
                       ActionSheetItem(
                         key: denyWithReasonKey,
@@ -1762,21 +1768,6 @@ Future<void> showWorkspaceFileList(
       );
     },
   );
-  if (useDesktopWorkspaceLayout(context)) {
-    return showAppDialog<void>(
-      context,
-      maxWidth: 760,
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.8,
-        child: Column(
-          children: [
-            AppDialogHeader(title: title),
-            Expanded(child: list),
-          ],
-        ),
-      ),
-    );
-  }
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (context) => Scaffold(

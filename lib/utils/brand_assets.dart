@@ -126,6 +126,7 @@ class BrandAssets {
         MapEntry(RegExp(r'tinyfish'), 'tinyfish-color.svg'),
         MapEntry(RegExp(r'fish.?audio|fishaudio'), 'fish-audio.svg'),
         MapEntry(RegExp(r'openrouter'), 'openrouter.svg'),
+        MapEntry(RegExp(r'^nous research$'), 'nous.svg'),
         MapEntry(RegExp(r'vercel'), 'vercel.svg'),
         MapEntry(RegExp(r'metaso|秘塔'), 'metaso-color.svg'),
         MapEntry(RegExp(r'meta'), 'meta-color.svg'),
@@ -215,6 +216,11 @@ class BrandAssets {
       id: 'openrouter',
       label: 'OpenRouter',
       asset: 'assets/icons/openrouter.svg',
+    ),
+    BrandIconOption(
+      id: 'nous',
+      label: 'Nous Research',
+      asset: 'assets/icons/nous.svg',
     ),
     BrandIconOption(
       id: 'vercel',
@@ -567,6 +573,7 @@ class BrandAssets {
     'xai.svg',
     'kimi-color.svg',
     'openrouter.svg',
+    'nous.svg',
     'layso-ai.png',
     'vercel.svg',
     'ollama.svg',

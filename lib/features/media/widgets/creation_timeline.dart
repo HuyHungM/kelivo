@@ -1,6 +1,5 @@
 import 'creation_reference_actions.dart';
 import 'creation_reference_strip.dart';
-import 'creation_menu.dart';
 import 'creation_picker.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -22,8 +21,6 @@ import '../../../core/models/provider_oauth.dart';
 import '../../../core/services/media/media_request.dart';
 import '../../../core/services/media/fal_batch_state.dart';
 import '../../../core/services/model_spec/model_spec_resolver.dart';
-import '../../../desktop/desktop_context_menu.dart';
-import '../../../desktop/desktop_settings_navigation_bus.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/action_sheet.dart';
@@ -47,13 +44,11 @@ class CreationTimeline extends StatefulWidget {
   const CreationTimeline({
     super.key,
     required this.topicId,
-    required this.desktop,
     this.highlightBatchId,
   });
 
   final String? topicId;
   final String? highlightBatchId;
-  final bool desktop;
 
   @override
   State<CreationTimeline> createState() => _CreationTimelineState();
@@ -71,7 +66,6 @@ class _CreationTimelineState extends State<CreationTimeline>
   String? _lastSeenRequest, _pendingSubmission;
   bool _initialPlacement = true;
   String? get topicId => widget.topicId;
-  bool get desktop => widget.desktop;
   double _footerHeight = 0;
   bool _followEnd = false;
   bool _scrolling = false;
@@ -79,7 +73,7 @@ class _CreationTimelineState extends State<CreationTimeline>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final height = CreationDockInset.bottomOf(context, desktop ? 196 : 176);
+    final height = CreationDockInset.bottomOf(context, 176);
     if (_footerHeight > 0 && height > _footerHeight && topicId != null) {
       final last = context
           .read<MediaCreationController>()
@@ -215,7 +209,7 @@ class _CreationTimelineState extends State<CreationTimeline>
         ? const <GenerationBatchRow>[]
         : media.batchesFor(topicId!);
     if (batches.isEmpty) {
-      return CreationEmptyState(desktop: desktop, topicId: topicId);
+      return CreationEmptyState(topicId: topicId);
     }
     final requested = media.lastSubmission(topicId);
     if (!_initialPlacement && requested != _lastSeenRequest) {
@@ -248,12 +242,7 @@ class _CreationTimelineState extends State<CreationTimeline>
             key: ValueKey(topicId),
             itemScrollController: _scroll,
             itemPositionsListener: _positions,
-            padding: EdgeInsets.fromLTRB(
-              desktop ? 32 : 14,
-              _topInset,
-              desktop ? 32 : 14,
-              0,
-            ),
+            padding: EdgeInsets.fromLTRB(14, _topInset, 14, 0),
             itemCount: batches.length + 1,
             itemBuilder: (context, sourceIndex) {
               if (sourceIndex == batches.length) {
@@ -279,14 +268,12 @@ class _CreationTimelineState extends State<CreationTimeline>
                         if (showDate) _DateDivider(date: batch.createdAt),
                         _BatchGroup(
                           batch: batch,
-                          desktop: desktop,
                           onPromptCollapsed: () => setState(() {
                             // Rebuild the indexed list so it measures the shorter row.
                           }),
                           results: _BatchResults(
                             batch: batch,
                             items: media.itemsFor(batch.id),
-                            desktop: desktop,
                           ),
                         ),
                       ],
@@ -347,9 +334,8 @@ class _BatchEntranceState extends State<_BatchEntrance> {
 }
 
 class CreationEmptyState extends StatelessWidget {
-  const CreationEmptyState({super.key, this.desktop = false, this.topicId});
+  const CreationEmptyState({super.key, this.topicId});
 
-  final bool desktop;
   final String? topicId;
 
   @override
@@ -376,9 +362,9 @@ class CreationEmptyState extends StatelessWidget {
           ];
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
-        desktop ? 32 : 16,
-        desktop ? 96 : 48,
-        desktop ? 32 : 16,
+        16,
+        48,
+        16,
         CreationDockInset.bottomOf(context, 155),
       ),
       child: Align(
@@ -394,7 +380,7 @@ class CreationEmptyState extends StatelessWidget {
                     : video
                     ? LucideIcons.video300
                     : LucideIcons.palette300,
-                size: desktop ? 56 : 48,
+                size: 48,
                 color: cs.onSurface.withValues(alpha: .42),
               ),
               const SizedBox(height: 16),
@@ -427,7 +413,7 @@ class CreationEmptyState extends StatelessWidget {
                   ),
                 ),
               ),
-              SizedBox(height: desktop ? 22 : 20),
+              SizedBox(height: 20),
               if (missing)
                 Builder(
                   builder: (context) {
@@ -489,16 +475,14 @@ class CreationEmptyState extends StatelessWidget {
                       runSpacing: 8,
                       children: actions,
                     );
-                    return desktop
-                        ? row([...subscriptions, ...providers])
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              row(subscriptions),
-                              const SizedBox(height: 8),
-                              row(providers),
-                            ],
-                          );
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        row(subscriptions),
+                        const SizedBox(height: 8),
+                        row(providers),
+                      ],
+                    );
                   },
                 )
               else
@@ -507,7 +491,7 @@ class CreationEmptyState extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final value in suggestions.take(desktop ? 6 : 4))
+                    for (final value in suggestions.take(4))
                       CreationAction(
                         tone: CreationActionTone.tonal,
                         pill: true,
@@ -529,32 +513,14 @@ class CreationEmptyState extends StatelessWidget {
     String label,
   ) async {
     final panel = OAuthLoginPanel(provider: provider, autoStart: true);
-    if (desktop) {
-      await showCreationDialog<void>(
-        context,
-        maxWidth: 560,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: panel,
-        ),
-      );
-    } else {
-      await showCreationPicker<void>(
-        context,
-        desktop: false,
-        title: label,
-        builder: (_) => panel,
-      );
-    }
+    await showCreationPicker<void>(
+      context,
+      title: label,
+      builder: (_) => panel,
+    );
   }
 
   void _provider(BuildContext context, {bool fal = false}) {
-    if (desktop) {
-      DesktopSettingsNavigationBus.instance.openProviders(
-        providerKey: fal ? 'fal' : null,
-      );
-      return;
-    }
     final page = fal
         ? const ProviderDetailPage(keyName: 'fal', displayName: 'fal')
         : const ProvidersPage();
@@ -614,12 +580,10 @@ class _DateDivider extends StatelessWidget {
 class _BatchGroup extends StatefulWidget {
   const _BatchGroup({
     required this.batch,
-    required this.desktop,
     required this.results,
     required this.onPromptCollapsed,
   });
   final GenerationBatchRow batch;
-  final bool desktop;
   final Widget results;
   final VoidCallback onPromptCollapsed;
 
@@ -628,7 +592,7 @@ class _BatchGroup extends StatefulWidget {
 }
 
 class _BatchGroupState extends State<_BatchGroup> {
-  bool _expanded = false, _hover = false, _focus = false;
+  bool _expanded = false;
   late List<MediaReference> _refs = creationBatchReferences(widget.batch);
 
   @override
@@ -656,13 +620,9 @@ class _BatchGroupState extends State<_BatchGroup> {
     final referenceCount = _refs
         .where((ref) => ref.role == MediaReferenceRole.image)
         .length;
-    final visible = !widget.desktop || _hover || _focus;
     return MouseRegion(
-      onEnter: widget.desktop ? (_) => setState(() => _hover = true) : null,
-      onExit: widget.desktop ? (_) => setState(() => _hover = false) : null,
       child: Focus(
-        skipTraversal: !widget.desktop,
-        onFocusChange: (f) => setState(() => _focus = f),
+        skipTraversal: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -731,7 +691,6 @@ class _BatchGroupState extends State<_BatchGroup> {
                           if (batch.parentItemId case final parent?)
                             _EditedFromTag(
                               item: media.item(parent),
-                              desktop: widget.desktop,
                               draftTopicId: batch.topicId,
                             ),
                         ],
@@ -751,32 +710,16 @@ class _BatchGroupState extends State<_BatchGroup> {
                   )
                 else
                   CreationHoverActions(
-                    visible: visible,
+                    visible: true,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       spacing: 2,
                       children: [
-                        if (widget.desktop) ...[
-                          IosIconButton(
-                            icon: Lucide.RotateCcw,
-                            size: 16,
-                            minSize: 28,
-                            tooltip: l10n.creationRepeat,
-                            onTap: _repeat,
-                          ),
-                          IosIconButton(
-                            icon: Lucide.Copy,
-                            size: 16,
-                            minSize: 28,
-                            tooltip: l10n.creationCopyPrompt,
-                            onTap: _copy,
-                          ),
-                        ],
                         Builder(
                           builder: (anchor) => IosIconButton(
                             icon: Lucide.Ellipsis,
                             size: 16,
-                            minSize: widget.desktop ? 28 : 36,
+                            minSize: 36,
                             tooltip: l10n.chatMessageWidgetMoreTooltip,
                             onTap: () => _menu(anchor),
                           ),
@@ -797,7 +740,7 @@ class _BatchGroupState extends State<_BatchGroup> {
                 _ResponseNote(note: note),
             if (!batch.status.isActive &&
                 batch.status != GenerationStatus.succeeded)
-              _BatchFailure(batch: batch, desktop: widget.desktop),
+              _BatchFailure(batch: batch),
           ],
         ),
       ),
@@ -889,11 +832,7 @@ class _BatchGroupState extends State<_BatchGroup> {
         ActionSheetItem(
           icon: Lucide.FileText,
           label: l10n.creationRequestDetails,
-          onTap: () => showCreationRequestDetails(
-            context,
-            batch,
-            desktop: widget.desktop,
-          ),
+          onTap: () => showCreationRequestDetails(context, batch),
         ),
       ActionSheetItem(
         icon: Lucide.Trash2,
@@ -902,22 +841,7 @@ class _BatchGroupState extends State<_BatchGroup> {
         onTap: _delete,
       ),
     ];
-    if (!widget.desktop) {
-      await showCreationActions(context, items: choices);
-      return;
-    }
-    await showCreationMenu(
-      anchor,
-      items: [
-        for (final item in choices)
-          DesktopContextMenuItem(
-            icon: item.icon,
-            label: item.label,
-            onTap: item.onTap,
-            danger: item.destructive,
-          ),
-      ],
-    );
+    await showCreationActions(context, items: choices);
   }
 
   Future<void> _delete() async {
@@ -977,14 +901,9 @@ class _BatchGroupState extends State<_BatchGroup> {
 }
 
 class _EditedFromTag extends StatelessWidget {
-  const _EditedFromTag({
-    required this.item,
-    required this.desktop,
-    required this.draftTopicId,
-  });
+  const _EditedFromTag({required this.item, required this.draftTopicId});
 
   final GenerationItemRow? item;
-  final bool desktop;
   final String? draftTopicId;
 
   @override
@@ -1015,7 +934,6 @@ class _EditedFromTag extends StatelessWidget {
             onTap: () => showCreationLightbox(
               context,
               source,
-              desktop: desktop,
               draftTopicId: draftTopicId,
             ),
             borderRadius: BorderRadius.circular(7),
@@ -1027,7 +945,6 @@ class _EditedFromTag extends StatelessWidget {
 Future<void> showCreationRequestDetails(
   BuildContext context,
   GenerationBatchRow batch, {
-  required bool desktop,
   Future<void> Function()? retry,
 }) async {
   final l10n = AppLocalizations.of(context)!;
@@ -1106,7 +1023,7 @@ Future<void> showCreationRequestDetails(
     runSpacing: 6,
     children: [
       CreationAction(
-        minHeight: desktop ? null : 44,
+        minHeight: 44,
         onPressed: () async {
           await Clipboard.setData(ClipboardData(text: copyText));
           if (dialog.mounted) {
@@ -1120,7 +1037,7 @@ Future<void> showCreationRequestDetails(
         child: Text(MaterialLocalizations.of(dialog).copyButtonLabel),
       ),
       CreationAction(
-        minHeight: desktop ? null : 44,
+        minHeight: 44,
         tone: CreationActionTone.tonal,
         onPressed: () async {
           Navigator.of(dialog).pop();
@@ -1144,40 +1061,13 @@ Future<void> showCreationRequestDetails(
       ),
     ],
   );
-  if (!desktop) {
-    await showCreationPicker<void>(
-      context,
-      desktop: false,
-      title: l10n.creationRequestDetails,
-      builder: (dialog) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [content, const SizedBox(height: 12), actions(dialog)],
-      ),
-    );
-    return;
-  }
-  await showCreationDialog<void>(
+  await showCreationPicker<void>(
     context,
-    maxWidth: 560,
-    child: Builder(
-      builder: (dialog) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              l10n.creationRequestDetails,
-              style: Theme.of(dialog).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 12),
-            Flexible(child: SingleChildScrollView(child: content)),
-            const SizedBox(height: 8),
-            actions(dialog),
-          ],
-        ),
-      ),
+    title: l10n.creationRequestDetails,
+    builder: (dialog) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [content, const SizedBox(height: 12), actions(dialog)],
     ),
   );
 }
@@ -1307,14 +1197,9 @@ class _ResponseNote extends StatelessWidget {
 }
 
 class _BatchResults extends StatefulWidget {
-  const _BatchResults({
-    required this.batch,
-    required this.items,
-    required this.desktop,
-  });
+  const _BatchResults({required this.batch, required this.items});
   final GenerationBatchRow batch;
   final List<GenerationItemRow> items;
-  final bool desktop;
 
   @override
   State<_BatchResults> createState() => _BatchResultsState();
@@ -1338,7 +1223,6 @@ class _BatchResultsState extends State<_BatchResults> {
   Widget build(BuildContext context) {
     final media = context.read<MediaCreationController>();
     final batch = widget.batch;
-    final desktop = widget.desktop;
     final params = _parameters(batch);
     final visible = widget.items
         .where((row) => row.status == GenerationItemStatus.ready)
@@ -1371,12 +1255,7 @@ class _BatchResultsState extends State<_BatchResults> {
         : _itemRatio(visible.first, requestedRatio);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = !desktop || constraints.maxWidth < 400;
-        final columns = total < 3
-            ? total
-            : compact
-            ? 2
-            : math.min(total, 4);
+        final columns = total < 3 ? total : 2;
         final limit = total == 1
             ? ratio < 1
                   ? math.min(400.0, 520 * ratio)
@@ -1452,18 +1331,12 @@ class _BatchResultsState extends State<_BatchResults> {
 
   Widget _artwork(BuildContext context, GenerationItemRow item) {
     final batch = widget.batch;
-    final desktop = widget.desktop;
     return CreationArtworkTile(
       key: ValueKey(item.id),
       item: item,
-      desktop: desktop,
       draftTopicId: batch.topicId,
-      onOpen: () => showCreationLightbox(
-        context,
-        item,
-        desktop: desktop,
-        draftTopicId: batch.topicId,
-      ),
+      onOpen: () =>
+          showCreationLightbox(context, item, draftTopicId: batch.topicId),
     );
   }
 }
@@ -1531,9 +1404,8 @@ class _DownloadFailure extends StatelessWidget {
 }
 
 class _BatchFailure extends StatelessWidget {
-  const _BatchFailure({required this.batch, required this.desktop});
+  const _BatchFailure({required this.batch});
   final GenerationBatchRow batch;
-  final bool desktop;
 
   @override
   Widget build(BuildContext context) {
@@ -1640,11 +1512,8 @@ class _BatchFailure extends StatelessWidget {
                           small: true,
                           icon: const Icon(Lucide.FileText, size: 14),
                           child: Text(l10n.creationRequestDetails),
-                          onPressed: () => showCreationRequestDetails(
-                            context,
-                            batch,
-                            desktop: desktop,
-                          ),
+                          onPressed: () =>
+                              showCreationRequestDetails(context, batch),
                         ),
                     ],
                   ),

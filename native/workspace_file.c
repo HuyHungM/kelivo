@@ -278,14 +278,11 @@ EXPORT int workspace_copy_exclusive(const char* source, const char* target) {
 
 static int set_acl(const char* path, const char* source) {
 #ifdef __APPLE__
-  // The iOS sandbox manages ACLs and can reject even an empty ACL with EPERM.
   if (source) {
-    // Keep extended attributes such as Finder tags, resource forks and quarantine.
-    copyfile_flags_t flags = COPYFILE_XATTR | COPYFILE_NOFOLLOW;
-    if (!TARGET_OS_IOS) flags |= COPYFILE_ACL;
+    // Keep ACLs and extended attributes such as Finder tags and quarantine.
+    copyfile_flags_t flags = COPYFILE_XATTR | COPYFILE_NOFOLLOW | COPYFILE_ACL;
     return copyfile(source, path, NULL, flags) == 0 ? 0 : errno;
   }
-  if (TARGET_OS_IOS) return 0;
   acl_t empty = acl_init(0);
   if (!empty) return errno;
   int error = acl_set_file(path, ACL_TYPE_EXTENDED, empty) == 0 ? 0 : errno;

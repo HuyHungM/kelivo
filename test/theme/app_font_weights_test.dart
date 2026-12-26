@@ -65,13 +65,6 @@ void main() {
         AppFontWeights.normalize(FontWeight.w700, platform: TargetPlatform.iOS),
         FontWeight.w700,
       );
-      expect(
-        AppFontWeights.normalize(
-          FontWeight.w800,
-          platform: TargetPlatform.macOS,
-        ),
-        FontWeight.w800,
-      );
     });
   });
 }

@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
-import 'package:Kelivo/utils/platform_utils.dart';
 
 /// A unit or symbol beside a field's value, such as `$` or `× list price`.
 /// Pass it as [IosFormTextField.prefix] or [IosFormTextField.suffix]; a
@@ -153,10 +152,9 @@ class IosFormTextField extends StatelessWidget {
       controller.selection = TextSelection.collapsed(offset: len);
     }
 
-    final mobile = PlatformUtils.isMobileTarget;
     final useInlineLabel =
         inlineLabel ??
-        (maxLines == 1 && (!mobile || fieldWidth != null || fitInlineField));
+        (maxLines == 1 && (fieldWidth != null || fitInlineField));
     final compactHeight = useInlineLabel && compact && maxLines == 1
         ? compactInlineHeight ?? 44.0
         : 44.0;
@@ -268,7 +266,6 @@ class IosFormTextField extends StatelessWidget {
     }
 
     if (useInlineLabel) {
-      final wrapLabel = mobile || fitInlineField;
       final labelWidget = Text(
         label,
         style: TextStyle(
@@ -276,8 +273,6 @@ class IosFormTextField extends StatelessWidget {
           fontWeight: AppFontWeights.medium,
           color: labelColor,
         ),
-        maxLines: wrapLabel ? null : 1,
-        overflow: wrapLabel ? TextOverflow.clip : TextOverflow.ellipsis,
       );
       final fieldWidget = Container(
         constraints: BoxConstraints(

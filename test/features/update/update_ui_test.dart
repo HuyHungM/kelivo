@@ -16,7 +16,6 @@ import 'package:Kelivo/core/providers/update_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/update/update_installer.dart';
 import 'package:Kelivo/core/services/update/update_manifest.dart';
-import 'package:Kelivo/desktop/setting/about_pane.dart';
 import 'package:Kelivo/features/settings/pages/about_page.dart';
 import 'package:Kelivo/features/update/widgets/update_card.dart';
 import 'package:Kelivo/features/update/pages/update_details.dart';
@@ -55,7 +54,6 @@ class _Update extends UpdateProvider {
     check = UpdateCheck.found;
     total = 6000000;
   }
-  bool storeOpened = false, forced = false;
   String? openedVersion;
   int installs = 0, downloads = 0;
   void setPhase(UpdatePhase p) {
@@ -64,7 +62,7 @@ class _Update extends UpdateProvider {
   }
 
   @override
-  Future<void> checkForUpdates({bool manual = false, String? country}) async {
+  Future<void> checkForUpdates({bool manual = false}) async {
     check = UpdateCheck.current;
     phase = UpdatePhase.idle;
     notifyListeners();
@@ -80,8 +78,7 @@ class _Update extends UpdateProvider {
   @override
   void cancelDownload() => setPhase(UpdatePhase.available);
   @override
-  Future<void> openRelease({bool store = false}) async {
-    storeOpened = store;
+  Future<void> openRelease() async {
     openedVersion = release?.version;
   }
 
@@ -92,16 +89,12 @@ class _Update extends UpdateProvider {
   }
 
   @override
-  Future<void> install({
-    bool interruptReplies = false,
-    bool afterReplies = false,
-  }) async {
+  Future<void> install() async {
     installs++;
-    forced = interruptReplies;
   }
 }
 
-Widget _aboutPage(_Update update, {required bool desktop}) {
+Widget _aboutPage(_Update update) {
   PackageInfo.setMockInitialValues(
     appName: 'Kelivo',
     packageName: 'Kelivo',
@@ -109,20 +102,20 @@ Widget _aboutPage(_Update update, {required bool desktop}) {
     buildNumber: '89',
     buildSignature: '',
   );
-  return desktop ? const DesktopAboutPane() : const AboutPage();
+  return const AboutPage();
 }
 
 Future<void> _pumpUpdate(
   WidgetTester t,
   _Update u, {
-  bool desktop = true,
+  bool wide = true,
   Locale locale = const Locale('en'),
   Widget? child,
   SettingsProvider? settings,
   double? contentWidth,
 }) async {
   t.view.devicePixelRatio = 1;
-  t.view.physicalSize = desktop ? const Size(1000, 760) : const Size(390, 740);
+  t.view.physicalSize = wide ? const Size(1280, 760) : const Size(390, 740);
   addTearDown(t.view.resetPhysicalSize);
   addTearDown(t.view.resetDevicePixelRatio);
   await t.pumpWidget(
@@ -132,13 +125,7 @@ Future<void> _pumpUpdate(
         if (settings != null) ChangeNotifierProvider.value(value: settings),
       ],
       child: MaterialApp(
-        theme: ThemeData(
-          platform: desktop
-              ? TargetPlatform.macOS
-              : u.platform.target == UpdateTarget.appStore
-              ? TargetPlatform.iOS
-              : TargetPlatform.android,
-        ),
+        theme: ThemeData(platform: TargetPlatform.android),
         locale: locale,
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -146,8 +133,8 @@ Future<void> _pumpUpdate(
           body: Align(
             alignment: Alignment.bottomLeft,
             child: SizedBox(
-              width: contentWidth ?? (desktop ? 260 : 350),
-              child: child ?? UpdateCard(desktop: desktop),
+              width: contentWidth ?? (wide ? 260 : 350),
+              child: child ?? const UpdateCard(),
             ),
           ),
         ),
@@ -159,18 +146,25 @@ Future<void> _pumpUpdate(
 
 void main() {
   testWidgets(
-    'desktop card opens scrollable notes, downloads in place, continues in background and resumes',
+    'wide Android card opens scrollable notes, downloads in place, continues in background and resumes',
     (t) async {
-      final u = _Update(UpdateTarget.macos);
+      final u = _Update(UpdateTarget.android);
       await _pumpUpdate(t, u);
       await t.tap(find.text('New version 1.3.7'));
       await t.pumpAndSettle();
       expect(find.text('Kelivo 1.3.7'), findsOneWidget);
       expect(find.text('New'), findsOneWidget);
-      await t.drag(find.byType(ListView), const Offset(0, -1500));
+      await t.scrollUntilVisible(
+        find.text('Release note 39'),
+        500,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
       await t.pumpAndSettle();
       expect(find.text('Release note 39').hitTestable(), findsOneWidget);
-      await t.tap(find.text('Download update'));
+      await t.tap(find.text('Download and install'));
       await t.pumpAndSettle();
       expect(u.downloads, 1);
       expect(find.text('50% · 3.0 / 6.0 MB'), findsWidgets);
@@ -187,29 +181,30 @@ void main() {
       expect(u.phase, UpdatePhase.available);
     },
   );
-  testWidgets('desktop keyboard can open details and activate download once', (
-    t,
-  ) async {
-    final u = _Update(UpdateTarget.macos);
-    await _pumpUpdate(t, u);
-    await t.sendKeyEvent(LogicalKeyboardKey.tab);
-    await t.pump();
-    await t.sendKeyEvent(LogicalKeyboardKey.enter);
-    await t.pumpAndSettle();
-    expect(find.text('Kelivo 1.3.7'), findsOneWidget);
-    expect(u.downloads, 0);
-    Focus.of(t.element(find.text('Download update'))).requestFocus();
-    await t.pump();
-    await t.sendKeyEvent(LogicalKeyboardKey.space);
-    await t.pumpAndSettle();
-    expect(u.downloads, 1);
-    expect(find.text('Continue in background'), findsOneWidget);
-  });
+  testWidgets(
+    'wide Android keyboard can open details and activate download once',
+    (t) async {
+      final u = _Update(UpdateTarget.android);
+      await _pumpUpdate(t, u);
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pump();
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pumpAndSettle();
+      expect(find.text('Kelivo 1.3.7'), findsOneWidget);
+      expect(u.downloads, 0);
+      Focus.of(t.element(find.text('Download and install'))).requestFocus();
+      await t.pump();
+      await t.sendKeyEvent(LogicalKeyboardKey.space);
+      await t.pumpAndSettle();
+      expect(u.downloads, 1);
+      expect(find.text('Continue in background'), findsOneWidget);
+    },
+  );
 
   testWidgets('dismissing a card in flight leaves it available to reopen', (
     t,
   ) async {
-    final u = _Update(UpdateTarget.macos);
+    final u = _Update(UpdateTarget.android);
     await _pumpUpdate(t, u);
     final card = find.text('New version 1.3.7');
     await t.tap(card);
@@ -220,7 +215,7 @@ void main() {
     expect(find.text('Kelivo 1.3.7'), findsNothing);
     await t.tap(card);
     await t.pumpAndSettle();
-    await t.tap(find.text('Download update'));
+    await t.tap(find.text('Download and install'));
     await t.pumpAndSettle();
     expect(u.downloads, 1);
   });
@@ -236,7 +231,7 @@ void main() {
     ];
     addTearDown(t.view.resetDisplayFeatures);
     final u = _Update(UpdateTarget.android);
-    await _pumpUpdate(t, u, desktop: false);
+    await _pumpUpdate(t, u, wide: false);
     final card = find.byType(UpdateCard);
     final l = AppLocalizations.of(t.element(card))!;
     await t.tap(card);
@@ -253,13 +248,13 @@ void main() {
   testWidgets('a screen reader can tap the download button where it settles', (
     t,
   ) async {
-    final u = _Update(UpdateTarget.macos);
+    final u = _Update(UpdateTarget.android);
     await _pumpUpdate(t, u);
     await t.tap(find.text('New version 1.3.7'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 45));
     await t.pumpAndSettle();
-    final download = find.text('Download update');
+    final download = find.text('Download and install');
     t
         .getSemantics(download)
         .owner!
@@ -270,9 +265,9 @@ void main() {
 
   for (final height in [740.0, 350.0]) {
     testWidgets(
-      'keyboard can page through release notes in a ${height}pt desktop window',
+      'keyboard can page through release notes in a ${height}pt wide window',
       (t) async {
-        await _pumpUpdate(t, _Update(UpdateTarget.macos));
+        await _pumpUpdate(t, _Update(UpdateTarget.android));
         t.view.physicalSize = Size(900, height);
         await t.pumpAndSettle();
         await t.tap(find.text('New version 1.3.7'));
@@ -298,42 +293,12 @@ void main() {
   }
 
   testWidgets(
-    'small sheets keep the store action in reach while reading long notes with large text',
-    (t) async {
-      final u = _Update(UpdateTarget.appStore);
-      await _pumpUpdate(t, u, desktop: false);
-      t.view.physicalSize = const Size(390, 380);
-      t.platformDispatcher.textScaleFactorTestValue = 1.8;
-      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
-      await t.pumpAndSettle();
-      await t.tap(find.text('New version 1.3.7'));
-      await t.pumpAndSettle();
-      final store = find.text(
-        AppLocalizations.of(
-          t.element(find.text('Kelivo 1.3.7')),
-        )!.appUpdateStore,
-      );
-      expect(store.hitTestable(), findsOneWidget);
-      await t.scrollUntilVisible(
-        find.text('Release note 39'),
-        165,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await t.pumpAndSettle();
-      expect(find.text('Release note 39').hitTestable(), findsOneWidget);
-      await t.tap(store.hitTestable());
-      await t.pumpAndSettle();
-      expect(u.storeOpened, isTrue);
-    },
-  );
-
-  testWidgets(
     'Android split screen keeps the release link reachable after an open error',
     (t) async {
       final u = _Update(UpdateTarget.android)
         ..phase = UpdatePhase.ready
         ..openFailed = true;
-      await _pumpUpdate(t, u, desktop: false, locale: const Locale('ru'));
+      await _pumpUpdate(t, u, wide: false, locale: const Locale('ru'));
       t.view.physicalSize = const Size(320, 432);
       t.platformDispatcher.textScaleFactorTestValue = 1.35;
       addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
@@ -351,76 +316,10 @@ void main() {
   );
 
   testWidgets(
-    'desktop restart choices protect active replies and a deferred restart can be cancelled',
-    (t) async {
-      final u = _Update(UpdateTarget.macos)
-        ..phase = UpdatePhase.ready
-        ..activeReplyCount = () => 2;
-      await _pumpUpdate(t, u);
-      await t.tap(find.text('Restart'));
-      await t.pumpAndSettle();
-      expect(find.text('2 replies are being generated'), findsOneWidget);
-      await t.tap(find.text('Cancel'));
-      await t.pumpAndSettle();
-      expect(u.installs, 0);
-      await t.tap(find.text('Restart'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Restart after replies finish'));
-      await t.pumpAndSettle();
-      expect(u.waitingForReplies, isTrue);
-      await t.tap(find.text('Cancel'));
-      await t.pumpAndSettle();
-      expect(u.waitingForReplies, isFalse);
-      await t.tap(find.text('Restart'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Restart anyway'));
-      await t.pumpAndSettle();
-      expect(u.forced, isTrue);
-    },
-  );
-  testWidgets(
-    'manual desktop package and interrupted downloads have recovery actions',
-    (t) async {
-      final u = _Update(UpdateTarget.macos)..phase = UpdatePhase.manual;
-      await _pumpUpdate(t, u);
-      await t.tap(find.text('1.3.7 downloaded'));
-      await t.pumpAndSettle();
-      expect(find.text('Automatic installation unavailable'), findsOneWidget);
-      await t.tap(find.text('Open package'));
-      await t.pumpAndSettle();
-      expect(u.installs, 1);
-      u.setPhase(UpdatePhase.failed);
-      await t.pumpAndSettle();
-      expect(find.text('Download from the Kelivo website'), findsOneWidget);
-      await t.tap(find.text('Resume download'));
-      await t.pumpAndSettle();
-      expect(u.downloads, 1);
-    },
-  );
-  testWidgets('iOS opens the store from the mobile sheet with Chinese notes', (
-    t,
-  ) async {
-    final u = _Update(UpdateTarget.appStore);
-    await _pumpUpdate(
-      t,
-      u,
-      desktop: false,
-      locale: const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
-    );
-    await t.tap(find.byType(UpdateCard));
-    await t.pumpAndSettle();
-    expect(find.text('中文更新说明'), findsOneWidget);
-    final l = AppLocalizations.of(t.element(find.text('中文更新说明')))!;
-    await t.tap(find.text(l.appUpdateStore));
-    await t.pumpAndSettle();
-    expect(u.storeOpened, true);
-    expect(u.downloads, 0);
-  });
-  testWidgets(
     'Android permission explanation can be dismissed and granted before handing off',
     (t) async {
       final u = _Update(UpdateTarget.android)..phase = UpdatePhase.ready;
-      await _pumpUpdate(t, u, desktop: false);
+      await _pumpUpdate(t, u, wide: false);
       await t.tap(find.text('Install'));
       await t.pumpAndSettle();
       expect(find.text('Allow Kelivo to install updates'), findsOneWidget);
@@ -448,9 +347,9 @@ void main() {
       await _pumpUpdate(
         t,
         u,
-        child: _aboutPage(u, desktop: false),
+        child: _aboutPage(u),
         settings: settings,
-        desktop: false,
+        wide: false,
       );
       expect(find.text('Could not reach the update server'), findsOneWidget);
       expect(find.byTooltip('See full release on GitHub'), findsOneWidget);
@@ -464,31 +363,31 @@ void main() {
       expect(settings.autoCheckAppUpdates, false);
     },
   );
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     testWidgets(
-      'About header reopens the installed notes on ${desktop ? 'desktop' : 'mobile'} without checking again',
+      'About header reopens the installed notes on ${wide ? 'wide mobile' : 'mobile'} without checking again',
       (t) async {
         final settings = SettingsProvider(createBusinessTestPreferences());
         await settings.loaded;
         addTearDown(settings.dispose);
-        final u = _Update(desktop ? UpdateTarget.macos : UpdateTarget.appStore);
+        final u = _Update(UpdateTarget.android);
         u.installed = u.release;
         u.currentVersion = u.installed!.version;
         u.release = null;
         u.phase = UpdatePhase.idle;
-        u.check = desktop ? UpdateCheck.current : UpdateCheck.idle;
+        u.check = UpdateCheck.idle;
         u.openFailed = true;
         await _pumpUpdate(
           t,
           u,
-          desktop: desktop,
-          contentWidth: desktop ? 640 : 320,
+          wide: wide,
+          contentWidth: wide ? 640 : 320,
           locale: const Locale.fromSubtags(
             languageCode: 'zh',
             scriptCode: 'Hans',
           ),
           settings: settings,
-          child: _aboutPage(u, desktop: desktop),
+          child: _aboutPage(u),
         );
         final l = AppLocalizations.of(
           t.element(find.byType(UpdateSettingsSection)),
@@ -502,7 +401,6 @@ void main() {
         );
         expect(find.text(l.appUpdateNotes('1.3.7')), findsNothing);
         expect(find.byTooltip(l.appUpdateAllNotes), findsNothing);
-        if (desktop) expect(find.text(l.appUpdateLatest), findsOneWidget);
         for (var i = 0; i < 2; i++) {
           await t.tap(notes);
           await t.pumpAndSettle();
@@ -514,30 +412,30 @@ void main() {
           await t.tap(find.text(l.appUpdateDone));
           await t.pumpAndSettle();
         }
-        expect(u.check, desktop ? UpdateCheck.current : UpdateCheck.idle);
+        expect(u.check, UpdateCheck.idle);
         expect(u.openedVersion, isNull);
         expect(u.downloads, 0);
       },
     );
     testWidgets(
-      'About opens View at the end of the ${desktop ? 'desktop' : 'mobile'} check row',
+      'About opens View at the end of the ${wide ? 'wide mobile' : 'mobile'} check row',
       (t) async {
         final settings = SettingsProvider(createBusinessTestPreferences());
         await settings.loaded;
         addTearDown(settings.dispose);
-        final u = _Update(desktop ? UpdateTarget.macos : UpdateTarget.appStore)
+        final u = _Update(UpdateTarget.android)
           ..lastCheck = DateTime.now().subtract(const Duration(minutes: 10));
         await _pumpUpdate(
           t,
           u,
-          desktop: desktop,
-          contentWidth: desktop ? 640 : 358,
+          wide: wide,
+          contentWidth: wide ? 640 : 358,
           locale: const Locale.fromSubtags(
             languageCode: 'zh',
             scriptCode: 'Hans',
           ),
           settings: settings,
-          child: _aboutPage(u, desktop: desktop),
+          child: _aboutPage(u),
         );
         final section = find.byType(UpdateSettingsSection);
         final l = AppLocalizations.of(t.element(section))!;
@@ -554,7 +452,7 @@ void main() {
   testWidgets(
     'updated notification action reads the installed release even after a newer check',
     (t) async {
-      final u = _Update(UpdateTarget.macos);
+      final u = _Update(UpdateTarget.android);
       u.installed = u.release;
       u.previousVersion = '1.3.6';
       u.currentVersion = '1.3.7';
@@ -578,7 +476,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('What’s new in Kelivo 1.3.7'), findsOneWidget);
       expect(find.text('1.3.6 → 1.3.7'), findsOneWidget);
-      expect(find.text('Download update'), findsNothing);
+      expect(find.text('Download and install'), findsNothing);
       u.release = null;
       u.setPhase(UpdatePhase.idle);
       await t.pumpAndSettle();
@@ -598,7 +496,7 @@ void main() {
       final settings = SettingsProvider(createBusinessTestPreferences());
       await settings.loaded;
       addTearDown(settings.dispose);
-      final u = _Update(UpdateTarget.macos)
+      final u = _Update(UpdateTarget.android)
         ..phase = UpdatePhase.idle
         ..check = UpdateCheck.idle;
       await _pumpUpdate(
@@ -629,7 +527,7 @@ void main() {
   testWidgets(
     'a withdrawn update dismisses open details and releases the modal barrier',
     (t) async {
-      final u = _Update(UpdateTarget.macos);
+      final u = _Update(UpdateTarget.android);
       await _pumpUpdate(t, u);
       final barriers = find.byType(ModalBarrier).evaluate().length;
       await t.tap(find.text('New version 1.3.7'));

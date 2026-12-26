@@ -7,12 +7,9 @@ import '../../../core/models/native_compaction.dart';
 import '../../../core/models/context_compression_task.dart';
 import '../../../core/utils/token_estimator.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/text_input/message_editing_controller.dart';
 import '../../../shared/widgets/ios_text_button.dart';
-import '../../../shared/widgets/long_message_editor.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../theme/app_semantic_colors.dart';
-import '../../../utils/platform_utils.dart';
 import '../pages/context_summary_editor_page.dart';
 import 'context_dialog.dart';
 
@@ -145,36 +142,14 @@ class _CarriedMessageRow extends StatefulWidget {
 }
 
 class _CarriedMessageRowState extends State<_CarriedMessageRow> {
-  final _editor = MessageEditingController();
-  bool _expanded = false, _editing = false, _reply = false, _saving = false;
+  bool _expanded = false, _saving = false;
   String? _error;
-  Timer? _debounce;
-  CompressionBudget? _editBudget;
-  int _revision = 0;
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    _editor.dispose();
-    super.dispose();
-  }
 
   CarriedOriginal edited(String text, bool reply) => reply
       ? widget.item.copyWith(
           reply: widget.item.reply!.copyWith(editedText: text),
         )
       : widget.item.copyWith(editedText: text);
-  void _changed(String text) {
-    setState(() {});
-    final revision = ++_revision;
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 200), () async {
-      final budget = await widget.estimate?.call(edited(text, _reply));
-      if (mounted && revision == _revision) {
-        setState(() => _editBudget = budget);
-      }
-    });
-  }
-
   Future<bool> _save(CarriedOriginal? value) async {
     if (_saving) return false;
     setState(() {
@@ -196,14 +171,6 @@ class _CarriedMessageRowState extends State<_CarriedMessageRow> {
     final text = reply
         ? widget.item.reply!.effectiveText
         : widget.item.effectiveText;
-    if (PlatformUtils.isDesktopTarget) {
-      _editor.text = text;
-      setState(() {
-        _editing = true;
-        _reply = reply;
-      });
-      return;
-    }
     await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => ContextSummaryEditorPage(
@@ -344,63 +311,6 @@ class _CarriedMessageRowState extends State<_CarriedMessageRow> {
                 ],
               ),
             ),
-          if (_editing) ...[
-            Text(
-              l.contextCarriedEditHint,
-              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-            ),
-            SizedBox(
-              height: 200,
-              child: LongMessageEditor(
-                controller: _editor,
-                textCapitalization: TextCapitalization.sentences,
-                minLines: null,
-                maxLines: null,
-                expands: true,
-                onChanged: _changed,
-                decoration: const InputDecoration(
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.all(10),
-                ),
-              ),
-            ),
-            Text(
-              _editor.text.trim().isEmpty
-                  ? l.contextCarriedEmpty
-                  : l.contextEditPreview(
-                      contextTokenValue(
-                        _editBudget?.usedTokens ?? estimateTokens(_editor.text),
-                      ),
-                    ),
-              style: TextStyle(
-                fontSize: 12,
-                color: _editor.text.trim().isEmpty
-                    ? cs.error
-                    : cs.onSurfaceVariant,
-              ),
-            ),
-            Wrap(
-              children: [
-                action(
-                  l.homePageCancel,
-                  () => setState(() => _editing = false),
-                ),
-                IosTextButton(
-                  label: l.messageEditPageSave,
-                  onPressed: _saving || _editor.text.trim().isEmpty
-                      ? null
-                      : () async {
-                          await _editor.flushMessageInput();
-                          if (_editor.text.trim().isEmpty) return;
-                          if (await _save(edited(_editor.text, _reply)) &&
-                              mounted) {
-                            setState(() => _editing = false);
-                          }
-                        },
-                ),
-              ],
-            ),
-          ],
           if (_error != null)
             Text(_error!, style: TextStyle(color: cs.error, fontSize: 12)),
         ],

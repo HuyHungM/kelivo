@@ -9,6 +9,7 @@ import 'dart:io' show HttpException;
 import 'settings_provider.dart';
 import '../services/network/provider_http_client.dart';
 import '../services/api_key_manager.dart';
+import '../services/api/opencode_free.dart';
 import '../services/api/provider_request_headers.dart';
 import '../services/api/chat_api_helpers.dart' show throwIfInBandStreamError;
 import '../services/api/stream/sse_framing.dart';
@@ -113,6 +114,12 @@ class OpenAIProvider extends BaseProvider {
         client.close();
       }
     }
+    final uri = Uri.parse(_Http.modelsUrl(cfg));
+    if (isOpenCodeFreeProvider(cfg) && !isOpenCodeFreeApiRequest('GET', uri)) {
+      throw UnsupportedError(
+        'OpenCode Free requires the official models route.',
+      );
+    }
     final replaceMetadata = await _resolver.startModelListRefresh(cfg);
     if (ReplicateMediaModel.isHost(Uri.tryParse(cfg.baseUrl)?.host)) {
       await replaceMetadata(const []);
@@ -124,10 +131,22 @@ class OpenAIProvider extends BaseProvider {
     final key = ProviderManager._effectiveApiKey(cfg);
     final client = providerHttpClient(cfg, cancelToken: cancelToken);
     try {
-      final uri = Uri.parse(_Http.modelsUrl(cfg));
       final headers = <String, String>{};
       if (key.isNotEmpty) headers['Authorization'] = 'Bearer $key';
+      if (isOpenCodeFreeProvider(cfg)) {
+        headers.addAll(providerDefaultHeaders(cfg));
+      }
       final mergedHeaders = _Http.modelListHeaders(cfg, headers);
+      if (isOpenCodeFreeProvider(cfg)) {
+        final session = openCodeFreeSessions.resolve(
+          suppliedSession: openCodeFreeNativeSession(mergedHeaders),
+        );
+        applyOpenCodeFreeHeaders(
+          mergedHeaders,
+          sessionId: session,
+          stream: false,
+        );
+      }
       final ollamaIds = await _ollama.fetchModels(cfg, mergedHeaders);
       if (ollamaIds != null) {
         await replaceMetadata(const []);
@@ -164,9 +183,10 @@ class OpenAIProvider extends BaseProvider {
             cached: (mode) => _resolver.cachedOpenRouterMedia(cfg, mode),
           );
         }
-        final rows = keyed.entries.map(
-          (entry) => (id: entry.key, json: entry.value),
-        );
+        final freeOnly = isOpenCodeFreeProvider(cfg);
+        final rows = keyed.entries
+            .where((entry) => !freeOnly || isOpenCodeFreeModelId(entry.key))
+            .map((entry) => (id: entry.key, json: entry.value));
         await replaceMetadata(rows);
         return [
           for (final row in rows)
@@ -480,7 +500,9 @@ class ProviderManager {
   static Future<List<ModelSpec>> listModels(
     ProviderConfig cfg, {
     CancelToken? cancelToken,
-  }) {
+  }) async {
+    cfg.checkAuthentication();
+    validateOpenCodeFreeChatConfig(cfg);
     if (cfg.isOAuth) return ProviderOAuthService.instance.models(cfg);
     return forConfig(cfg).listModels(cfg, cancelToken: cancelToken);
   }
@@ -562,11 +584,15 @@ class ProviderManager {
             'anthropic') {
       cfg = cfg.copyWith(providerType: ProviderKind.claude);
     }
+    cfg = cfg.forModelProtocol(modelId);
+    validateOpenCodeFreeChatConfig(cfg);
+    final openCode = isOpenCodeFreeProvider(cfg);
     final kind = ProviderConfig.classify(
       cfg.id,
       explicitType: cfg.providerType,
     );
     onRequestUrl?.call(connectionTestUrl(cfg, modelId, useStream: useStream));
+    if (openCode) useStream = true;
     final client = withCommandCodeSession(
       ProviderOAuthService.instance.authenticatedClient(
         providerHttpClient(cfg),
@@ -600,7 +626,7 @@ class ProviderManager {
                 'messages': [
                   {'role': 'user', 'content': 'hello'},
                 ],
-                if (useStream) 'stream': true,
+                if (useStream || openCode) 'stream': true,
               };
         // Merge custom body overrides
         final extra = _customBody(cfg, modelId);
@@ -610,14 +636,20 @@ class ProviderManager {
         final headers = <String, String>{
           'Authorization': 'Bearer $apiKey',
           'Content-Type': 'application/json',
-          ...?providerSessionHeaders(cfg),
+          if (openCode) 'Accept': 'text/event-stream',
+          ...providerDefaultHeaders(cfg),
+          if (!openCode) ...?providerSessionHeaders(cfg),
         };
         headers.addAll(_customHeaders(cfg, modelId));
-        final res = await client.post(
-          url,
-          headers: headers,
-          body: jsonEncode(body),
-        );
+        Object requestBody = jsonEncode(body);
+        if (openCode) {
+          requestBody = (await encodeOpenCodeFreeBody(body)).bytes;
+          final session = openCodeFreeSessions.resolve(
+            suppliedSession: openCodeFreeNativeSession(headers),
+          );
+          applyOpenCodeFreeHeaders(headers, sessionId: session, stream: true);
+        }
+        final res = await client.post(url, headers: headers, body: requestBody);
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw HttpException(
             'HTTP ${res.statusCode} ${res.reasonPhrase ?? ''}: ${res.body}',

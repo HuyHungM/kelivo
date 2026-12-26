@@ -6,17 +6,14 @@ import 'package:Kelivo/core/services/haptics.dart';
 import 'package:Kelivo/core/services/workspace/workspace_file_coordinator.dart';
 import 'package:Kelivo/core/providers/external_mounts_provider.dart';
 import 'package:Kelivo/core/services/sandbox/workspace_channel.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/features/chat/widgets/workspace_tool_ui.dart'
     show workspaceFileTypeIcon;
-import 'package:Kelivo/features/workspace/widgets/desktop_workspace_button.dart';
 import 'package:Kelivo/features/workspace/widgets/files/file_browser_ops.dart';
 import 'package:Kelivo/features/workspace/widgets/files/workspace_prompts.dart';
 import 'package:Kelivo/features/workspace/widgets/files/workspace_file_thumbnail.dart';
 import 'package:Kelivo/features/workspace/widgets/preview/file_preview.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/shared/utils/format_bytes.dart';
 import 'package:Kelivo/shared/utils/save_file_picker.dart';
 import 'package:Kelivo/shared/widgets/action_sheet.dart';
@@ -41,7 +38,6 @@ enum _FileItemAction { preview, rename, move, share, copyPath, export, delete }
 typedef FileMutationRunner = Future<void> Function(FileMutation mutation);
 
 /// AppBar actions for a page that hosts [FileBrowser] with `showToolbar: false`.
-/// Phones get sort / ＋ / ⋯; desktop keeps the full icon row.
 List<Widget> fileBrowserToolbarActions(FileBrowserState state) {
   return state.pageAppBarActions();
 }
@@ -64,30 +60,6 @@ Future<String?> showWorkspaceFolderPicker(
       onPickDirectory: (rel) => Navigator.of(ctx).pop(rel),
       modelPathOf: (host) => host,
       scrollController: scrollController,
-    );
-  }
-
-  if (useDesktopWorkspaceLayout(context)) {
-    final height = (MediaQuery.sizeOf(context).height * 0.7).clamp(
-      360.0,
-      640.0,
-    );
-    return showAppDialog<String>(
-      context,
-      maxWidth: 520,
-      child: SizedBox(
-        height: height,
-        child: Builder(
-          builder: (ctx) {
-            return Column(
-              children: [
-                AppDialogHeader(title: title),
-                Expanded(child: browser(ctx)),
-              ],
-            );
-          },
-        ),
-      ),
     );
   }
 
@@ -199,7 +171,6 @@ class FileBrowserState extends State<FileBrowser> {
   Completer<void>? _pendingReload;
   Object? _requestedView;
   int _reloadEpoch = 0;
-  final ScrollController _desktopScroll = ScrollController();
   final List<String> _segments = <String>[];
   final GlobalKey _sortAnchorKey = GlobalKey();
   final GlobalKey _newAnchorKey = GlobalKey();
@@ -223,6 +194,8 @@ class FileBrowserState extends State<FileBrowser> {
     _sort,
     _ascending,
     _foldersFirst,
+    widget.readOnly,
+    widget.owner,
     widget.pickDirectoryMode,
     widget.excludePath,
   );
@@ -237,6 +210,28 @@ class FileBrowserState extends State<FileBrowser> {
   bool get _canCreateFolder => !widget.readOnly || widget.pickDirectoryMode;
 
   bool get _canMutateFiles => !widget.readOnly && !widget.pickDirectoryMode;
+
+  List<String> _mountRoots({bool writable = false}) {
+    if (!mounted || !_canMutateFiles) return const [];
+    final mounts = context.read<ExternalMountsProvider?>()?.activeMounts;
+    if (mounts == null) return const [];
+    final owner = widget.owner;
+    if (owner?.kind != WorkspaceFileOwnerKind.workspace &&
+        !mounts.any(
+          (mount) =>
+              !mount.readOnly &&
+              p.equals(mount.host, _rootPath) &&
+              (owner == null || mount.externalId == owner.id),
+        )) {
+      return const [];
+    }
+    return [
+      for (final mount in mounts)
+        if (!writable || !mount.readOnly) mount.host,
+    ];
+  }
+
+  List<String> _writableMountRoots() => _mountRoots(writable: true);
 
   @override
   void initState() {
@@ -268,7 +263,6 @@ class FileBrowserState extends State<FileBrowser> {
   void dispose() {
     _fileRefreshTimer?.cancel();
     _fileChanges?.cancel();
-    _desktopScroll.dispose();
     super.dispose();
   }
 
@@ -280,6 +274,8 @@ class FileBrowserState extends State<FileBrowser> {
       _applyInitialPath();
     }
     if (oldWidget.root.path != widget.root.path ||
+        oldWidget.readOnly != widget.readOnly ||
+        oldWidget.owner != widget.owner ||
         oldWidget.pickDirectoryMode != widget.pickDirectoryMode ||
         oldWidget.excludePath != widget.excludePath) {
       unawaited(refreshEntries());
@@ -291,7 +287,8 @@ class FileBrowserState extends State<FileBrowser> {
     if (rel == null || rel.isEmpty) return;
     final resolved = FileBrowserOps.joinInsideRoot(_rootPath, rel);
     if (resolved == null) return;
-    if (!Directory(resolved).existsSync()) return;
+    final directory = Directory(resolved);
+    if (!directory.existsSync() || !_canOpen(directory)) return;
     final relative = FileBrowserOps.posixRelative(_rootPath, resolved);
     if (relative == null || relative.isEmpty) return;
     _segments
@@ -378,6 +375,7 @@ class FileBrowserState extends State<FileBrowser> {
       final entries = await FileBrowserOps.listDir(
         dir,
         rootPath: root,
+        mountRoots: _mountRoots(),
         showHidden: _showHidden,
         sort: _sort,
         ascending: _ascending,
@@ -423,16 +421,28 @@ class FileBrowserState extends State<FileBrowser> {
     return true;
   }
 
-  Future<void> _openEntry(FileBrowserEntry entry) async {
-    if (entry.isDirectory) {
-      final resolved = FileBrowserOps.resolveInsideRoot(
+  bool _canOpen(FileSystemEntity entity) {
+    try {
+      return FileBrowserOps.allowsResolvedPath(
         _rootPath,
-        entry.hostPath,
+        entity.path,
+        Directory(_rootPath).resolveSymbolicLinksSync(),
+        entity.resolveSymbolicLinksSync(),
+        _mountRoots(),
       );
-      if (resolved == null) {
-        _showEscapeRefused();
-        return;
-      }
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  Future<void> _openEntry(FileBrowserEntry entry) async {
+    if (!_canOpen(
+      entry.isDirectory ? Directory(entry.hostPath) : File(entry.hostPath),
+    )) {
+      _showEscapeRefused();
+      return;
+    }
+    if (entry.isDirectory) {
       setState(() => _segments.add(entry.name));
       await _reload();
       return;
@@ -490,6 +500,7 @@ class FileBrowserState extends State<FileBrowser> {
       await _runMutation(
         CreateFolderMutation(
           rootPath: _rootPath,
+          mountRoots: _writableMountRoots,
           parentPath: _currentDir.path,
           name: name,
         ),
@@ -519,7 +530,12 @@ class FileBrowserState extends State<FileBrowser> {
     final owner = widget.owner;
     try {
       await _runMutation(
-        CreateFileMutation(rootPath: _rootPath, parentPath: parent, name: name),
+        CreateFileMutation(
+          rootPath: _rootPath,
+          mountRoots: _writableMountRoots,
+          parentPath: parent,
+          name: name,
+        ),
       );
       await _reload();
       if (mounted &&
@@ -556,6 +572,7 @@ class FileBrowserState extends State<FileBrowser> {
         await _runMutation(
           CopyIntoMutation(
             rootPath: _rootPath,
+            mountRoots: _writableMountRoots,
             sourcePath: path,
             destDirPath: _currentDir.path,
           ),
@@ -578,6 +595,7 @@ class FileBrowserState extends State<FileBrowser> {
       await _runMutation(
         ZipDirectoryMutation(
           rootPath: _rootPath,
+          mountRoots: _mountRoots,
           sourcePath: dir.path,
           destPath: temp.path,
         ),
@@ -643,6 +661,12 @@ class FileBrowserState extends State<FileBrowser> {
     _FileItemAction action,
     FileBrowserEntry entry,
   ) async {
+    if (!entry.isDirectory &&
+        (action == _FileItemAction.share || action == _FileItemAction.export) &&
+        !_canOpen(File(entry.hostPath))) {
+      _showEscapeRefused();
+      return;
+    }
     final l10n = AppLocalizations.of(context)!;
     switch (action) {
       case _FileItemAction.preview:
@@ -702,6 +726,7 @@ class FileBrowserState extends State<FileBrowser> {
       await _runMutation(
         RenameMutation(
           rootPath: _rootPath,
+          mountRoots: _writableMountRoots,
           hostPath: entry.hostPath,
           newName: name,
         ),
@@ -733,6 +758,7 @@ class FileBrowserState extends State<FileBrowser> {
       await _runMutation(
         MoveMutation(
           rootPath: _rootPath,
+          mountRoots: _writableMountRoots,
           hostPath: entry.hostPath,
           destDirPath: destPath,
         ),
@@ -758,7 +784,11 @@ class FileBrowserState extends State<FileBrowser> {
     if (!confirmed || !mounted) return;
     try {
       await _runMutation(
-        DeleteMutation(rootPath: _rootPath, hostPath: entry.hostPath),
+        DeleteMutation(
+          rootPath: _rootPath,
+          mountRoots: _writableMountRoots,
+          hostPath: entry.hostPath,
+        ),
       );
       await _reload();
     } catch (e) {
@@ -766,22 +796,11 @@ class FileBrowserState extends State<FileBrowser> {
     }
   }
 
-  Offset _anchorFromKey(GlobalKey key) {
-    return _anchorFromContext(key.currentContext);
-  }
-
-  Offset _anchorFromContext(BuildContext? anchorContext) {
-    final box = anchorContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return Offset.zero;
-    return box.localToGlobal(box.size.center(Offset.zero));
-  }
-
-  Future<void> _showItemActions(FileBrowserEntry entry, Offset anchor) async {
+  Future<void> _showItemActions(FileBrowserEntry entry) async {
     if (widget.pickDirectoryMode) return;
     final l10n = AppLocalizations.of(context)!;
-    await showAdaptiveActionMenu(
+    await showMobileActionSheet(
       context,
-      anchor: anchor,
       title: l10n.workspaceFilesActions,
       items: [
         for (final item in _actionsFor(entry, l10n))
@@ -849,9 +868,6 @@ class FileBrowserState extends State<FileBrowser> {
   }
 
   List<Widget> pageAppBarActions() {
-    if (useDesktopWorkspaceLayout(context)) {
-      return _fullToolbarActions();
-    }
     if (!_canMutateFiles) {
       return [_sortButton(), _hiddenButton()];
     }
@@ -861,12 +877,11 @@ class FileBrowserState extends State<FileBrowser> {
   List<Widget> toolbarActions() => pageAppBarActions();
 
   List<Widget> _fullToolbarActions() {
-    final desktop = useDesktopWorkspaceLayout(context);
     return [
       _sortButton(),
       _hiddenButton(),
       if (_canMutateFiles) ...[_newButton(), _importButton(), _exportButton()],
-      if (desktop && !widget.pickDirectoryMode) _refreshButton(),
+      if (!widget.pickDirectoryMode) _refreshButton(),
       if (widget.onOpenTerminal != null && !widget.pickDirectoryMode)
         _terminalButton(),
     ];
@@ -889,7 +904,7 @@ class FileBrowserState extends State<FileBrowser> {
         key: key,
         icon: icon,
         semanticLabel: tooltip,
-        minSize: useDesktopWorkspaceLayout(context) ? 34 : 44,
+        minSize: 44,
         builder: anchorKey == null
             ? null
             : (color) => KeyedSubtree(
@@ -1104,10 +1119,8 @@ class FileBrowserState extends State<FileBrowser> {
 
   Future<void> _openNewMenu() async {
     final l10n = AppLocalizations.of(context)!;
-    final desktop = useDesktopWorkspaceLayout(context);
-    await showAdaptiveActionMenu(
+    await showMobileActionSheet(
       context,
-      anchor: _anchorFromKey(_newAnchorKey),
       title: l10n.workspaceFilesNew,
       items: [
         ActionSheetItem(
@@ -1122,13 +1135,12 @@ class FileBrowserState extends State<FileBrowser> {
           label: l10n.workspaceFilesNewFile,
           onTap: () => unawaited(_promptNewFile()),
         ),
-        if (!desktop)
-          ActionSheetItem(
-            key: const ValueKey<String>('file-browser-import-sheet'),
-            icon: Lucide.Import,
-            label: l10n.workspaceFilesImport,
-            onTap: () => unawaited(_importFiles()),
-          ),
+        ActionSheetItem(
+          key: const ValueKey<String>('file-browser-import-sheet'),
+          icon: Lucide.Import,
+          label: l10n.workspaceFilesImport,
+          onTap: () => unawaited(_importFiles()),
+        ),
       ],
     );
   }
@@ -1138,9 +1150,8 @@ class FileBrowserState extends State<FileBrowser> {
     final hiddenLabel = _showHidden
         ? l10n.workspaceFilesHideHidden
         : l10n.workspaceFilesShowHidden;
-    await showAdaptiveActionMenu(
+    await showMobileActionSheet(
       context,
-      anchor: _anchorFromKey(_moreAnchorKey),
       title: l10n.workspaceFilesMore,
       items: [
         if (widget.onOpenTerminal != null && !widget.pickDirectoryMode)
@@ -1163,7 +1174,7 @@ class FileBrowserState extends State<FileBrowser> {
           label: hiddenLabel,
           onTap: _toggleHidden,
         ),
-        if (useDesktopWorkspaceLayout(context) && _canMutateFiles)
+        if (_canMutateFiles)
           ActionSheetItem(
             key: FileBrowser.importKey,
             icon: Lucide.Import,
@@ -1189,9 +1200,8 @@ class FileBrowserState extends State<FileBrowser> {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = useDesktopWorkspaceLayout(context);
     return PopScope(
-      canPop: desktop || _segments.isEmpty,
+      canPop: _segments.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         _popStack();
@@ -1225,21 +1235,7 @@ class FileBrowserState extends State<FileBrowser> {
               },
             ),
           ),
-          Expanded(
-            child:
-                desktop && (_error != null || (!_loading && _entries.isEmpty))
-                ? LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: constraints.maxHeight,
-                        ),
-                        child: _buildBody(desktop),
-                      ),
-                    ),
-                  )
-                : _buildBody(desktop),
-          ),
+          Expanded(child: _buildBody()),
           if (widget.pickDirectoryMode) _pickBar(),
         ],
       ),
@@ -1249,31 +1245,6 @@ class FileBrowserState extends State<FileBrowser> {
   Widget _pickBar() {
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
-    if (useDesktopWorkspaceLayout(context)) {
-      return Padding(
-        key: FileBrowser.pickBarKey,
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            if (_canCreateFolder)
-              DesktopWorkspaceButton(
-                key: FileBrowser.newFolderKey,
-                label: l10n.workspaceFilesNewFolder,
-                icon: Lucide.FolderPlus,
-                onPressed: () => unawaited(_promptNewFolder()),
-              ),
-            const Spacer(),
-            DesktopWorkspaceButton(
-              key: FileBrowser.pickDirectoryKey,
-              label: l10n.workspaceFilesSelectDirectory,
-              icon: Lucide.Check,
-              primary: true,
-              onPressed: () => widget.onPickDirectory?.call(currentRelPath),
-            ),
-          ],
-        ),
-      );
-    }
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     return Padding(
       key: FileBrowser.pickBarKey,
@@ -1287,7 +1258,10 @@ class FileBrowserState extends State<FileBrowser> {
             icon: Lucide.Check,
             label: l10n.workspaceFilesSelectDirectory,
             backgroundColor: cs.primary,
-            onTap: () => widget.onPickDirectory?.call(currentRelPath),
+            onTap: () {
+              if (!_canOpen(_currentDir)) return _showEscapeRefused();
+              widget.onPickDirectory?.call(currentRelPath);
+            },
           ),
           if (_canCreateFolder) ...[
             const SizedBox(height: 8),
@@ -1303,7 +1277,7 @@ class FileBrowserState extends State<FileBrowser> {
     );
   }
 
-  Widget _buildBody(bool desktop) {
+  Widget _buildBody() {
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     if (_error != null) {
@@ -1394,216 +1368,6 @@ class FileBrowserState extends State<FileBrowser> {
       );
     }
 
-    if (desktop) {
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          final columns = constraints.maxWidth >= 540;
-          Widget heading(String label, FileBrowserSortField field) =>
-              TextButton(
-                onPressed: () => _setSortField(field),
-                style: TextButton.styleFrom(
-                  splashFactory: NoSplash.splashFactory,
-                  overlayColor: cs.onSurface.withValues(alpha: 0.05),
-                  alignment: Alignment.centerLeft,
-                  foregroundColor: cs.onSurfaceVariant,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        label,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    if (_sort == field) ...[
-                      const SizedBox(width: 4),
-                      Icon(
-                        _ascending ? Lucide.ChevronUp : Lucide.ChevronDown,
-                        size: 12,
-                      ),
-                    ],
-                  ],
-                ),
-              );
-          return Column(
-            children: [
-              if (columns)
-                SizedBox(
-                  height: 34,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: heading(
-                            l10n.workspaceFilesSortName,
-                            FileBrowserSortField.name,
-                          ),
-                        ),
-                        SizedBox(
-                          width: 132,
-                          child: heading(
-                            l10n.workspaceFilesSortModified,
-                            FileBrowserSortField.modified,
-                          ),
-                        ),
-                        SizedBox(
-                          width: 92,
-                          child: heading(
-                            l10n.workspaceFilesSortSize,
-                            FileBrowserSortField.size,
-                          ),
-                        ),
-                        if (!widget.pickDirectoryMode)
-                          const SizedBox(width: 44),
-                      ],
-                    ),
-                  ),
-                ),
-              Divider(
-                height: 1,
-                thickness: 0.5,
-                color: cs.outlineVariant.withValues(alpha: 0.12),
-              ),
-              Expanded(
-                child: Scrollbar(
-                  controller: _desktopScroll,
-                  child: ListView.builder(
-                    key: FileBrowser.listKey,
-                    controller: _desktopScroll,
-                    padding: const EdgeInsets.all(8),
-                    itemCount: _entries.length,
-                    itemBuilder: (context, index) {
-                      final entry = _entries[index];
-                      return Builder(
-                        builder: (rowContext) => Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            splashFactory: NoSplash.splashFactory,
-                            hoverColor: cs.onSurface.withValues(alpha: 0.035),
-                            highlightColor: cs.onSurface.withValues(
-                              alpha: 0.065,
-                            ),
-                            focusColor: cs.primary.withValues(alpha: 0.08),
-                            key: FileBrowser.itemKey(entry.name),
-                            borderRadius: BorderRadius.circular(6),
-                            onTap: () => unawaited(_openEntry(entry)),
-                            onLongPress: widget.pickDirectoryMode
-                                ? null
-                                : () => unawaited(
-                                    _showItemActions(
-                                      entry,
-                                      _anchorFromContext(rowContext),
-                                    ),
-                                  ),
-                            onSecondaryTapDown: widget.pickDirectoryMode
-                                ? null
-                                : (details) => unawaited(
-                                    _showItemActions(
-                                      entry,
-                                      details.globalPosition,
-                                    ),
-                                  ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              child: Row(
-                                children: [
-                                  SizedBox.square(
-                                    dimension: 24,
-                                    child:
-                                        WorkspaceFileThumbnail.supports(entry)
-                                        ? WorkspaceFileThumbnail(
-                                            entry: entry,
-                                            size: 24,
-                                            iconSize: 18,
-                                            iconColor: cs.onSurfaceVariant,
-                                          )
-                                        : Icon(
-                                            entry.isDirectory
-                                                ? Lucide.Folder
-                                                : workspaceFileTypeIcon(
-                                                    entry.name,
-                                                  ),
-                                            size: 18,
-                                            color: entry.isDirectory
-                                                ? cs.primary
-                                                : cs.onSurfaceVariant,
-                                          ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      entry.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 13),
-                                    ),
-                                  ),
-                                  if (columns) ...[
-                                    const SizedBox(width: 12),
-                                    SizedBox(
-                                      width: 132,
-                                      child: Text(
-                                        _relativeMtime(
-                                          entry.modified,
-                                          l10n,
-                                          MaterialLocalizations.of(context),
-                                        ),
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: cs.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ),
-                                    SizedBox(
-                                      width: 80,
-                                      child: Text(
-                                        entry.isDirectory
-                                            ? '—'
-                                            : formatBytes(entry.size),
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: cs.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                  if (!widget.pickDirectoryMode)
-                                    IosIconButton(
-                                      key: FileBrowser.itemMoreKey(entry.name),
-                                      icon: Lucide.Ellipsis,
-                                      semanticLabel: l10n.workspaceFilesActions,
-                                      size: 18,
-                                      minSize: 44,
-                                      color: cs.onSurfaceVariant,
-                                      onTap: () => unawaited(
-                                        _showItemActions(
-                                          entry,
-                                          _anchorFromContext(rowContext),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      );
-    }
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       child: SectionCard(
@@ -1620,15 +1384,12 @@ class FileBrowserState extends State<FileBrowser> {
             return _FileRow(
               entry: entry,
               onOpen: () => unawaited(_openEntry(entry)),
-              onMore: desktop || widget.pickDirectoryMode
+              onMore: widget.pickDirectoryMode
                   ? null
-                  : (pos) => unawaited(_showItemActions(entry, pos)),
-              onLongPress: desktop || widget.pickDirectoryMode
+                  : (pos) => unawaited(_showItemActions(entry)),
+              onLongPress: widget.pickDirectoryMode
                   ? null
-                  : (pos) => unawaited(_showItemActions(entry, pos)),
-              onSecondaryTap: desktop && !widget.pickDirectoryMode
-                  ? (pos) => unawaited(_showItemActions(entry, pos))
-                  : null,
+                  : (pos) => unawaited(_showItemActions(entry)),
             );
           },
         ),
@@ -1754,14 +1515,12 @@ class _FileRow extends StatelessWidget {
     required this.onOpen,
     this.onMore,
     this.onLongPress,
-    this.onSecondaryTap,
   });
 
   final FileBrowserEntry entry;
   final VoidCallback onOpen;
   final ValueChanged<Offset>? onMore;
   final ValueChanged<Offset>? onLongPress;
-  final ValueChanged<Offset>? onSecondaryTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1813,11 +1572,7 @@ class _FileRow extends StatelessWidget {
               onLongPress!(pos);
             },
     );
-    if (onSecondaryTap == null) return row;
-    return GestureDetector(
-      onSecondaryTapDown: (details) => onSecondaryTap!(details.globalPosition),
-      child: row,
-    );
+    return row;
   }
 
   String _metaLabel(

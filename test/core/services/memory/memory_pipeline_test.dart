@@ -22,6 +22,7 @@ import 'package:Kelivo/core/services/memory/memory_gatekeeper.dart';
 import 'package:Kelivo/core/services/memory/memory_pipeline.dart';
 import 'package:Kelivo/core/services/memory/memory_prompts.dart';
 import 'package:Kelivo/core/services/memory/memory_repository.dart';
+import 'package:Kelivo/core/services/network/request_logger.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
@@ -146,6 +147,9 @@ void main() {
   });
 
   tearDown(() async {
+    // SettingsProvider enables request logging by default; close its sink
+    // before deleting the temp dir on Windows.
+    await RequestLogger.setEnabled(false);
     PathProviderPlatform.instance = previousPathProvider;
     await chatService.close();
     await database.close();

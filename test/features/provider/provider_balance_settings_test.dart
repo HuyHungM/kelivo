@@ -1,6 +1,4 @@
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/desktop/desktop_settings_page.dart';
-import 'package:Kelivo/desktop/widgets/desktop_select_dropdown.dart';
 import 'package:Kelivo/features/provider/pages/provider_balance_page.dart';
 import 'package:Kelivo/features/provider/pages/provider_detail_page.dart';
 import 'package:Kelivo/features/provider/widgets/provider_balance_badge.dart';
@@ -16,13 +14,11 @@ import 'package:provider/provider.dart';
 import '../../support/business_test_harness.dart';
 
 void main() {
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1280.0]) {
     testWidgets(
-      'fal balance can be enabled from provider settings on ${desktop ? "desktop" : "mobile"}',
+      'fal balance can be enabled from provider settings at width $width',
       (tester) async {
-        tester.view.physicalSize = desktop
-            ? const Size(1200, 900)
-            : const Size(390, 844);
+        tester.view.physicalSize = Size(width, width < 1200 ? 844 : 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -36,17 +32,10 @@ void main() {
               locale: const Locale('en'),
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
-              home: desktop
-                  ? const Scaffold(
-                      body: DesktopProviderDetailPane(
-                        providerKey: 'fal',
-                        displayName: 'fal',
-                      ),
-                    )
-                  : const ProviderDetailPage(
-                      keyName: 'fal',
-                      displayName: 'fal',
-                    ),
+              home: const ProviderDetailPage(
+                keyName: 'fal',
+                displayName: 'fal',
+              ),
             ),
           ),
         );
@@ -57,11 +46,7 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        await tap(
-          desktop
-              ? find.byKey(const ValueKey('desktop-provider-settings-fal'))
-              : find.text('Account Balance'),
-        );
+        await tap(find.text('Account Balance'));
         await tap(find.byKey(const ValueKey('provider-balance-enabled')));
         expect(settings.getProviderConfig('fal').balanceEnabled, isTrue);
         expect(find.textContaining('billing:usage:read'), findsOneWidget);
@@ -91,6 +76,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 500));
       },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
   testWidgets('first mobile refresh override preserves a preset display name', (
@@ -131,14 +117,12 @@ void main() {
     expect(config.balanceEnabled, isNot(true));
   });
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1280.0]) {
     for (final kind in ProviderKind.values) {
       testWidgets(
-        '${desktop ? 'desktop' : 'mobile'} ${kind.name} balance entry, edit, reopen and reset',
+        '${kind.name} balance entry, edit, reopen and reset at width $width',
         (tester) async {
-          tester.view.physicalSize = desktop
-              ? const Size(1000, 900)
-              : const Size(390, 844);
+          tester.view.physicalSize = Size(width, width < 1200 ? 844 : 900);
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.resetPhysicalSize);
           addTearDown(tester.view.resetDevicePixelRatio);
@@ -172,17 +156,10 @@ void main() {
               locale: const Locale('en'),
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
-              home: desktop
-                  ? const Scaffold(
-                      body: DesktopProviderDetailPane(
-                        providerKey: 'BalanceTest',
-                        displayName: 'Balance Test',
-                      ),
-                    )
-                  : const ProviderDetailPage(
-                      keyName: 'BalanceTest',
-                      displayName: 'Balance Test',
-                    ),
+              home: const ProviderDetailPage(
+                keyName: 'BalanceTest',
+                displayName: 'Balance Test',
+              ),
             ),
           );
 
@@ -205,29 +182,15 @@ void main() {
             await tester.pumpAndSettle();
           }
 
-          Finder refreshChoice(String label) => desktop
-              ? find.byWidgetPredicate(
-                  (widget) =>
-                      widget is DesktopSelectDropdown &&
-                      widget.semanticLabel == label,
-                )
-              : find.text(label);
+          Finder refreshChoice(String label) => find.text(label);
 
-          final settingsButton = find.byKey(
-            const ValueKey('desktop-provider-settings-BalanceTest'),
-          );
           Future<void> openSettings() async {
-            if (desktop) {
-              await tap(settingsButton);
-            }
             expect(
               find.text('Send Conversation Cache Key'),
               kind == ProviderKind.openai ? findsOneWidget : findsNothing,
             );
-            if (!desktop) {
-              await tap(find.text('Account Balance'));
-              expect(find.byType(ProviderBalancePage), findsOneWidget);
-            }
+            await tap(find.text('Account Balance'));
+            expect(find.byType(ProviderBalancePage), findsOneWidget);
           }
 
           await tester.pumpWidget(page());
@@ -394,27 +357,23 @@ void main() {
             IosTextButton,
             'Restore default balance settings',
           );
-          if (!desktop) {
-            await tester.scrollUntilVisible(
-              reset,
-              150,
-              scrollable: find
-                  .descendant(
-                    of: find.byType(ProviderBalancePage),
-                    matching: find.byType(Scrollable),
-                  )
-                  .first,
-            );
-          }
+          await tester.scrollUntilVisible(
+            reset,
+            150,
+            scrollable: find
+                .descendant(
+                  of: find.byType(ProviderBalancePage),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
           final queryIcon = find.byIcon(Lucide.RefreshCw);
-          final query = desktop
-              ? find.byTooltip('Check Balance')
-              : find
-                    .ancestor(
-                      of: find.text('Check Balance'),
-                      matching: find.byType(Row),
-                    )
-                    .first;
+          final query = find
+              .ancestor(
+                of: find.text('Check Balance'),
+                matching: find.byType(Row),
+              )
+              .first;
           expect(
             find.descendant(of: query, matching: queryIcon),
             findsOneWidget,
@@ -427,28 +386,6 @@ void main() {
             IosTextButton,
             'Restore defaults',
           );
-          final composingPath = desktop && kind == ProviderKind.openai
-              ? '/custom/路径'
-              : null;
-          if (composingPath != null) {
-            await tester.ensureVisible(apiPath);
-            await tester.showKeyboard(apiPath);
-            final draft = TextEditingValue(
-              text: composingPath,
-              selection: TextSelection.collapsed(offset: composingPath.length),
-              composing: TextRange(
-                start: '/custom/'.length,
-                end: composingPath.length,
-              ),
-            );
-            tester.testTextInput.updateEditingValue(draft);
-            await tester.pump();
-            expect(tester.widget<TextField>(apiPath).controller!.value, draft);
-            expect(
-              settings.getProviderConfig('BalanceTest').toJson(),
-              beforeReset,
-            );
-          }
           await tap(reset);
           expect(confirm, findsOneWidget);
           expect(
@@ -461,13 +398,6 @@ void main() {
             settings.getProviderConfig('BalanceTest').toJson(),
             beforeReset,
           );
-          if (composingPath != null) {
-            expect(
-              tester.widget<TextField>(apiPath).controller!.text,
-              composingPath,
-            );
-          }
-
           await tap(reset);
           await tap(confirm);
           config = settings.getProviderConfig('BalanceTest');
@@ -512,9 +442,7 @@ void main() {
           await tester.pumpWidget(const SizedBox());
           await tester.runAsync(() async => await settings.loaded);
         },
-        variant: TargetPlatformVariant({
-          desktop ? TargetPlatform.macOS : TargetPlatform.android,
-        }),
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
       );
     }
   }

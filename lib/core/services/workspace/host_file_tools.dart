@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -10,6 +11,7 @@ import 'unified_diff.dart';
 import 'workspace_paths.dart';
 import 'workspace_file_access.dart';
 import 'workspace_file_coordinator.dart';
+import '../api/tool_call_cancellation.dart';
 import '../tool_image.dart';
 import '../../models/external_mount.dart';
 
@@ -333,7 +335,7 @@ class HostFileTools {
   }) async {
     access.permission.check();
     await paths.refreshExternalMounts();
-    if (paths.sandboxed && p.posix.normalize(path) == ExternalMount.root) {
+    if (p.posix.normalize(path) == ExternalMount.root) {
       final entries = <ListDirEntry>[];
       var truncated = false;
       for (final mount in paths.externalMounts) {
@@ -419,6 +421,7 @@ class HostFileTools {
   }) async {
     final resolved = await _resolve(path ?? paths.modelRoot, cwd);
     final regex = _compilePattern(pattern, ignoreCase);
+    final matchLimit = limit < 1 ? 1 : limit;
     final matches = <GrepMatch>[];
     var truncated = false;
 
@@ -448,7 +451,7 @@ class HostFileTools {
       for (var i = 0; i < lines.length; i++) {
         if (!regex.hasMatch(lines[i])) continue;
         matches.add(GrepMatch(path: modelPath, line: i + 1, text: lines[i]));
-        if (matches.length >= limit) return true;
+        if (matches.length >= matchLimit) return true;
       }
       return false;
     }
@@ -490,26 +493,41 @@ class HostFileTools {
     int remainingDepth,
     List<ListDirEntry> out,
   ) async {
-    checkCancelled?.call();
+    final check =
+        checkCancelled ?? ToolCallCancellation.current?.throwIfCancelled;
+    check?.call();
     await access.checkDescendant(dir.path, dir.path);
-    final entities = await dir.list(followLinks: false).toList();
-    entities.sort((a, b) {
+    final limit = listCap - out.length;
+    if (limit <= 0) return true;
+    // Keep only the first page, even when the filesystem lists it last.
+    final entities = SplayTreeSet<FileSystemEntity>((a, b) {
       final aDir = a is Directory;
       final bDir = b is Directory;
       if (aDir != bDir) return aDir ? -1 : 1;
-      return p
+      final order = p
           .basename(a.path)
           .toLowerCase()
           .compareTo(p.basename(b.path).toLowerCase());
+      return order != 0 ? order : a.path.compareTo(b.path);
     });
+
+    await for (final entity in dir.list(followLinks: false)) {
+      check?.call();
+      if (entity is Link) continue;
+      final name = p.basename(entity.path);
+      if (_isL2s(name)) {
+        await access.checkDescendant(dir.path, entity.path);
+        continue;
+      }
+      entities.add(entity);
+      if (entities.length > limit) entities.remove(entities.last);
+    }
     var truncated = false;
     for (final entity in entities) {
       if (out.length >= listCap) return true;
-      checkCancelled?.call();
-      if (entity is Link) continue;
+      check?.call();
       await access.checkDescendant(dir.path, entity.path);
       final name = p.basename(entity.path);
-      if (_isL2s(name)) continue;
       final stat = await entity.stat();
       final isDir = stat.type == FileSystemEntityType.directory;
       out.add(
@@ -534,37 +552,39 @@ class HostFileTools {
     Directory root, {
     required bool skipDotDirs,
   }) async* {
-    final stack = <Directory>[root];
-    while (stack.isNotEmpty) {
-      final dir = stack.removeLast();
-      checkCancelled?.call();
+    final check =
+        checkCancelled ?? ToolCallCancellation.current?.throwIfCancelled;
+    Stream<FileSystemEntity> walk(Directory dir) async* {
+      check?.call();
       if (await FileSystemEntity.type(dir.path, followLinks: false) ==
           FileSystemEntityType.link) {
-        continue;
+        return;
       }
       await access.checkDescendant(root.path, dir.path);
-      final List<FileSystemEntity> children;
-      try {
-        children = await dir.list(followLinks: false).toList();
-      } on FileSystemException {
-        if (dir == root) rethrow;
-        continue;
+      var children = dir.list(followLinks: false);
+      if (dir != root) {
+        children = children.handleError(
+          (Object _) {},
+          test: (e) => e is FileSystemException,
+        );
       }
-      for (final entity in children) {
-        checkCancelled?.call();
+      await for (final entity in children) {
+        check?.call();
         if (entity is Link) continue;
         await access.checkDescendant(root.path, entity.path);
         final name = p.basename(entity.path);
         if (entity is Directory) {
           if (skipDotDirs && name.startsWith('.')) continue;
           if (_isL2s(name)) continue;
-          stack.add(entity);
           yield entity;
+          yield* walk(entity);
         } else {
           yield entity;
         }
       }
     }
+
+    yield* walk(root);
   }
 
   static bool _isL2s(String name) => name.startsWith('.l2s.');

@@ -984,9 +984,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get assistantEditClearButton => '지우기';
 
   @override
-  String get desktopNavChatTooltip => '채팅';
-
-  @override
   String get desktopNavTranslateTooltip => '번역';
 
   @override
@@ -996,25 +993,13 @@ class AppLocalizationsKo extends AppLocalizations {
   String get desktopNavGlobalSearchTooltip => '전체 검색';
 
   @override
-  String get desktopNavThemeToggleTooltip => '테마';
-
-  @override
   String get desktopNavSettingsTooltip => '설정';
-
-  @override
-  String get desktopAvatarMenuUseEmoji => '이모지 사용';
 
   @override
   String get cameraPermissionDeniedMessage => '카메라를 사용할 수 없음: 권한이 부여되지 않았습니다.';
 
   @override
   String get openSystemSettings => '설정 열기';
-
-  @override
-  String get desktopAvatarMenuChangeFromImage => '이미지에서 변경…';
-
-  @override
-  String get desktopAvatarMenuReset => '아바타 초기화';
 
   @override
   String get assistantEditAvatarChooseImage => '이미지 선택';
@@ -1491,21 +1476,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get assistantSettingsAddSheetSave => '저장';
-
-  @override
-  String get desktopAssistantsListTitle => '어시스턴트 목록';
-
-  @override
-  String get desktopSidebarTabAssistants => '어시스턴트';
-
-  @override
-  String get desktopSidebarTabTopics => '토픽';
-
-  @override
-  String get desktopTrayMenuShowWindow => '창 표시';
-
-  @override
-  String get desktopTrayMenuExit => '종료';
 
   @override
   String get hotkeyToggleAppVisibility => '앱 표시/숨기기';
@@ -3353,6 +3323,21 @@ class AppLocalizationsKo extends AppLocalizations {
   String get chatInputBarMoreTooltip => '추가';
 
   @override
+  String get chatInputBarAttachmentsTooltip => '첨부';
+
+  @override
+  String get chatInputBarActionsMoreTooltip => '더 보기';
+
+  @override
+  String get chatInputBarSendTooltip => '메시지 보내기';
+
+  @override
+  String get chatInputBarStopTooltip => '생성 중지';
+
+  @override
+  String get chatInputBarQueueTooltip => '메시지 대기열에 추가';
+
+  @override
   String get chatInputBarVoiceInputTooltip => '음성 입력';
 
   @override
@@ -5126,15 +5111,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get shareProviderSheetShareButton => '공유';
 
   @override
-  String get desktopProviderContextMenuShare => '공유';
-
-  @override
-  String get desktopProviderShareCopyText => '코드 복사';
-
-  @override
-  String get desktopProviderShareCopyQr => 'QR 복사';
-
-  @override
   String get providerDetailPageApiBaseUrlLabel => 'API Base URL';
 
   @override
@@ -5976,22 +5952,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get displaySettingsPageAutoSwitchTopicsTitle => '주제로 자동 전환';
 
   @override
-  String get desktopDisplaySettingsFullWidthChatTitle => '전체 너비 채팅';
-
-  @override
-  String get desktopDisplaySettingsFullWidthChatSubtitle =>
-      '메시지와 입력 상자를 채팅 영역에 맞게 확장합니다.';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionTitle => '주제 위치';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionLeft => '왼쪽';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionRight => '오른쪽';
-
-  @override
   String get displaySettingsPageNewChatOnLaunchSubtitle => '실행 시 자동으로 새 대화 생성';
 
   @override
@@ -6026,9 +5986,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get displaySettingsPageThemeColorTitle => '테마 색상';
 
   @override
-  String get desktopSettingsFontsTitle => '글꼴';
-
-  @override
   String get linuxHideTitleBarTitle => '시스템 제목 표시줄 숨기기';
 
   @override
@@ -6040,19 +5997,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get desktopShowWindowPinButton => '창 고정 버튼 표시';
-
-  @override
-  String get desktopShowWindowPinButtonDescription =>
-      '창 고정은 직접 해제하거나 Kelivo를 종료할 때까지 유지되며, 버튼을 숨겨도 계속 적용됩니다.';
-
-  @override
-  String get desktopPinWindow => '창을 항상 위에 유지';
-
-  @override
-  String get desktopUnpinWindow => '창 고정 해제';
-
-  @override
-  String get desktopWindowPinError => '창의 항상 위 상태를 변경하지 못했습니다.';
 
   @override
   String get linuxHideTitleBarDescription =>
@@ -6071,19 +6015,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get displaySettingsPageTrayMinimizeOnCloseTitle => '닫을 때 트레이로 최소화';
 
   @override
-  String get desktopFontAppLabel => '앱 글꼴';
-
-  @override
-  String get desktopFontCodeLabel => '코드 글꼴';
-
-  @override
   String get desktopFontFamilySystemDefault => '시스템 기본값';
 
   @override
   String get desktopFontFamilyMonospaceDefault => '고정폭';
-
-  @override
-  String get desktopFontFilterHint => '글꼴 필터링...';
 
   @override
   String get displaySettingsPageAppFontTitle => '앱 글꼴';
@@ -6100,9 +6035,6 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get fontPickerImportFailed =>
       '이 글꼴을 적용할 수 없습니다. 유효한 TTF 또는 OTF 파일을 선택하세요.';
-
-  @override
-  String get desktopFontLoading => '글꼴 불러오는 중...';
 
   @override
   String get displaySettingsPageFontLocalFileLabel => '로컬 파일';
@@ -7618,9 +7550,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get assistantEditPresetRoleAssistant => '어시스턴트';
 
   @override
-  String get desktopTtsPleaseAddProvider => '먼저 TTS 공급자를 추가하세요';
-
-  @override
   String get settingsPageNetworkProxy => '네트워크 프록시';
 
   @override
@@ -7740,9 +7669,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String autoRetryCountdown(int seconds, int attempt, int maxRetries) {
     return '$seconds초 후 재시도 ($attempt/$maxRetries)';
   }
-
-  @override
-  String get desktopShowProviderInModelCapsule => '모델 캡슐에 공급자 표시';
 
   @override
   String get messageWebViewOpenInBrowser => '브라우저에서 열기';
@@ -11055,12 +10981,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get terminalTitle => '터미널';
-
-  @override
-  String get terminalOpenInSystem => '시스템 터미널에서 열기';
-
-  @override
-  String get terminalHostDirectory => '호스트 디렉터리';
 
   @override
   String get terminalBindWorkspaceFirst => '먼저 작업 공간을 바인딩하세요';
@@ -17458,26 +17378,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get workspaceEnvNativeShellSave => '저장';
 
   @override
-  String get desktopAutostartTitle => '시작 시 실행';
-
-  @override
-  String get desktopAutostartDescription => '이 컴퓨터에 로그인하면 Kelivo를 시작합니다.';
-
-  @override
-  String get desktopAutostartHiddenTitle => '자동 시작 시 트레이로 숨기기';
-
-  @override
-  String get desktopAutostartHiddenDescription =>
-      '시작 시 실행과 트레이 아이콘이 필요합니다. Kelivo를 직접 열면 창이 계속 표시됩니다.';
-
-  @override
-  String get desktopAutostartUnsupported => '시작 시 실행은 macOS 13 이상이 필요합니다.';
-
-  @override
-  String get desktopAutostartError =>
-      '시작 설정을 적용할 수 없습니다. 시스템 시작 항목 또는 로그인 항목 설정에서 이 앱을 확인한 후 다시 시도하세요.';
-
-  @override
   String get compressionOutputBudget => '총 출력 한도 (토큰)';
 
   @override
@@ -17914,9 +17814,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get backupAutoDestinationS3 => 'S3';
 
   @override
-  String get backupAutoDestinationLocal => '로컬 폴더';
-
-  @override
   String get backupAutoNeedRemoteHint => '먼저 WebDAV 또는 S3를 설정하세요.';
 
   @override
@@ -17945,9 +17842,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get backupAutoLocalRetentionUnlimited => '제한 없음';
-
-  @override
-  String get backupAutoLocalNow => '지금 이 폴더에 백업';
 
   @override
   String get backupAutoLocalDirUnavailable =>

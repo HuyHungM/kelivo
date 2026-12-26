@@ -1,3 +1,4 @@
+import 'package:Kelivo/shared/widgets/form_sheet.dart';
 import '../widgets/settings_search_target.dart';
 import '../font_size_input.dart';
 import '../widgets/text_attachment_limit_row.dart';
@@ -519,8 +520,8 @@ class _DisplaySettingsPageState extends State<DisplaySettingsPage> {
 
         Future<void> editSize() async {
           final range = '${min.toInt()}–${max.toInt()}$unit';
-          final input = await showDialog<String>(
-            context: context,
+          final input = await showFormSheet<String>(
+            context,
             builder: (context) => TextInputDialog(
               title: '$title ($range)',
               initialValue: formatFontSize(value),

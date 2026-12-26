@@ -5,8 +5,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:file_picker/file_picker.dart';
 import 'package:image_gallery_saver_plus/image_gallery_saver_plus.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:markstream/markstream.dart';
@@ -14,7 +12,6 @@ import 'package:provider/provider.dart';
 import 'package:super_clipboard/super_clipboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/desktop/html_preview_dialog.dart';
 import 'package:Kelivo/features/chat/pages/html_preview_page.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
@@ -23,9 +20,9 @@ import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'package:Kelivo/shared/widgets/ios_text_button.dart';
 import 'package:Kelivo/shared/widgets/section_card.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
+import 'package:Kelivo/shared/utils/save_file_picker.dart';
 import 'package:Kelivo/theme/design_tokens.dart';
 import 'package:Kelivo/utils/clipboard_images.dart';
-import 'package:Kelivo/utils/platform_utils.dart';
 
 import 'chat_text_scale.dart';
 import 'citation_syntax.dart';
@@ -124,14 +121,13 @@ List<Widget> markdownCodeActions(
         invoke: () => previewMarkdownHtml(context, action.code.code),
       ),
     copyButton,
-    if (PlatformUtils.isMobileTarget)
-      markdownIconAction(
-        context,
-        chrome: action.theme.code.chrome,
-        icon: Lucide.Maximize2,
-        label: l10n.markdownFullScreen,
-        invoke: () => _openReader(context, action.code, language: language),
-      ),
+    markdownIconAction(
+      context,
+      chrome: action.theme.code.chrome,
+      icon: Lucide.Maximize2,
+      label: l10n.markdownFullScreen,
+      invoke: () => _openReader(context, action.code, language: language),
+    ),
   ];
 }
 
@@ -140,10 +136,6 @@ List<Widget> markdownTableActions(
   TableActionContext action,
 ) {
   final l10n = AppLocalizations.of(context)!;
-  final desktop =
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux ||
-      defaultTargetPlatform == TargetPlatform.macOS;
   return [
     markdownIconAction(
       context,
@@ -156,11 +148,8 @@ List<Widget> markdownTableActions(
       context,
       chrome: action.theme.chrome,
       icon: Lucide.ImageDown,
-      label: desktop
-          ? l10n.messageExportSheetExportImage
-          : l10n.imageViewerPageSaveButton,
-      invoke: () =>
-          _tableImage(context, action, copy: false, gallery: !desktop),
+      label: l10n.imageViewerPageSaveButton,
+      invoke: () => _tableImage(context, action, copy: false, gallery: true),
     ),
     markdownIconAction(
       context,
@@ -215,12 +204,11 @@ Widget markdownMobileTableToolbar(
       () => _saveCsv(context, action.table),
       longPress: () => _copyBlock(context, action.table, csv: true),
     ),
-    if (PlatformUtils.isMobileTarget)
-      button(
-        Lucide.Maximize2,
-        l10n.markdownFullScreen,
-        () => _openReader(context, action.table),
-      ),
+    button(
+      Lucide.Maximize2,
+      l10n.markdownFullScreen,
+      () => _openReader(context, action.table),
+    ),
   ];
   return Container(
     key: const ValueKey('markdown-mobile-table-toolbar'),
@@ -312,19 +300,12 @@ Future<void> _save(
 ) async {
   final l10n = AppLocalizations.of(context)!;
   try {
-    final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-    final path = await FilePicker.platform.saveFile(
-      dialogTitle: l10n.backupPageExportToFile,
+    final path = await saveBytesWithPicker(
+      bytes: bytes,
       fileName: '${stem}_${_stamp()}$extension',
-      type: FileType.custom,
-      allowedExtensions: [extension.substring(1)],
-      bytes: desktop ? null : bytes,
+      dialogTitle: l10n.backupPageExportToFile,
     );
     if (path == null) return;
-    if (desktop) {
-      await File(path).parent.create(recursive: true);
-      await File(path).writeAsBytes(bytes, flush: true);
-    }
     if (context.mounted) {
       showAppSnackBar(
         context,
@@ -386,7 +367,7 @@ Future<void> _tableImage(
           ok = true;
         }
       } catch (_) {
-        /* The platform image bridge also supports older desktops. */
+        /* Fall back to the platform image bridge when rich copy is unavailable. */
       }
       if (!ok) {
         final file = File(
@@ -419,19 +400,9 @@ Future<void> _tableImage(
 }
 
 void previewMarkdownHtml(BuildContext context, String source) {
-  if (Platform.isAndroid || Platform.isIOS) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => HtmlPreviewPage(html: source)),
-    );
-  } else if (Platform.isLinux) {
-    showAppSnackBar(
-      context,
-      message: AppLocalizations.of(context)!.htmlPreviewNotSupportedOnLinux,
-      type: NotificationType.warning,
-    );
-  } else {
-    showHtmlPreviewDesktopDialog(context, html: source);
-  }
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => HtmlPreviewPage(html: source)),
+  );
 }
 
 bool isHtmlLanguage(String language) =>

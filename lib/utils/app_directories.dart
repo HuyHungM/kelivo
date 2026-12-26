@@ -1,69 +1,21 @@
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
-import '../core/services/storage/windows_data_directory.dart';
 import 'inline_image_file.dart';
 
-/// Platform-specific application data directory utilities.
-///
-/// - Windows: the selected data directory, defaulting to Application Support.
-/// - macOS/Linux: Application Support, provided by `path_provider`.
-/// - iOS: database state in Application Support; user files in Documents.
-/// - Android: Application Documents directory.
+/// Android application data directory utilities.
 class AppDirectories {
   AppDirectories._();
 
-  /// Gets the root directory for application data storage.
-  ///
-  /// - Windows: selected data directory; macOS/Linux: Application Support
-  /// - iOS: private Application Support storage
-  /// - Android: Application Documents directory
-  static Future<Directory> getAppDataDirectory() async {
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.windows:
-        return (await WindowsDataDirectory.instance).directory;
-      case TargetPlatform.macOS:
-      case TargetPlatform.linux:
-        return await getApplicationSupportDirectory();
-      case TargetPlatform.iOS:
-        return Directory(
-          p.join(
-            (await getApplicationSupportDirectory()).path,
-            privateDataDirectoryName,
-          ),
-        );
-      case TargetPlatform.android:
-      case TargetPlatform.fuchsia:
-        return await getApplicationDocumentsDirectory();
-    }
-  }
+  /// Database and user content share the app-private Documents directory.
+  static Future<Directory> getAppDataDirectory() =>
+      getApplicationDocumentsDirectory();
 
-  static const privateDataDirectoryName = 'kelivo-data';
+  static Future<Directory> getContentDirectory() => getAppDataDirectory();
 
-  /// Public iOS files, including the retained original database family.
-  static Future<Directory?> documentsDirectoryFor(Directory active) async {
-    if (defaultTargetPlatform != TargetPlatform.iOS) return null;
-    final support = await getApplicationSupportDirectory();
-    if (!p.equals(
-      active.path,
-      p.join(support.path, privateDataDirectoryName),
-    )) {
-      return null;
-    }
-    return getApplicationDocumentsDirectory();
-  }
-
-  /// Files users may access in Files: snapshots, attachments and other assets.
-  static Future<Directory> getContentDirectory() async =>
-      defaultTargetPlatform == TargetPlatform.iOS
-      ? getApplicationDocumentsDirectory()
-      : getAppDataDirectory();
-
-  /// Resolve live assets for a database root without redirecting temporary
-  /// restore candidates or test directories to the real app container.
+  /// Keep temporary restore candidates and test roots self-contained.
   static Future<Directory> contentDirectoryFor(Directory databaseRoot) async =>
-      await documentsDirectoryFor(databaseRoot) ?? databaseRoot;
+      databaseRoot;
 
   /// Gets the directory for uploaded files.
   static Future<Directory> getUploadDirectory() async {

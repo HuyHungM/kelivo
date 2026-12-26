@@ -70,9 +70,8 @@ class _ProviderBalanceBadgeState extends State<ProviderBalanceBadge> {
     ProviderBalanceEntry entry,
     String? status,
   ) {
-    return showAdaptiveActionMenu(
+    return showMobileActionSheet(
       context,
-      anchor: anchor,
       title: status,
       items: [
         ActionSheetItem(

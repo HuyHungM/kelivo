@@ -38,7 +38,6 @@ class _ProviderIcon extends StatelessWidget {
 
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
-    required this.desktop,
     required this.section,
     required this.folded,
     required this.highlighted,
@@ -48,7 +47,7 @@ class _SectionHeader extends StatelessWidget {
     this.onSort,
     this.onSettings,
   });
-  final bool desktop, folded, highlighted, sorting;
+  final bool folded, highlighted, sorting;
   final _PickerSection section;
   final VoidCallback onTap;
   final VoidCallback? onLongPress, onSort, onSettings;
@@ -62,9 +61,9 @@ class _SectionHeader extends StatelessWidget {
     final count = Text(
       '${section.models.length}',
       style: TextStyle(
-        fontSize: desktop ? 11 : 11.5,
+        fontSize: 11.5,
         height: 1,
-        color: desktop ? context._muted : context._faint,
+        color: context._faint,
         fontWeight: AppFontWeights.medium,
       ),
     );
@@ -76,10 +75,10 @@ class _SectionHeader extends StatelessWidget {
         onTap: onTap,
         onLongPress: onLongPress,
         baseColor: highlighted ? context._fill : Colors.transparent,
-        pressedBlendStrength: desktop ? 0 : null,
+        pressedBlendStrength: null,
         haptics: false,
-        borderRadius: BorderRadius.circular(desktop ? 8 : 10),
-        padding: EdgeInsets.symmetric(horizontal: desktop ? 8 : 6),
+        borderRadius: BorderRadius.circular(10),
+        padding: EdgeInsets.symmetric(horizontal: 6),
         child: Row(
           children: [
             Expanded(
@@ -99,7 +98,7 @@ class _SectionHeader extends StatelessWidget {
                   if (pk == null)
                     _heart(true, 16, cs.primary)
                   else
-                    _ProviderIcon(providerKey: pk, name: name, filled: desktop),
+                    _ProviderIcon(providerKey: pk, name: name, filled: false),
                   const SizedBox(width: 7),
                   Flexible(
                     child: Text(
@@ -107,26 +106,14 @@ class _SectionHeader extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: desktop ? 12 : 12.5,
+                        fontSize: 12.5,
                         color: cs.onSurface,
                         fontWeight: AppFontWeights.semibold,
                       ),
                     ),
                   ),
                   const SizedBox(width: 7),
-                  if (desktop)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      height: 17,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: context._fill,
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: count,
-                    )
-                  else
-                    count,
+                  count,
                   const SizedBox(width: 7),
                 ],
               ),
@@ -135,30 +122,24 @@ class _SectionHeader extends StatelessWidget {
               IosCardPress(
                 onTap: onSort,
                 haptics: false,
-                baseColor: desktop && sorting
-                    ? context._softAccent
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(desktop ? 6 : 8),
+                baseColor: Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
                 child: Container(
-                  height: desktop ? 24 : 40,
-                  padding: EdgeInsets.symmetric(horizontal: desktop ? 7 : 8),
+                  height: 40,
+                  padding: EdgeInsets.symmetric(horizontal: 8),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     spacing: 4,
                     children: [
                       Icon(
                         sorting ? Lucide.Check : LucideIcons.arrowUpDown,
-                        size: desktop ? 12 : 13,
+                        size: 13,
                         color: sorting ? cs.primary : context._faint,
                       ),
                       Text(
-                        sorting
-                            ? l10n.homePageDone
-                            : (desktop
-                                  ? l10n.modelSelectSheetDragToReorder
-                                  : l10n.modelSelectSheetSort),
+                        sorting ? l10n.homePageDone : l10n.modelSelectSheetSort,
                         style: TextStyle(
-                          fontSize: desktop ? 11 : 11.5,
+                          fontSize: 11.5,
                           color: sorting ? cs.primary : context._faint,
                           fontWeight: sorting
                               ? AppFontWeights.semibold
@@ -210,15 +191,6 @@ enum _PickerRowLayout {
     actionSize: 40,
     minHeight: 48,
     fontSize: 13.5,
-  ),
-  desktop(
-    start: 10,
-    end: 6,
-    gap: 6,
-    actionGap: 8,
-    actionSize: 26,
-    minHeight: 38,
-    fontSize: 13,
   );
 
   const _PickerRowLayout({
@@ -312,7 +284,6 @@ TextStyle _pickerTextStyle(BuildContext context, TextStyle style) =>
 
 class _PickerModelTile extends StatefulWidget {
   const _PickerModelTile({
-    required this.desktop,
     required this.twoLine,
     required this.model,
     required this.selected,
@@ -325,7 +296,7 @@ class _PickerModelTile extends StatefulWidget {
     required this.sorting,
     required this.onEdit,
   });
-  final bool desktop, twoLine, selected, highlighted, sorting;
+  final bool twoLine, selected, highlighted, sorting;
   final bool multiSelect;
   final VoidCallback? onPick;
   final TextSpan name;
@@ -339,10 +310,7 @@ class _PickerModelTile extends StatefulWidget {
 }
 
 class _PickerModelTileState extends State<_PickerModelTile> {
-  bool _hovered = false;
-
   Widget _grip(int index) {
-    final desktop = widget.desktop;
     final label = AppLocalizations.of(context)!.modelSelectSheetDragToReorder;
     return ReorderableDragStartListener(
       key: ValueKey('model-grip-${widget.model.key}'),
@@ -352,13 +320,9 @@ class _PickerModelTileState extends State<_PickerModelTile> {
         child: Semantics(
           label: label,
           child: SizedBox(
-            width: desktop ? _PickerRowLayout.iconSize : 40,
-            height: desktop ? 24 : 40,
-            child: Icon(
-              Lucide.GripVertical,
-              size: desktop ? 13 : 16,
-              color: context._faint,
-            ),
+            width: 40,
+            height: 40,
+            child: Icon(Lucide.GripVertical, size: 16, color: context._faint),
           ),
         ),
       ),
@@ -369,10 +333,9 @@ class _PickerModelTileState extends State<_PickerModelTile> {
   Widget build(BuildContext context) {
     final m = widget.model;
     final cs = Theme.of(context).colorScheme;
-    final desktop = widget.desktop;
     final l10n = AppLocalizations.of(context)!;
-    final layout = desktop ? _PickerRowLayout.desktop : _PickerRowLayout.mobile;
-    final twoLine = !desktop && widget.twoLine;
+    final layout = _PickerRowLayout.mobile;
+    final twoLine = widget.twoLine;
     final selectedFill = cs.primary.withValues(
       alpha: context._dark ? .16 : .11,
     );
@@ -441,7 +404,7 @@ class _PickerModelTileState extends State<_PickerModelTile> {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.centerEnd,
-                child: ModelCapsulesRow.picker(model: m.spec, mobile: !desktop),
+                child: ModelCapsulesRow.picker(model: m.spec, mobile: true),
               ),
             ),
           ],
@@ -460,14 +423,14 @@ class _PickerModelTileState extends State<_PickerModelTile> {
     );
     final row = IosCardPress(
       onTap: canPick ? widget.onPick : null,
-      onLongPress: !desktop && canPick ? widget.onEdit : null,
+      onLongPress: canPick ? widget.onEdit : null,
       baseColor: widget.selected
           ? selectedFill
           : widget.highlighted
           ? context._fill
           : Colors.transparent,
-      pressedBlendStrength: desktop ? 0 : (context._dark ? .10 : .08),
-      borderRadius: BorderRadius.circular(desktop ? 10 : 12),
+      pressedBlendStrength: (context._dark ? .10 : .08),
+      borderRadius: BorderRadius.circular(12),
       padding: EdgeInsetsDirectional.fromSTEB(
         layout.start,
         verticalPad,
@@ -477,33 +440,16 @@ class _PickerModelTileState extends State<_PickerModelTile> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (widget.favoriteIndex case final int index when desktop)
-            IndexedStack(
-              alignment: Alignment.center,
-              index: _hovered || widget.sorting ? 1 : 0,
-              children: [
-                modelIcon,
-                Opacity(opacity: .85, child: _grip(index)),
-              ],
-            )
-          else
-            modelIcon,
+          modelIcon,
           SizedBox(width: layout.gap),
-          Expanded(
-            child: desktop && widget.sorting && widget.favoriteIndex != null
-                ? ReorderableDragStartListener(
-                    index: widget.favoriteIndex!,
-                    child: nameAndCaps,
-                  )
-                : nameAndCaps,
-          ),
+          Expanded(child: nameAndCaps),
           SizedBox(width: layout.actionGap),
-          if (!desktop && widget.sorting && widget.favoriteIndex != null)
+          if (widget.sorting && widget.favoriteIndex != null)
             _grip(widget.favoriteIndex!)
           else if (widget.multiSelect)
             IosCheckbox(
               value: widget.selected,
-              size: desktop ? 17 : 19,
+              size: 19,
               hitTestSize: layout.actionSize,
               semanticLabel: m.spec.displayName,
               onChanged: widget.onPick == null ? null : (_) => widget.onPick!(),
@@ -512,12 +458,10 @@ class _PickerModelTileState extends State<_PickerModelTile> {
             Semantics(
               toggled: m.pinned,
               child: IosIconButton(
-                key: ValueKey(
-                  '${desktop ? 'desktop' : 'mobile'}-model-favorite-${m.key}',
-                ),
-                builder: (color) => _heart(m.pinned, desktop ? 14 : 15, color),
+                key: ValueKey('mobile-model-favorite-${m.key}'),
+                builder: (color) => _heart(m.pinned, 15, color),
                 minSize: layout.actionSize,
-                borderRadius: desktop ? 7 : 10,
+                borderRadius: 10,
                 color: m.pinned ? cs.primary : context._faint,
                 tooltip: l10n.modelSelectSheetFavoriteTooltip,
                 padding: EdgeInsets.zero,
@@ -530,30 +474,12 @@ class _PickerModelTileState extends State<_PickerModelTile> {
         ],
       ),
     );
-    final content = desktop
-        ? GestureDetector(onSecondaryTap: widget.onEdit, child: row)
-        : row;
-    return Semantics(
-      selected: widget.selected,
-      button: true,
-      child: desktop && widget.favoriteIndex != null
-          ? MouseRegion(
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
-              child: content,
-            )
-          : content,
-    );
+    return Semantics(selected: widget.selected, button: true, child: row);
   }
 }
 
 class _InheritButton extends StatelessWidget {
-  const _InheritButton({
-    required this.desktop,
-    required this.label,
-    this.model,
-  });
-  final bool desktop;
+  const _InheritButton({required this.label, this.model});
   final String label;
   final String? model;
 
@@ -563,21 +489,21 @@ class _InheritButton extends StatelessWidget {
     return IosCardPress(
       onTap: () => Navigator.of(context).pop(const ModelSelection.inherit()),
       baseColor: context._softAccent,
-      borderRadius: BorderRadius.circular(desktop ? 10 : 14),
+      borderRadius: BorderRadius.circular(14),
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: desktop ? 34 : 40),
+        constraints: BoxConstraints(minHeight: 40),
         child: Row(
           spacing: 8,
           children: [
-            Icon(Lucide.RotateCcw, size: desktop ? 14 : 15, color: cs.primary),
+            Icon(Lucide.RotateCcw, size: 15, color: cs.primary),
             Expanded(
               child: Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: desktop ? 12 : 13,
+                  fontSize: 13,
                   color: cs.primary,
                   fontWeight: AppFontWeights.semibold,
                 ),
@@ -586,18 +512,11 @@ class _InheritButton extends StatelessWidget {
             if (model case final name?)
               Expanded(
                 child: Text(
-                  desktop
-                      ? AppLocalizations.of(
-                          context,
-                        )!.modelSelectSheetAssistantModel(name)
-                      : name,
+                  name,
                   textAlign: TextAlign.end,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: desktop ? 12 : 11,
-                    color: context._muted,
-                  ),
+                  style: TextStyle(fontSize: 11, color: context._muted),
                 ),
               ),
           ],

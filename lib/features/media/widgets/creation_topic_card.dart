@@ -1,4 +1,3 @@
-import 'creation_menu.dart';
 import 'creation_controls.dart';
 import 'creation_picker.dart';
 import 'dart:async';
@@ -8,7 +7,6 @@ import 'package:provider/provider.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/models/media_creation.dart';
-import '../../../desktop/desktop_context_menu.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/action_sheet.dart';
@@ -26,12 +24,11 @@ import 'creation_waiting_card.dart';
 class CreationTopicGrid extends StatelessWidget {
   const CreationTopicGrid({
     super.key,
-    required this.desktop,
     required this.covers,
     required this.itemCount,
     required this.itemBuilder,
   });
-  final bool desktop, covers;
+  final bool covers;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
 
@@ -43,9 +40,9 @@ class CreationTopicGrid extends StatelessWidget {
     final captions = covers
         ? 0.0
         : 7.0 +
-              (scale.scale(desktop ? 12.5 : 13.5) * 1.35).ceil() +
+              (scale.scale(13.5) * 1.35).ceil() +
               2.0 +
-              (scale.scale(desktop ? 11 : 11.5) * 1.35).ceil();
+              (scale.scale(11.5) * 1.35).ceil();
     return SliverLayoutBuilder(
       builder: (context, constraints) {
         final width =
@@ -54,7 +51,7 @@ class CreationTopicGrid extends StatelessWidget {
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             crossAxisSpacing: gap,
-            mainAxisSpacing: covers ? gap : (desktop ? 16 : 18),
+            mainAxisSpacing: covers ? gap : 18,
             mainAxisExtent: width + captions,
           ),
           itemCount: itemCount,
@@ -71,21 +68,18 @@ class CreationTopicCard extends StatefulWidget {
     required this.topic,
     required this.onOpen,
     this.selected = false,
-    this.desktop = false,
     this.wide = false,
   });
 
   final GenerationTopicRow topic;
   final VoidCallback onOpen;
-  final bool selected, desktop, wide;
+  final bool selected, wide;
 
   @override
   State<CreationTopicCard> createState() => _CreationTopicCardState();
 }
 
 class _CreationTopicCardState extends State<CreationTopicCard> {
-  bool _hover = false, _focused = false;
-
   @override
   Widget build(BuildContext context) {
     final media = context.watch<MediaCreationController>();
@@ -93,8 +87,6 @@ class _CreationTopicCardState extends State<CreationTopicCard> {
     final l10n = AppLocalizations.of(context)!;
     final topic = widget.topic;
     final active = widget.selected;
-    final showTools = _hover || _focused;
-    final desktop = widget.desktop;
     final mode = media.topicView;
     final list = mode == CreationTopicView.list;
     final batches = media.batchesFor(topic.id);
@@ -116,13 +108,7 @@ class _CreationTopicCardState extends State<CreationTopicCard> {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        fontSize: list
-            ? (desktop ? 13.5 : 15)
-            : (widget.wide
-                  ? 15
-                  : desktop
-                  ? 12.5
-                  : 13.5),
+        fontSize: list ? 15 : (widget.wide ? 15 : 13.5),
         height: 1.35,
         fontWeight: list && !active
             ? AppFontWeights.medium
@@ -131,41 +117,22 @@ class _CreationTopicCardState extends State<CreationTopicCard> {
       ),
     );
     final count = l10n.creationGenerationCount(batches.length);
-    final lastActivity = batches.lastOrNull?.createdAt ?? topic.updatedAt;
-    final today = DateTime.now();
-    final date = DateUtils.isSameDay(lastActivity, today)
-        ? l10n.sideDrawerDateToday
-        : DateUtils.isSameDay(
-            lastActivity,
-            DateTime(today.year, today.month, today.day - 1),
-          )
-        ? l10n.sideDrawerDateYesterday
-        : MaterialLocalizations.of(context).formatShortMonthDay(lastActivity);
     final subtitle = Text(
       running
           ? (batches.lastOrNull?.mode == MediaMode.video
                 ? l10n.creationWaitingVideo
                 : l10n.creationWaitingImage)
-          : desktop
-          ? '$count · $date'
           : count,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
         color: cs.onSurface.withValues(alpha: .58),
-        fontSize: list
-            ? (desktop ? 11.5 : 12)
-            : (widget.wide
-                  ? 12
-                  : desktop
-                  ? 11
-                  : 11.5),
+        fontSize: list ? 12 : (widget.wide ? 12 : 11.5),
         height: 1.35,
       ),
     );
 
-    void menu([Rect? anchor]) =>
-        showCreationTopicMenu(context, topic, desktop: desktop, anchor: anchor);
+    void menu([Rect? anchor]) => showCreationTopicMenu(context, topic);
 
     Widget cover(List<GenerationItemRow?> cells, {bool compact = false}) =>
         ColoredBox(
@@ -173,8 +140,7 @@ class _CreationTopicCardState extends State<CreationTopicCard> {
           child: _CoverMosaic(cells: cells, status: status, compact: compact),
         );
 
-    final coverOnly = mode == CreationTopicView.covers;
-    final inset = desktop ? 2.5 : 0.0;
+    const inset = 0.0;
     final innerRadius = BorderRadius.circular(radius.topLeft.x - inset);
     final topicCover = AspectRatio(
       aspectRatio: widget.wide ? 1.6 : 1,
@@ -182,24 +148,12 @@ class _CreationTopicCardState extends State<CreationTopicCard> {
         duration: handoffDuration(context, 140),
         curve: handoffCurve,
         padding: EdgeInsets.all(inset),
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: [
-            if (desktop && showTools)
-              BoxShadow(
-                color: cs.shadow.withValues(alpha: .08),
-                offset: const Offset(0, 3),
-                blurRadius: 10,
-              ),
-          ],
-        ),
+        decoration: BoxDecoration(borderRadius: radius),
         foregroundDecoration: BoxDecoration(
           borderRadius: radius,
           border: Border.all(
             color: active
                 ? cs.primary.withValues(alpha: .76)
-                : desktop && showTools
-                ? context.appColors.hairline
                 : Colors.transparent,
             width: active ? 1.5 : .5,
           ),
@@ -210,44 +164,6 @@ class _CreationTopicCardState extends State<CreationTopicCard> {
             fit: StackFit.expand,
             children: [
               cover(allCells),
-              if (coverOnly && desktop)
-                PositionedDirectional(
-                  start: 0,
-                  end: 0,
-                  bottom: 0,
-                  child: CreationHoverActions(
-                    visible: showTools,
-                    child: DecoratedBox(
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Colors.transparent, Color(0x99000000)],
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                          6,
-                          12,
-                          6,
-                          4,
-                        ),
-                        child: Text(
-                          title,
-                          textAlign: TextAlign.start,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            height: 1.2,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
               if (running)
                 PositionedDirectional(
                   start: 5,
@@ -266,36 +182,6 @@ class _CreationTopicCardState extends State<CreationTopicCard> {
                     ),
                   ),
                 ),
-              if (desktop)
-                PositionedDirectional(
-                  end: coverOnly ? 4 : 6,
-                  top: coverOnly ? 4 : 6,
-                  child: CreationHoverActions(
-                    visible: showTools,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: const Color(0x5c000000),
-                        borderRadius: BorderRadius.circular(7),
-                      ),
-                      child: Builder(
-                        builder: (anchor) => IosIconButton(
-                          icon: Lucide.Ellipsis,
-                          size: 14,
-                          minSize: coverOnly ? 22 : 24,
-                          padding: EdgeInsets.zero,
-                          borderRadius: 7,
-                          color: Colors.white,
-                          tooltip: l10n.chatMessageWidgetMoreTooltip,
-                          onTap: () => showCreationTopicMenu(
-                            anchor,
-                            topic,
-                            desktop: true,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),
@@ -303,15 +189,9 @@ class _CreationTopicCardState extends State<CreationTopicCard> {
     );
     return Focus(
       canRequestFocus: false,
-      onFocusChange: (value) => setState(() => _focused = value),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        onEnter: desktop ? (_) => setState(() => _hover = true) : null,
-        onExit: desktop ? (_) => setState(() => _hover = false) : null,
         child: GestureDetector(
-          onSecondaryTapDown: desktop
-              ? (details) => menu(details.globalPosition & Size.zero)
-              : null,
           child: Semantics(
             label: mode == CreationTopicView.covers ? title : null,
             child: IosCardPress(
@@ -321,7 +201,7 @@ class _CreationTopicCardState extends State<CreationTopicCard> {
                   : Colors.transparent,
               borderRadius: radius,
               onTap: widget.onOpen,
-              onLongPress: desktop ? null : menu,
+              onLongPress: menu,
               child: switch (mode) {
                 CreationTopicView.covers => topicCover,
                 CreationTopicView.coverAndTitle => Column(
@@ -340,46 +220,13 @@ class _CreationTopicCardState extends State<CreationTopicCard> {
                   ],
                 ),
                 CreationTopicView.list => CreationTopicListRow(
-                  desktop: desktop,
                   thumbnail: cover(allCells.take(1).toList(), compact: true),
                   title: text,
                   subtitle: subtitle,
-                  trailing: running || desktop
-                      ? SizedBox.square(
-                          dimension: desktop ? 28 : 16,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              if (running)
-                                CreationHoverActions(
-                                  visible: !desktop || !showTools,
-                                  child: const SizedBox.square(
-                                    dimension: 13,
-                                    child: CreationSpinner(radius: 6),
-                                  ),
-                                ),
-                              if (desktop)
-                                CreationHoverActions(
-                                  visible: showTools,
-                                  child: Builder(
-                                    builder: (anchor) => IosIconButton(
-                                      icon: Lucide.Ellipsis,
-                                      size: 15,
-                                      visualSize: 22,
-                                      minSize: 28,
-                                      padding: EdgeInsets.zero,
-                                      tooltip:
-                                          l10n.chatMessageWidgetMoreTooltip,
-                                      onTap: () => showCreationTopicMenu(
-                                        anchor,
-                                        topic,
-                                        desktop: true,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
+                  trailing: running
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CreationSpinner(radius: 6),
                         )
                       : null,
                 ),
@@ -395,23 +242,21 @@ class _CreationTopicCardState extends State<CreationTopicCard> {
 class CreationTopicListRow extends StatelessWidget {
   const CreationTopicListRow({
     super.key,
-    required this.desktop,
     required this.thumbnail,
     required this.title,
     required this.subtitle,
     this.trailing,
   });
-  final bool desktop;
   final Widget thumbnail, title, subtitle;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(horizontal: 8, vertical: desktop ? 6 : 8),
+    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
     child: Row(
       children: [
         SizedBox.square(
-          dimension: desktop ? 40 : 48,
+          dimension: 48,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(9),
             child: thumbnail,
@@ -540,8 +385,6 @@ class _CoverMosaic extends StatelessWidget {
 Future<void> showCreationTopicMenu(
   BuildContext context,
   GenerationTopicRow topic, {
-  required bool desktop,
-  Rect? anchor,
   VoidCallback? onRename,
   VoidCallback? onDeleted,
 }) async {
@@ -611,23 +454,7 @@ Future<void> showCreationTopicMenu(
       },
     ),
   ];
-  if (!desktop) {
-    await showCreationActions(context, title: topic.title, items: actions);
-    return;
-  }
-  await showCreationMenu(
-    context,
-    globalAnchor: anchor,
-    items: [
-      for (final action in actions)
-        DesktopContextMenuItem(
-          label: action.label,
-          icon: action.icon,
-          danger: action.destructive,
-          onTap: action.onTap,
-        ),
-    ],
-  );
+  await showCreationActions(context, title: topic.title, items: actions);
 }
 
 Future<void> renameCreationTopic(

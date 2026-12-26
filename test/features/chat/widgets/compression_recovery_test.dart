@@ -239,7 +239,7 @@ void main() {
     },
   );
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+  for (final platform in [TargetPlatform.android]) {
     for (final entry in [
       (
         error: 'compression_incomplete:max_output_tokens',
@@ -251,9 +251,7 @@ void main() {
       ) async {
         debugDefaultTargetPlatformOverride = platform;
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = platform == TargetPlatform.android
-            ? const Size(393, 852)
-            : const Size(1200, 800);
+        tester.view.physicalSize = const Size(393, 852);
         late SettingsProvider settings;
         late AssistantProvider assistants;
         final chat = ChatService();

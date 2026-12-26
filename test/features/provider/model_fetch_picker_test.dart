@@ -1,16 +1,12 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show PointerDeviceKind;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:Kelivo/core/providers/model_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/desktop/model_fetch_dialog.dart';
 import 'package:Kelivo/core/services/model_spec/model_list_metadata_cache.dart';
 import 'package:Kelivo/core/services/model_spec/model_spec_resolver.dart';
 import 'package:Kelivo/features/provider/widgets/model_fetch_picker.dart';
@@ -83,11 +79,11 @@ Widget _app(SettingsProvider settings, Widget child) =>
 Future<void> _pump(
   WidgetTester tester,
   SettingsProvider settings,
-  bool desktop, {
+  bool wide, {
   Future<List<ModelSpec>> Function(ProviderConfig)? fetch,
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = desktop
+  tester.view.physicalSize = wide
       ? const Size(1100, 840)
       : const Size(390, 844);
   addTearDown(tester.view.reset);
@@ -96,12 +92,11 @@ Future<void> _pump(
       settings,
       Center(
         child: SizedBox(
-          width: desktop ? 680 : 390,
+          width: wide ? 680 : 390,
           height: 616,
           child: ModelFetchPicker(
             providerKey: _pk,
             providerDisplayName: 'My provider',
-            desktop: desktop,
             fetch: fetch ?? ((_) async => _catalog),
           ),
         ),
@@ -192,11 +187,11 @@ void main() {
     );
   }
 
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
-    final desktop = platform == TargetPlatform.macOS;
+  for (final width in [390.0, 1280.0]) {
+    final wide = width >= 1200;
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       testWidgets(
-        'model toggles keep the panel surface stable on $platform in $mode',
+        'model toggles keep the panel surface stable on width $width in $mode',
         (tester) async {
           final settings = await _settings();
           addTearDown(settings.dispose);
@@ -205,19 +200,18 @@ void main() {
               ? const Color(0xff1e1e20)
               : Colors.white;
           tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = desktop
+          tester.view.physicalSize = wide
               ? const Size(1100, 840)
               : const Size(390, 844);
           addTearDown(tester.view.reset);
           var fetches = 0;
           final picker = Center(
             child: SizedBox(
-              width: desktop ? 680 : 390,
+              width: wide ? 680 : 390,
               height: 616,
               child: ModelFetchPicker(
                 providerKey: _pk,
                 providerDisplayName: 'My provider',
-                desktop: desktop,
                 fetch: (_) async {
                   fetches++;
                   return _catalog;
@@ -256,10 +250,7 @@ void main() {
           final row = _model('deepseek/beta');
           final originalRow = tester.element(row);
           Future<void> toggleAndCheck(bool added) async {
-            await tester.tap(
-              row,
-              kind: desktop ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
-            );
+            await tester.tap(row);
             await tester.pump();
             expect(_ids(settings).contains('deepseek/beta'), added);
             for (
@@ -282,15 +273,15 @@ void main() {
           expect(tester.element(row), same(originalRow));
           expect(fetches, 1);
         },
-        variant: TargetPlatformVariant.only(platform),
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
       );
     }
 
     testWidgets(
-      'row, group and filtered bulk edits are immediate on $platform',
+      'row, group and filtered bulk edits are immediate on width $width',
       (tester) async {
         final settings = await _settings();
-        await _pump(tester, settings, desktop);
+        await _pump(tester, settings, wide);
         final l = AppLocalizations.of(tester.element(_chip('all')))!;
         final search = find.byType(EditableText);
         await tester.enterText(search, 'deepseek/');
@@ -343,11 +334,11 @@ void main() {
         expect(_model('openai/gpt-4o'), findsNothing);
         expect(tester.takeException(), isNull);
       },
-      variant: TargetPlatformVariant.only(platform),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
     testWidgets(
-      'video and decision filters use the fetched output on $platform',
+      'video and decision filters use the fetched output on width $width',
       (tester) async {
         final settings = await _settings();
         final cfg = settings
@@ -402,7 +393,7 @@ void main() {
         await _pump(
           tester,
           settings,
-          desktop,
+          wide,
           fetch: (provider) async {
             final resolver = ModelSpecResolver.instance;
             await (await resolver.startModelListRefresh(provider))(rows);
@@ -414,20 +405,18 @@ void main() {
             find.descendant(of: _chip(chip), matching: find.text(label));
         expect(count('video', '2'), findsOneWidget);
         expect(count('decision', '2'), findsOneWidget);
-        if (!desktop) {
-          final strip = find.ancestor(
-            of: _chip('all'),
-            matching: find.byWidgetPredicate(
-              (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
-            ),
-          );
-          await tester.dragUntilVisible(
-            _chip('decision').hitTestable(),
-            strip,
-            const Offset(-180, 0),
-          );
-          await tester.pumpAndSettle();
-        }
+        final strip = find.ancestor(
+          of: _chip('all'),
+          matching: find.byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
+          ),
+        );
+        await tester.dragUntilVisible(
+          _chip('decision').hitTestable(),
+          strip,
+          const Offset(-180, 0),
+        );
+        await tester.pumpAndSettle();
         expect(_chip('decision').hitTestable(), findsOneWidget);
         await tester.tap(_chip('video'));
         await tester.pumpAndSettle();
@@ -455,11 +444,11 @@ void main() {
           'ateve-jev-v1',
         });
       },
-      variant: TargetPlatformVariant.only(platform),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
     testWidgets(
-      'free model groups keep separate icons and batch actions on $platform',
+      'free model groups keep separate icons and batch actions on width $width',
       (tester) async {
         final settings = await _settings();
         addTearDown(settings.dispose);
@@ -468,7 +457,7 @@ void main() {
         await _pump(
           tester,
           settings,
-          desktop,
+          wide,
           fetch: (_) async => [
             for (final id in [free, 'nvidia/nemotron-3.5-super-vl', other])
               ModelSpec(id: id, displayName: id),
@@ -502,14 +491,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(_ids(settings).toSet(), {...before, free});
       },
-      variant: TargetPlatformVariant.only(platform),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
     testWidgets(
-      'brand groups fold and expand without changing selections on $platform',
+      'brand groups fold and expand without changing selections on width $width',
       (tester) async {
         final settings = await _settings();
-        await _pump(tester, settings, desktop);
+        await _pump(tester, settings, wide);
         final l = AppLocalizations.of(tester.element(_chip('all')))!;
         final group = find.byKey(const ValueKey('fetch-group-DeepSeek'));
         final before = _ids(settings).toList();
@@ -527,11 +516,11 @@ void main() {
         expect(_model('deepseek/beta'), findsOneWidget);
         expect(_ids(settings), before);
       },
-      variant: TargetPlatformVariant.only(platform),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
     testWidgets(
-      'long names and API IDs fit a narrow $platform catalog at large text',
+      'long names and API IDs fit a narrow width $width catalog at large text',
       (tester) async {
         final settings = await _settings();
         final longName = 'DeepSeek ${'extended-context-' * 5}revision-B';
@@ -543,7 +532,7 @@ void main() {
         await _pump(
           tester,
           settings,
-          desktop,
+          wide,
           fetch: (_) async => [
             ModelSpec(
               id: longId,
@@ -577,68 +566,46 @@ void main() {
         }
         expect(tester.takeException(), isNull);
       },
-      variant: TargetPlatformVariant.only(platform),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
-    testWidgets('provider entry opens the native fetch surface on $platform', (
-      tester,
-    ) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = desktop
-          ? const Size(1280, 800)
-          : const Size(390, 844);
-      addTearDown(tester.view.reset);
-      final settings = await _settings();
-      await tester.pumpWidget(
-        _app(
-          settings,
-          Builder(
-            builder: (context) => TextButton(
-              onPressed: () => desktop
-                  ? showModelFetchDialog(
-                      context,
-                      providerKey: _pk,
-                      providerDisplayName: 'My provider',
-                    )
-                  : showModelFetchSheet(
-                      context,
-                      providerKey: _pk,
-                      providerDisplayName: 'My provider',
-                    ),
-              child: const Text('Open fetch'),
+    testWidgets(
+      'provider entry opens the native fetch surface on width $width',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        final height = wide ? 800.0 : 844.0;
+        tester.view.physicalSize = Size(width, height);
+        addTearDown(tester.view.reset);
+        final settings = await _settings();
+        await tester.pumpWidget(
+          _app(
+            settings,
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showModelFetchSheet(
+                  context,
+                  providerKey: _pk,
+                  providerDisplayName: 'My provider',
+                ),
+                child: const Text('Open fetch'),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.tap(find.text('Open fetch'));
-      await tester.pumpAndSettle();
-      final picker = find.byType(ModelFetchPicker);
-      expect(
-        tester.getSize(picker).height,
-        closeTo(desktop ? 616 : 844 * .74, .1),
-      );
-      expect(find.byType(BottomSheet), desktop ? findsNothing : findsOneWidget);
-      expect(find.byKey(const ValueKey('model-fetch-list')), findsOneWidget);
-      await tester.enterText(find.byType(EditableText), 'no-match');
-      await tester.pumpAndSettle();
-      if (desktop) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
-        expect(find.byType(ModelFetchPicker), findsOneWidget);
-        expect(
-          tester
-              .widget<EditableText>(find.byType(EditableText))
-              .controller
-              .text,
-          '',
         );
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      } else {
+        await tester.tap(find.text('Open fetch'));
+        await tester.pumpAndSettle();
+        final picker = find.byType(ModelFetchPicker);
+        expect(tester.getSize(picker).height, closeTo(height * .74, .1));
+        expect(find.byType(BottomSheet), findsOneWidget);
+        expect(find.byKey(const ValueKey('model-fetch-list')), findsOneWidget);
+        await tester.enterText(find.byType(EditableText), 'no-match');
+        await tester.pumpAndSettle();
         tester.state<NavigatorState>(find.byType(Navigator)).pop();
-      }
-      await tester.pumpAndSettle();
-      expect(picker, findsNothing);
-    }, variant: TargetPlatformVariant.only(platform));
+        await tester.pumpAndSettle();
+        expect(picker, findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
   }
 
   testWidgets(
@@ -678,139 +645,34 @@ void main() {
     },
   );
 
-  testWidgets(
-    'desktop keyboard selects offscreen models in a large lazy catalog',
-    (tester) async {
-      final settings = await _settings();
-      var reads = 0;
-      final models = [
-        for (var i = 0; i < 999; i++)
-          ModelSpec(id: 'deepseek/model-$i', displayName: 'Series model $i'),
-        _OffscreenModel(
-          id: 'deepseek/model-999',
-          displayName: 'Series model 999',
-          onRead: () => reads++,
-        ),
-      ];
-      await _pump(tester, settings, true, fetch: (_) async => models);
-      expect(find.byType(ConfigurableAvatar).evaluate().length, lessThan(80));
-      final initialReads = reads;
-      expect(initialReads, greaterThan(0));
-      final group = find.byKey(const ValueKey('fetch-group-DeepSeek'));
-      await tester.tap(group);
-      await tester.pumpAndSettle();
-      await tester.tap(group);
-      await tester.pumpAndSettle();
-      expect(
-        reads,
-        initialReads,
-        reason: 'Folding does not change filter counts',
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-      await tester.pumpAndSettle();
-      expect(_model('deepseek/model-999').hitTestable(), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.pumpAndSettle();
-      expect(_ids(settings), contains('deepseek/model-999'));
-      await tester.enterText(find.byType(EditableText), 'model-712');
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(_ids(settings), contains('deepseek/model-712'));
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      expect(_model('deepseek/model-712'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
-
-  testWidgets(
-    'holding Enter only changes one filtered model and Tab can leave that filter',
-    (tester) async {
-      final settings = await _settings();
-      await _pump(tester, settings, true);
-      await tester.tap(_chip('notAdded'));
-      await tester.pumpAndSettle();
-      final before = _ids(settings).toSet();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
-      await tester.pump();
-      for (var i = 0; i < 3; i++) {
-        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
-        await tester.pump();
-      }
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(_ids(settings).toSet().difference(before), hasLength(1));
-      final search = tester.widget<EditableText>(find.byType(EditableText));
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      expect(search.focusNode.hasPrimaryFocus, isFalse);
-      // The filtered rows and the set targeted by bulk actions are unchanged.
-      expect(_model('deepseek/alpha'), findsNothing);
-      expect(_model('bge-embedding'), findsOneWidget);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
-
-  testWidgets(
-    'desktop errors allow Tab traversal and Enter to retry from search',
-    (tester) async {
-      final settings = await _settings();
-      var calls = 0;
-      await _pump(
-        tester,
-        settings,
-        true,
-        fetch: (_) async {
-          if (++calls == 1) throw const HttpException('catalog unavailable');
-          return _catalog;
-        },
-      );
-      final search = tester.widget<EditableText>(find.byType(EditableText));
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      expect(search.focusNode.hasPrimaryFocus, isFalse);
-      search.focusNode.requestFocus();
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(calls, 2);
-      expect(_model('deepseek/beta'), findsOneWidget);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
-
-  testWidgets(
-    'keyboard bulk actions keep their search and activate once per press',
-    (tester) async {
-      final settings = await _settings();
-      await _pump(tester, settings, true);
-      final l = AppLocalizations.of(tester.element(_chip('all')))!;
-      await tester.enterText(find.byType(EditableText), 'deepseek/');
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      final invert = find.text(l.modelFetchInvertTooltip);
-      bool invertFocused() => Focus.of(tester.element(invert)).hasPrimaryFocus;
-      for (var i = 0; i < 15 && !invertFocused(); i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-        await tester.pumpAndSettle();
-      }
-      expect(invertFocused(), isTrue);
-      for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
-        await tester.sendKeyDownEvent(key);
-        await tester.pumpAndSettle();
-        final expected = key == LogicalKeyboardKey.enter
-            ? 'deepseek/beta'
-            : 'deepseek/alpha';
-        expect(_ids(settings).toSet(), {'manual-only', expected});
-        await tester.sendKeyRepeatEvent(key);
-        await tester.sendKeyUpEvent(key);
-        await tester.pumpAndSettle();
-        expect(_ids(settings).toSet(), {'manual-only', expected});
-      }
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
+  testWidgets('wide mobile lazy catalog folds without changing filter counts', (
+    tester,
+  ) async {
+    final settings = await _settings();
+    var reads = 0;
+    final models = [
+      for (var i = 0; i < 999; i++)
+        ModelSpec(id: 'deepseek/model-$i', displayName: 'Series model $i'),
+      _OffscreenModel(
+        id: 'deepseek/model-999',
+        displayName: 'Series model 999',
+        onRead: () => reads++,
+      ),
+    ];
+    await _pump(tester, settings, true, fetch: (_) async => models);
+    expect(find.byType(ConfigurableAvatar).evaluate().length, lessThan(80));
+    final initialReads = reads;
+    expect(initialReads, greaterThan(0));
+    final group = find.byKey(const ValueKey('fetch-group-DeepSeek'));
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    expect(
+      reads,
+      initialReads,
+      reason: 'Folding does not change filter counts',
+    );
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

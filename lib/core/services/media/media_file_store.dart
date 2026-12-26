@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data' show BytesBuilder;
 import 'dart:ui' as ui;
 
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
@@ -335,7 +334,6 @@ class MediaFileStore {
 
   static Future<Uint8List?> _extractFrame(File video) async {
     try {
-      if (Platform.isLinux) return await _extractLinuxFrame(video);
       return await FcNativeVideoThumbnail().saveThumbnailToBytes(
         srcFile: video.path,
         width: 440,
@@ -345,39 +343,6 @@ class MediaFileStore {
     } catch (_) {
       // The downloaded video remains available when its codec has no thumbnail.
       return null;
-    }
-  }
-
-  static Future<Uint8List?> _extractLinuxFrame(File video) async {
-    final process = await Process.start('ffmpeg', [
-      '-nostdin',
-      '-loglevel',
-      'error',
-      '-i',
-      video.path,
-      '-frames:v',
-      '1',
-      '-vf',
-      'scale=440:440:force_original_aspect_ratio=decrease',
-      '-f',
-      'image2pipe',
-      '-vcodec',
-      'mjpeg',
-      'pipe:1',
-    ]);
-    final timeout = Timer(const Duration(seconds: 8), process.kill);
-    try {
-      final (_, bytes, code) = await (
-        process.stderr.drain<void>(),
-        process.stdout.fold(
-          BytesBuilder(copy: false),
-          (output, chunk) => output..add(chunk),
-        ),
-        process.exitCode,
-      ).wait;
-      return code == 0 && bytes.isNotEmpty ? bytes.takeBytes() : null;
-    } finally {
-      timeout.cancel();
     }
   }
 

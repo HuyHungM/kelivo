@@ -19,10 +19,8 @@ Future<GroupChoice?> showGroupPicker(
   required Future<String?> Function(BuildContext) createGroup,
   GroupChoice? selected,
   String Function(Object)? errorMessage,
-  bool? desktop,
 }) => showAdaptiveForm<GroupChoice>(
   context,
-  desktop: desktop,
   builder: (context) => _GroupPicker(
     title: title,
     groups: groups(context),
@@ -31,7 +29,6 @@ Future<GroupChoice?> showGroupPicker(
     selected: selected,
     createGroup: createGroup,
     errorMessage: errorMessage,
-    desktop: desktop,
   ),
 );
 
@@ -44,7 +41,6 @@ class _GroupPicker extends StatefulWidget {
     required this.selected,
     required this.createGroup,
     required this.errorMessage,
-    required this.desktop,
   });
 
   final String title;
@@ -54,7 +50,6 @@ class _GroupPicker extends StatefulWidget {
   final GroupChoice? selected;
   final Future<String?> Function(BuildContext) createGroup;
   final String Function(Object)? errorMessage;
-  final bool? desktop;
 
   @override
   State<_GroupPicker> createState() => _GroupPickerState();
@@ -91,7 +86,6 @@ class _GroupPickerState extends State<_GroupPicker> {
     final cs = Theme.of(context).colorScheme;
     return AdaptiveForm(
       title: widget.title,
-      desktop: widget.desktop,
       children: [
         for (final group in <String?, String>{
           null: widget.ungroupedLabel,

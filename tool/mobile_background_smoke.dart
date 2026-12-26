@@ -31,9 +31,7 @@ Future<void> main() async {
   await coordinator.configure(
     const MobileBackgroundSettings(
       androidEnabled: true,
-      iosEnabled: true,
       notificationsEnabled: true,
-      liveActivitiesEnabled: true,
     ),
     await AppLocalizations.delegate.load(const Locale('en')),
   );

@@ -963,9 +963,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistantEditClearButton => '清除';
 
   @override
-  String get desktopNavChatTooltip => '聊天';
-
-  @override
   String get desktopNavTranslateTooltip => '翻译';
 
   @override
@@ -975,25 +972,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get desktopNavGlobalSearchTooltip => '全局搜索';
 
   @override
-  String get desktopNavThemeToggleTooltip => '主题切换';
-
-  @override
   String get desktopNavSettingsTooltip => '设置';
-
-  @override
-  String get desktopAvatarMenuUseEmoji => '使用表情符号';
 
   @override
   String get cameraPermissionDeniedMessage => '未授予相机权限';
 
   @override
   String get openSystemSettings => '去设置';
-
-  @override
-  String get desktopAvatarMenuChangeFromImage => '从图片更换…';
-
-  @override
-  String get desktopAvatarMenuReset => '重置头像';
 
   @override
   String get assistantEditAvatarChooseImage => '选择图片';
@@ -1459,21 +1444,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get assistantSettingsAddSheetSave => '保存';
-
-  @override
-  String get desktopAssistantsListTitle => '助手列表';
-
-  @override
-  String get desktopSidebarTabAssistants => '助手';
-
-  @override
-  String get desktopSidebarTabTopics => '话题';
-
-  @override
-  String get desktopTrayMenuShowWindow => '显示窗口';
-
-  @override
-  String get desktopTrayMenuExit => '退出';
 
   @override
   String get hotkeyToggleAppVisibility => '显示/隐藏应用';
@@ -3288,6 +3258,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatInputBarMoreTooltip => '更多';
 
   @override
+  String get chatInputBarAttachmentsTooltip => '附件';
+
+  @override
+  String get chatInputBarActionsMoreTooltip => '更多';
+
+  @override
+  String get chatInputBarSendTooltip => '发送消息';
+
+  @override
+  String get chatInputBarStopTooltip => '停止生成';
+
+  @override
+  String get chatInputBarQueueTooltip => '排队发送';
+
+  @override
   String get chatInputBarVoiceInputTooltip => '语音输入';
 
   @override
@@ -5043,15 +5028,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shareProviderSheetShareButton => '分享';
 
   @override
-  String get desktopProviderContextMenuShare => '分享';
-
-  @override
-  String get desktopProviderShareCopyText => '复制文字';
-
-  @override
-  String get desktopProviderShareCopyQr => '复制二维码';
-
-  @override
   String get providerDetailPageApiBaseUrlLabel => 'API Base URL';
 
   @override
@@ -5871,22 +5847,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get displaySettingsPageAutoSwitchTopicsTitle => '自动切换话题';
 
   @override
-  String get desktopDisplaySettingsFullWidthChatTitle => '聊天全宽显示';
-
-  @override
-  String get desktopDisplaySettingsFullWidthChatSubtitle =>
-      '让消息区和输入框随聊天栏的可用宽度展开。';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionTitle => '话题位置';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionLeft => '左侧';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionRight => '右侧';
-
-  @override
   String get displaySettingsPageNewChatOnLaunchSubtitle => '应用启动时自动创建新对话';
 
   @override
@@ -5920,9 +5880,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get displaySettingsPageThemeColorTitle => '主题颜色';
 
   @override
-  String get desktopSettingsFontsTitle => '字体设置';
-
-  @override
   String get linuxHideTitleBarTitle => '隐藏系统标题栏';
 
   @override
@@ -5934,19 +5891,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get desktopShowWindowPinButton => '显示窗口置顶按钮';
-
-  @override
-  String get desktopShowWindowPinButtonDescription =>
-      '窗口置顶会持续到你手动取消或退出 Kelivo，隐藏按钮后仍然有效。';
-
-  @override
-  String get desktopPinWindow => '保持窗口置顶';
-
-  @override
-  String get desktopUnpinWindow => '取消窗口置顶';
-
-  @override
-  String get desktopWindowPinError => '更改窗口置顶状态失败。';
 
   @override
   String get linuxHideTitleBarDescription => '同时隐藏窗口按钮。请通过窗口管理器移动、调整大小和关闭窗口。';
@@ -5964,19 +5908,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get displaySettingsPageTrayMinimizeOnCloseTitle => '关闭时最小化到托盘';
 
   @override
-  String get desktopFontAppLabel => '应用字体';
-
-  @override
-  String get desktopFontCodeLabel => '代码字体';
-
-  @override
   String get desktopFontFamilySystemDefault => '系统默认';
 
   @override
   String get desktopFontFamilyMonospaceDefault => '系统默认';
-
-  @override
-  String get desktopFontFilterHint => '输入以过滤字体…';
 
   @override
   String get displaySettingsPageAppFontTitle => '应用字体';
@@ -5992,9 +5927,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get fontPickerImportFailed => '无法应用此字体，请选择有效的 TTF 或 OTF 文件。';
-
-  @override
-  String get desktopFontLoading => '正在加载字体…';
 
   @override
   String get displaySettingsPageFontLocalFileLabel => '本地文件';
@@ -7489,9 +7421,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistantEditPresetRoleAssistant => '助手';
 
   @override
-  String get desktopTtsPleaseAddProvider => '请先在设置中添加语音服务商';
-
-  @override
   String get settingsPageNetworkProxy => '网络代理';
 
   @override
@@ -7609,9 +7538,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String autoRetryCountdown(int seconds, int attempt, int maxRetries) {
     return '$seconds 秒后重试 ($attempt/$maxRetries)';
   }
-
-  @override
-  String get desktopShowProviderInModelCapsule => '模型胶囊显示供应商';
 
   @override
   String get messageWebViewOpenInBrowser => '在浏览器中打开';
@@ -10870,12 +10796,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get terminalTitle => '终端';
-
-  @override
-  String get terminalOpenInSystem => '在系统终端中打开';
-
-  @override
-  String get terminalHostDirectory => '主机目录';
 
   @override
   String get terminalBindWorkspaceFirst => '请先绑定工作区';
@@ -17036,25 +16956,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get workspaceEnvNativeShellSave => '保存';
 
   @override
-  String get desktopAutostartTitle => '开机自启动';
-
-  @override
-  String get desktopAutostartDescription => '登录这台电脑后自动启动 Kelivo。';
-
-  @override
-  String get desktopAutostartHiddenTitle => '自启动后隐藏到托盘';
-
-  @override
-  String get desktopAutostartHiddenDescription =>
-      '需要开启自启动和托盘图标。手动打开 Kelivo 时仍会显示窗口。';
-
-  @override
-  String get desktopAutostartUnsupported => '开机自启动需要 macOS 13 或更高版本。';
-
-  @override
-  String get desktopAutostartError => '无法应用启动设置。请检查系统启动项或登录项中的 Kelivo 设置后重试。';
-
-  @override
   String get compressionOutputBudget => '总输出上限（tokens）';
 
   @override
@@ -17443,9 +17344,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupAutoDestinationS3 => 'S3';
 
   @override
-  String get backupAutoDestinationLocal => '本地文件夹';
-
-  @override
   String get backupAutoNeedRemoteHint => '请先配置 WebDAV 或 S3。';
 
   @override
@@ -17473,9 +17371,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupAutoLocalRetentionUnlimited => '不限制';
-
-  @override
-  String get backupAutoLocalNow => '立即备份到此文件夹';
 
   @override
   String get backupAutoLocalDirUnavailable =>
@@ -20822,9 +20717,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get assistantEditClearButton => '清除';
 
   @override
-  String get desktopNavChatTooltip => '聊天';
-
-  @override
   String get desktopNavTranslateTooltip => '翻译';
 
   @override
@@ -20834,25 +20726,13 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get desktopNavGlobalSearchTooltip => '全局搜索';
 
   @override
-  String get desktopNavThemeToggleTooltip => '主题切换';
-
-  @override
   String get desktopNavSettingsTooltip => '设置';
-
-  @override
-  String get desktopAvatarMenuUseEmoji => '使用表情符号';
 
   @override
   String get cameraPermissionDeniedMessage => '未授予相机权限';
 
   @override
   String get openSystemSettings => '去设置';
-
-  @override
-  String get desktopAvatarMenuChangeFromImage => '从图片更换…';
-
-  @override
-  String get desktopAvatarMenuReset => '重置头像';
 
   @override
   String get assistantEditAvatarChooseImage => '选择图片';
@@ -21318,21 +21198,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get assistantSettingsAddSheetSave => '保存';
-
-  @override
-  String get desktopAssistantsListTitle => '助手列表';
-
-  @override
-  String get desktopSidebarTabAssistants => '助手';
-
-  @override
-  String get desktopSidebarTabTopics => '话题';
-
-  @override
-  String get desktopTrayMenuShowWindow => '显示窗口';
-
-  @override
-  String get desktopTrayMenuExit => '退出';
 
   @override
   String get hotkeyToggleAppVisibility => '显示/隐藏应用';
@@ -23147,6 +23012,21 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get chatInputBarMoreTooltip => '更多';
 
   @override
+  String get chatInputBarAttachmentsTooltip => '附件';
+
+  @override
+  String get chatInputBarActionsMoreTooltip => '更多';
+
+  @override
+  String get chatInputBarSendTooltip => '发送消息';
+
+  @override
+  String get chatInputBarStopTooltip => '停止生成';
+
+  @override
+  String get chatInputBarQueueTooltip => '排队发送';
+
+  @override
   String get chatInputBarVoiceInputTooltip => '语音输入';
 
   @override
@@ -24902,15 +24782,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get shareProviderSheetShareButton => '分享';
 
   @override
-  String get desktopProviderContextMenuShare => '分享';
-
-  @override
-  String get desktopProviderShareCopyText => '复制文字';
-
-  @override
-  String get desktopProviderShareCopyQr => '复制二维码';
-
-  @override
   String get providerDetailPageApiBaseUrlLabel => 'API Base URL';
 
   @override
@@ -25730,22 +25601,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get displaySettingsPageAutoSwitchTopicsTitle => '自动切换话题';
 
   @override
-  String get desktopDisplaySettingsFullWidthChatTitle => '聊天全宽显示';
-
-  @override
-  String get desktopDisplaySettingsFullWidthChatSubtitle =>
-      '让消息区和输入框随聊天栏的可用宽度展开。';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionTitle => '话题位置';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionLeft => '左侧';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionRight => '右侧';
-
-  @override
   String get displaySettingsPageNewChatOnLaunchSubtitle => '应用启动时自动创建新对话';
 
   @override
@@ -25779,9 +25634,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get displaySettingsPageThemeColorTitle => '主题颜色';
 
   @override
-  String get desktopSettingsFontsTitle => '字体设置';
-
-  @override
   String get linuxHideTitleBarTitle => '隐藏系统标题栏';
 
   @override
@@ -25793,19 +25645,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get desktopShowWindowPinButton => '显示窗口置顶按钮';
-
-  @override
-  String get desktopShowWindowPinButtonDescription =>
-      '窗口置顶会持续到你手动取消或退出 Kelivo，隐藏按钮后仍然有效。';
-
-  @override
-  String get desktopPinWindow => '保持窗口置顶';
-
-  @override
-  String get desktopUnpinWindow => '取消窗口置顶';
-
-  @override
-  String get desktopWindowPinError => '更改窗口置顶状态失败。';
 
   @override
   String get linuxHideTitleBarDescription => '同时隐藏窗口按钮。请通过窗口管理器移动、调整大小和关闭窗口。';
@@ -25823,19 +25662,10 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get displaySettingsPageTrayMinimizeOnCloseTitle => '关闭时最小化到托盘';
 
   @override
-  String get desktopFontAppLabel => '应用字体';
-
-  @override
-  String get desktopFontCodeLabel => '代码字体';
-
-  @override
   String get desktopFontFamilySystemDefault => '系统默认';
 
   @override
   String get desktopFontFamilyMonospaceDefault => '系统默认';
-
-  @override
-  String get desktopFontFilterHint => '输入以过滤字体…';
 
   @override
   String get displaySettingsPageAppFontTitle => '应用字体';
@@ -25851,9 +25681,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get fontPickerImportFailed => '无法应用此字体，请选择有效的 TTF 或 OTF 文件。';
-
-  @override
-  String get desktopFontLoading => '正在加载字体…';
 
   @override
   String get displaySettingsPageFontLocalFileLabel => '本地文件';
@@ -27348,9 +27175,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get assistantEditPresetRoleAssistant => '助手';
 
   @override
-  String get desktopTtsPleaseAddProvider => '请先在设置中添加语音服务商';
-
-  @override
   String get settingsPageNetworkProxy => '网络代理';
 
   @override
@@ -27468,9 +27292,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String autoRetryCountdown(int seconds, int attempt, int maxRetries) {
     return '$seconds 秒后重试 ($attempt/$maxRetries)';
   }
-
-  @override
-  String get desktopShowProviderInModelCapsule => '模型胶囊显示供应商';
 
   @override
   String get messageWebViewOpenInBrowser => '在浏览器中打开';
@@ -30729,12 +30550,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get terminalTitle => '终端';
-
-  @override
-  String get terminalOpenInSystem => '在系统终端中打开';
-
-  @override
-  String get terminalHostDirectory => '主机目录';
 
   @override
   String get terminalBindWorkspaceFirst => '请先绑定工作区';
@@ -36895,25 +36710,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get workspaceEnvNativeShellSave => '保存';
 
   @override
-  String get desktopAutostartTitle => '开机自启动';
-
-  @override
-  String get desktopAutostartDescription => '登录这台电脑后自动启动 Kelivo。';
-
-  @override
-  String get desktopAutostartHiddenTitle => '自启动后隐藏到托盘';
-
-  @override
-  String get desktopAutostartHiddenDescription =>
-      '需要开启自启动和托盘图标。手动打开 Kelivo 时仍会显示窗口。';
-
-  @override
-  String get desktopAutostartUnsupported => '开机自启动需要 macOS 13 或更高版本。';
-
-  @override
-  String get desktopAutostartError => '无法应用启动设置。请检查系统启动项或登录项中的 Kelivo 设置后重试。';
-
-  @override
   String get compressionOutputBudget => '总输出上限（tokens）';
 
   @override
@@ -37302,9 +37098,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get backupAutoDestinationS3 => 'S3';
 
   @override
-  String get backupAutoDestinationLocal => '本地文件夹';
-
-  @override
   String get backupAutoNeedRemoteHint => '请先配置 WebDAV 或 S3。';
 
   @override
@@ -37332,9 +37125,6 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get backupAutoLocalRetentionUnlimited => '不限制';
-
-  @override
-  String get backupAutoLocalNow => '立即备份到此文件夹';
 
   @override
   String get backupAutoLocalDirUnavailable =>
@@ -40686,9 +40476,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get assistantEditClearButton => '清除';
 
   @override
-  String get desktopNavChatTooltip => '聊天';
-
-  @override
   String get desktopNavTranslateTooltip => '翻譯';
 
   @override
@@ -40698,25 +40485,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get desktopNavGlobalSearchTooltip => '全域搜尋';
 
   @override
-  String get desktopNavThemeToggleTooltip => '主題切換';
-
-  @override
   String get desktopNavSettingsTooltip => '設定';
-
-  @override
-  String get desktopAvatarMenuUseEmoji => '使用表情符號';
 
   @override
   String get cameraPermissionDeniedMessage => '未授予相機權限';
 
   @override
   String get openSystemSettings => '前往設定';
-
-  @override
-  String get desktopAvatarMenuChangeFromImage => '從圖片更換…';
-
-  @override
-  String get desktopAvatarMenuReset => '重置頭像';
 
   @override
   String get assistantEditAvatarChooseImage => '選擇圖片';
@@ -41182,21 +40957,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get assistantSettingsAddSheetSave => '儲存';
-
-  @override
-  String get desktopAssistantsListTitle => '助理列表';
-
-  @override
-  String get desktopSidebarTabAssistants => '助理';
-
-  @override
-  String get desktopSidebarTabTopics => '主題';
-
-  @override
-  String get desktopTrayMenuShowWindow => '顯示視窗';
-
-  @override
-  String get desktopTrayMenuExit => '結束';
 
   @override
   String get hotkeyToggleAppVisibility => '顯示/隱藏應用';
@@ -43016,6 +42776,21 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get chatInputBarMoreTooltip => '更多';
 
   @override
+  String get chatInputBarAttachmentsTooltip => '附件';
+
+  @override
+  String get chatInputBarActionsMoreTooltip => '更多';
+
+  @override
+  String get chatInputBarSendTooltip => '發送訊息';
+
+  @override
+  String get chatInputBarStopTooltip => '停止生成';
+
+  @override
+  String get chatInputBarQueueTooltip => '排隊發送';
+
+  @override
   String get chatInputBarVoiceInputTooltip => '語音輸入';
 
   @override
@@ -44771,15 +44546,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get shareProviderSheetShareButton => '分享';
 
   @override
-  String get desktopProviderContextMenuShare => '分享';
-
-  @override
-  String get desktopProviderShareCopyText => '複製文字';
-
-  @override
-  String get desktopProviderShareCopyQr => '複製 QR 碼';
-
-  @override
   String get providerDetailPageApiBaseUrlLabel => 'API Base URL';
 
   @override
@@ -45604,22 +45370,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get displaySettingsPageAutoSwitchTopicsTitle => '自動切換話題';
 
   @override
-  String get desktopDisplaySettingsFullWidthChatTitle => '聊天全寬顯示';
-
-  @override
-  String get desktopDisplaySettingsFullWidthChatSubtitle =>
-      '讓訊息區和輸入框隨聊天欄的可用寬度展開。';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionTitle => '主題位置';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionLeft => '左側';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionRight => '右側';
-
-  @override
   String get displaySettingsPageNewChatOnLaunchSubtitle => '應用程式啟動時自動建立新對話';
 
   @override
@@ -45653,9 +45403,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get displaySettingsPageThemeColorTitle => '主題顏色';
 
   @override
-  String get desktopSettingsFontsTitle => '字體設定';
-
-  @override
   String get linuxHideTitleBarTitle => '隱藏系統標題列';
 
   @override
@@ -45667,19 +45414,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get desktopShowWindowPinButton => '顯示視窗置頂按鈕';
-
-  @override
-  String get desktopShowWindowPinButtonDescription =>
-      '視窗置頂會持續到你手動取消或退出 Kelivo，隱藏按鈕後仍然有效。';
-
-  @override
-  String get desktopPinWindow => '保持視窗置頂';
-
-  @override
-  String get desktopUnpinWindow => '取消視窗置頂';
-
-  @override
-  String get desktopWindowPinError => '無法變更視窗置頂狀態。';
 
   @override
   String get linuxHideTitleBarDescription => '同時隱藏視窗按鈕。請透過視窗管理員移動、調整大小和關閉視窗。';
@@ -45697,19 +45431,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get displaySettingsPageTrayMinimizeOnCloseTitle => '關閉視窗時最小化到系統匣';
 
   @override
-  String get desktopFontAppLabel => '應用字體';
-
-  @override
-  String get desktopFontCodeLabel => '程式碼字體';
-
-  @override
   String get desktopFontFamilySystemDefault => '系統預設';
 
   @override
   String get desktopFontFamilyMonospaceDefault => '系統預設';
-
-  @override
-  String get desktopFontFilterHint => '輸入以過濾字體…';
 
   @override
   String get displaySettingsPageAppFontTitle => '應用字體';
@@ -45725,9 +45450,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get fontPickerImportFailed => '無法套用此字型，請選擇有效的 TTF 或 OTF 檔案。';
-
-  @override
-  String get desktopFontLoading => '正在載入字體…';
 
   @override
   String get displaySettingsPageFontLocalFileLabel => '本機檔案';
@@ -47224,9 +46946,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get assistantEditPresetRoleAssistant => '助手';
 
   @override
-  String get desktopTtsPleaseAddProvider => '請先在設定中新增語音服務商';
-
-  @override
   String get settingsPageNetworkProxy => '網絡代理';
 
   @override
@@ -47344,9 +47063,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String autoRetryCountdown(int seconds, int attempt, int maxRetries) {
     return '$seconds 秒後重試 ($attempt/$maxRetries)';
   }
-
-  @override
-  String get desktopShowProviderInModelCapsule => '模型膠囊顯示供應商';
 
   @override
   String get messageWebViewOpenInBrowser => '在瀏覽器中開啟';
@@ -50610,12 +50326,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get terminalTitle => '終端機';
-
-  @override
-  String get terminalOpenInSystem => '在系統終端機中開啟';
-
-  @override
-  String get terminalHostDirectory => '主機目錄';
 
   @override
   String get terminalBindWorkspaceFirst => '請先綁定工作區';
@@ -56793,26 +56503,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get workspaceEnvNativeShellSave => '儲存';
 
   @override
-  String get desktopAutostartTitle => '開機時啟動';
-
-  @override
-  String get desktopAutostartDescription => '登入這台電腦後自動啟動 Kelivo。';
-
-  @override
-  String get desktopAutostartHiddenTitle => '自動啟動後隱藏至系統匣';
-
-  @override
-  String get desktopAutostartHiddenDescription =>
-      '需要開啟開機時啟動及系統匣圖示。手動開啟 Kelivo 時仍會顯示視窗。';
-
-  @override
-  String get desktopAutostartUnsupported => '開機時啟動需要 macOS 13 或以上版本。';
-
-  @override
-  String get desktopAutostartError =>
-      '無法套用啟動設定。請檢查系統啟動項目或登入項目中的 Kelivo 設定後再試一次。';
-
-  @override
   String get compressionOutputBudget => '總輸出上限（tokens）';
 
   @override
@@ -57235,9 +56925,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get backupAutoDestinationS3 => 'S3';
 
   @override
-  String get backupAutoDestinationLocal => '本機資料夾';
-
-  @override
   String get backupAutoNeedRemoteHint => '請先設定 WebDAV 或 S3。';
 
   @override
@@ -57265,9 +56952,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get backupAutoLocalRetentionUnlimited => '不限制';
-
-  @override
-  String get backupAutoLocalNow => '立即備份到此資料夾';
 
   @override
   String get backupAutoLocalDirUnavailable =>

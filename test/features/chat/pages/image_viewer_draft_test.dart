@@ -1,10 +1,11 @@
 import 'package:Kelivo/shared/widgets/snackbar.dart';
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as image;
+import 'package:path/path.dart' as p;
+import '../../../support/pending_images.dart';
 import 'package:Kelivo/core/models/image_upload_quality.dart';
 import 'package:Kelivo/features/chat/models/image_viewer_draft_mode.dart';
 import 'package:Kelivo/features/chat/pages/image_viewer_page.dart';
@@ -39,26 +40,13 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
-    await tester.pumpAndSettle();
+    await drainPendingImages(tester);
   }
 
   String currentPath(WidgetTester tester) {
     final provider = tester.widget<Image>(find.byType(Image).first).image;
     return ((provider as SafeResizeImage).imageProvider as FileImage).file.path;
   }
-
-  testWidgets('compact macOS gallery keeps Copy Image', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    try {
-      await pump(tester, null);
-      expect(find.byTooltip('Copy Image'), findsOneWidget);
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
 
   testWidgets('sent image has no edit or size controls', (tester) async {
     await pump(tester, null);
@@ -98,8 +86,8 @@ void main() {
       });
       await tester.pump();
       requests[ImageUploadQuality.high]!.complete(paths[1]);
-      await tester.pumpAndSettle();
-      expect(currentPath(tester), paths[2]);
+      await drainPendingImages(tester);
+      expect(p.equals(currentPath(tester), paths[2]), isTrue);
       expect(tester.getRect(find.byType(Image).first), before);
       expect(tester.takeException(), isNull);
     },
@@ -129,7 +117,7 @@ void main() {
       await tester.tap(find.text('High Quality'));
       await tester.pumpAndSettle();
       expect(calls, 1);
-      expect(currentPath(tester), paths[0]);
+      expect(p.equals(currentPath(tester), paths[0]), isTrue);
       expect(
         AppSnackBarManager().activeToasts.any(
           (entry) => entry.notification.message == "Couldn't process image",
@@ -162,7 +150,7 @@ void main() {
       );
       await tester.pump();
     }
-    await tester.pumpAndSettle();
+    await drainPendingImages(tester);
     expect(find.text('Retry'), findsNothing);
     expect(tester.takeException(), isNull);
   });

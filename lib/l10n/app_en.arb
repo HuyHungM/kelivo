@@ -448,17 +448,12 @@
   "assistantEditChatBackgroundDescription": "Set a background image for this assistant",
   "assistantEditChooseImageButton": "Choose Image",
   "assistantEditClearButton": "Clear",
-  "desktopNavChatTooltip": "Chat",
   "desktopNavTranslateTooltip": "Translate",
   "desktopNavStorageTooltip": "Storage",
   "desktopNavGlobalSearchTooltip": "Global Search",
-  "desktopNavThemeToggleTooltip": "Theme",
   "desktopNavSettingsTooltip": "Settings",
-  "desktopAvatarMenuUseEmoji": "Use emoji",
   "cameraPermissionDeniedMessage": "Camera unavailable: permission not granted.",
   "openSystemSettings": "Open Settings",
-  "desktopAvatarMenuChangeFromImage": "Change from image…",
-  "desktopAvatarMenuReset": "Reset avatar",
   "assistantEditAvatarChooseImage": "Choose Image",
   "assistantEditAvatarChooseEmoji": "Choose Emoji",
   "assistantEditAvatarEnterLink": "Enter Link",
@@ -652,11 +647,6 @@
   "assistantSettingsAddSheetHint": "Enter a name",
   "assistantSettingsAddSheetCancel": "Cancel",
   "assistantSettingsAddSheetSave": "Save",
-  "desktopAssistantsListTitle": "Assistants",
-  "desktopSidebarTabAssistants": "Assistants",
-  "desktopSidebarTabTopics": "Topics",
-  "desktopTrayMenuShowWindow": "Show Window",
-  "desktopTrayMenuExit": "Exit",
   "hotkeyToggleAppVisibility": "Show/Hide App",
   "hotkeyCloseWindow": "Close Window",
   "hotkeyOpenSettings": "Open Settings",
@@ -1727,6 +1717,11 @@
   "chatInputBarMcpServersTooltip": "MCP Servers",
   "chatInputBarToolsTooltip": "Tools",
   "chatInputBarMoreTooltip": "Add",
+  "chatInputBarAttachmentsTooltip": "Attach",
+  "chatInputBarActionsMoreTooltip": "More",
+  "chatInputBarSendTooltip": "Send message",
+  "chatInputBarStopTooltip": "Stop generating",
+  "chatInputBarQueueTooltip": "Queue message",
   "chatInputBarVoiceInputTooltip": "Voice input",
   "chatInputBarVoiceCancelTooltip": "Discard recording",
   "chatInputBarVoiceStopTooltip": "Stop and transcribe to input",
@@ -2786,9 +2781,6 @@
   "shareProviderSheetCopiedMessage": "Copied",
   "shareProviderSheetCopyButton": "Copy",
   "shareProviderSheetShareButton": "Share",
-  "desktopProviderContextMenuShare": "Share",
-  "desktopProviderShareCopyText": "Copy code",
-  "desktopProviderShareCopyQr": "Copy QR",
   "providerDetailPageApiBaseUrlLabel": "API Base URL",
   "providerDetailPageModelsTitle": "Models",
   "providerDetailPageReorderModels": "Reorder models",
@@ -3241,11 +3233,6 @@
   "displaySettingsPageSendShortcutEnter": "Enter",
   "displaySettingsPageSendShortcutCtrlEnter": "Ctrl/Cmd + Enter",
   "displaySettingsPageAutoSwitchTopicsTitle": "Auto switch to Topics",
-  "desktopDisplaySettingsFullWidthChatTitle": "Full-width chat",
-  "desktopDisplaySettingsFullWidthChatSubtitle": "Expand messages and the input box to fill the chat area.",
-  "desktopDisplaySettingsTopicPositionTitle": "Topic position",
-  "desktopDisplaySettingsTopicPositionLeft": "Left",
-  "desktopDisplaySettingsTopicPositionRight": "Right",
   "displaySettingsPageNewChatOnLaunchSubtitle": "Automatically create a new chat on launch",
   "displaySettingsPageChatFontSizeTitle": "Chat Font Size",
   "displaySettingsPageCodeFontSizeTitle": "Code Font Size",
@@ -3263,7 +3250,6 @@
   "displaySettingsPageChatInputBackgroundOpacityTitle": "Input Box Background Opacity",
   "displaySettingsPageThemeSettingsTitle": "Theme Settings",
   "displaySettingsPageThemeColorTitle": "Theme Color",
-  "desktopSettingsFontsTitle": "Fonts",
   "linuxHideTitleBarTitle": "Hide system title bar",
   "macosDockIconFollowsAppearance": "Match Dock icon to system appearance",
   "@macosDockIconFollowsAppearance": {
@@ -3277,32 +3263,13 @@
   "@desktopShowWindowPinButton": {
     "description": "Switch in Windows and macOS display settings controlling the visibility of the button that keeps the Kelivo window above other windows."
   },
-  "desktopShowWindowPinButtonDescription": "Pinning lasts until you unpin or quit Kelivo, even if you hide the button.",
-  "@desktopShowWindowPinButtonDescription": {
-    "description": "Help text for the window pin button visibility switch in desktop display settings. Hiding the control preserves the current session's window stacking order."
-  },
-  "desktopPinWindow": "Keep window on top",
-  "@desktopPinWindow": {
-    "description": "Tooltip and accessibility label on the desktop window pin button when the window is unpinned. Activating it keeps Kelivo above other windows."
-  },
-  "desktopUnpinWindow": "Unpin window",
-  "@desktopUnpinWindow": {
-    "description": "Tooltip and accessibility label on the desktop window pin button when the window is pinned. Activating it restores the normal window stacking order."
-  },
-  "desktopWindowPinError": "Could not change the window’s always-on-top state.",
-  "@desktopWindowPinError": {
-    "description": "Error notification shown when the system fails to apply a user's request to pin or unpin the desktop window."
-  },
   "linuxHideTitleBarDescription": "Also hides window buttons. Use your window manager to move, resize, and close the window.",
   "linuxHideTitleBarError": "Unable to change the title bar. Please try again.",
   "displaySettingsPageTrayTitle": "System Tray",
   "displaySettingsPageTrayShowTrayTitle": "Show tray icon",
   "displaySettingsPageTrayMinimizeOnCloseTitle": "Minimize to tray on close",
-  "desktopFontAppLabel": "App Font",
-  "desktopFontCodeLabel": "Code Font",
   "desktopFontFamilySystemDefault": "System Default",
   "desktopFontFamilyMonospaceDefault": "Monospace",
-  "desktopFontFilterHint": "Filter fonts...",
   "displaySettingsPageAppFontTitle": "App Font",
   "displaySettingsPageCodeFontTitle": "Code Font",
   "displaySettingsPageTerminalFontTitle": "Terminal Font",
@@ -3314,7 +3281,6 @@
   "@fontPickerImportFailed": {
     "description": "Error shown in mobile Display settings when a selected local file cannot be imported as the app, code or terminal font. Keep the TTF and OTF file formats unchanged."
   },
-  "desktopFontLoading": "Loading fonts…",
   "displaySettingsPageFontLocalFileLabel": "Local file",
   "displaySettingsPageFontResetLabel": "Reset font settings",
   "displaySettingsPageOtherSettingsTitle": "Other Settings",
@@ -3915,7 +3881,6 @@
   "assistantEditPresetEditDialogTitle": "Edit preset message",
   "assistantEditPresetRoleUser": "User",
   "assistantEditPresetRoleAssistant": "Assistant",
-  "desktopTtsPleaseAddProvider": "Please add a TTS provider first",
   "settingsPageNetworkProxy": "Network Proxy",
   "networkProxyEnableLabel": "Enable Proxy",
   "networkProxySettingsHeader": "Proxy Settings",
@@ -3976,7 +3941,6 @@
     },
     "description": "Status label in a chat message showing seconds remaining until auto-retry plus attempt and max retry counts; placeholders are ints."
   },
-  "desktopShowProviderInModelCapsule": "Show provider in model capsule",
   "messageWebViewOpenInBrowser": "Open in Browser",
   "messageWebViewConsoleLogs": "Console Logs",
   "messageWebViewNoConsoleMessages": "No console messages",
@@ -5947,8 +5911,6 @@
   "skillsDetailKindLabel": "Skill",
   "skillsNoEnabled": "No enabled skills",
   "terminalTitle": "Terminal",
-  "terminalOpenInSystem": "Open in system terminal",
-  "terminalHostDirectory": "Host directory",
   "terminalBindWorkspaceFirst": "Bind a workspace first",
   "terminalNotAvailable": "Not available",
   "terminalRuntimeUnavailable": "Terminal environment is not ready",
@@ -10662,9 +10624,6 @@
   "@assistantEditClearButton": {
     "description": "Button that clears the current value, e.g. removes the chat background or clears memory entries."
   },
-  "@desktopNavChatTooltip": {
-    "description": "Tooltip on the desktop navigation rail's chat icon button."
-  },
   "@desktopNavTranslateTooltip": {
     "description": "Tooltip on the desktop nav rail's translate button; also used as the translate page header."
   },
@@ -10674,26 +10633,14 @@
   "@desktopNavGlobalSearchTooltip": {
     "description": "Tooltip on the desktop nav rail's global search icon button."
   },
-  "@desktopNavThemeToggleTooltip": {
-    "description": "Tooltip on the desktop nav rail's theme toggle button."
-  },
   "@desktopNavSettingsTooltip": {
     "description": "Tooltip on the desktop nav rail's settings icon button."
-  },
-  "@desktopAvatarMenuUseEmoji": {
-    "description": "Context-menu item that opens an emoji picker to set the avatar as an emoji."
   },
   "@cameraPermissionDeniedMessage": {
     "description": "Error snackbar shown when the camera cannot be used because permission was not granted."
   },
   "@openSystemSettings": {
     "description": "Action label on the camera-permission error snackbar that opens the OS settings app."
-  },
-  "@desktopAvatarMenuChangeFromImage": {
-    "description": "Context-menu item to pick an image file and save it as the avatar."
-  },
-  "@desktopAvatarMenuReset": {
-    "description": "Context-menu item that resets the avatar back to its default."
   },
   "@assistantEditAvatarChooseImage": {
     "description": "Menu row that opens the local image picker to set the assistant avatar."
@@ -11129,21 +11076,6 @@
   },
   "@assistantSettingsAddSheetSave": {
     "description": "Save button in the add-assistant sheet that confirms creation; also reused as a save label in the basic edit tab."
-  },
-  "@desktopAssistantsListTitle": {
-    "description": "Header title of the desktop settings pane listing assistants."
-  },
-  "@desktopSidebarTabAssistants": {
-    "description": "Sidebar tab label for switching to the assistants list view."
-  },
-  "@desktopSidebarTabTopics": {
-    "description": "Sidebar tab label for switching to the topics list view."
-  },
-  "@desktopTrayMenuShowWindow": {
-    "description": "System tray menu item that brings the app window to the foreground."
-  },
-  "@desktopTrayMenuExit": {
-    "description": "System tray menu item that quits the application."
   },
   "@hotkeyToggleAppVisibility": {
     "description": "Label for the global hotkey action that shows or hides the app window."
@@ -12576,6 +12508,21 @@
   "@chatInputBarMoreTooltip": {
     "description": "Tooltip for the plus/more button that opens additional input-bar actions."
   },
+  "@chatInputBarAttachmentsTooltip": {
+    "description": "Tooltip and mobile sheet title for the chat composer button grouping camera, photo, and file attachment actions."
+  },
+  "@chatInputBarActionsMoreTooltip": {
+    "description": "Tooltip and mobile sheet title for the chat composer button grouping secondary model and conversation actions."
+  },
+  "@chatInputBarSendTooltip": {
+    "description": "Tooltip and accessibility label for the chat composer button that sends a message when no generation is running."
+  },
+  "@chatInputBarStopTooltip": {
+    "description": "Tooltip and accessibility label for the chat composer button that stops the current generation when there is no sendable draft."
+  },
+  "@chatInputBarQueueTooltip": {
+    "description": "Tooltip and accessibility label for the chat composer button that queues a sendable draft while generation is running."
+  },
   "@chatInputBarVoiceInputTooltip": {
     "description": "Tooltip on the mic icon in the chat input bar, indicating the button starts voice input."
   },
@@ -13913,15 +13860,6 @@
   "@shareProviderSheetShareButton": {
     "description": "Button that opens the system share sheet for the provider config."
   },
-  "@desktopProviderContextMenuShare": {
-    "description": "Context-menu item on a provider that opens the share dialog."
-  },
-  "@desktopProviderShareCopyText": {
-    "description": "Button in the share dialog that copies the share string text."
-  },
-  "@desktopProviderShareCopyQr": {
-    "description": "Button in the share dialog that copies the QR code image."
-  },
   "@providerDetailPageApiBaseUrlLabel": {
     "description": "Default label for the provider's API base URL input field."
   },
@@ -14582,21 +14520,6 @@
   "@displaySettingsPageAutoSwitchTopicsTitle": {
     "description": "Desktop toggle label to automatically switch to the Topics view."
   },
-  "@desktopDisplaySettingsFullWidthChatTitle": {
-    "description": "Label for the switch in desktop Display settings that removes the fixed maximum width for the message list and input box."
-  },
-  "@desktopDisplaySettingsFullWidthChatSubtitle": {
-    "description": "Tooltip beside the full-width chat switch in desktop Display settings. The chat area is the space available between the sidebars."
-  },
-  "@desktopDisplaySettingsTopicPositionTitle": {
-    "description": "Label for choosing whether the topic list sits on the left or right."
-  },
-  "@desktopDisplaySettingsTopicPositionLeft": {
-    "description": "Topic position option placing the topic list on the left."
-  },
-  "@desktopDisplaySettingsTopicPositionRight": {
-    "description": "Topic position option placing the topic list on the right."
-  },
   "@displaySettingsPageNewChatOnLaunchSubtitle": {
     "description": "Hint explaining the new-chat-on-launch toggle creates a chat automatically at startup."
   },
@@ -14624,9 +14547,6 @@
   "@displaySettingsPageThemeColorTitle": {
     "description": "Label for the theme color/accent palette picker row."
   },
-  "@desktopSettingsFontsTitle": {
-    "description": "Card title grouping desktop font settings such as app and code fonts."
-  },
   "@linuxHideTitleBarTitle": {
     "description": "Linux-only toggle label to hide the system title bar."
   },
@@ -14645,20 +14565,11 @@
   "@displaySettingsPageTrayMinimizeOnCloseTitle": {
     "description": "Toggle label to minimize to tray on close; only effective when the tray icon is shown."
   },
-  "@desktopFontAppLabel": {
-    "description": "Label for the app-wide font family setting and its chooser dialog title."
-  },
-  "@desktopFontCodeLabel": {
-    "description": "Label for the code font family setting and its chooser dialog title."
-  },
   "@desktopFontFamilySystemDefault": {
     "description": "Value shown when no custom font is set, meaning the system default font is used."
   },
   "@desktopFontFamilyMonospaceDefault": {
     "description": "Current value in Display settings when the code or built-in terminal font uses its default monospace typeface."
-  },
-  "@desktopFontFilterHint": {
-    "description": "Placeholder text in the font picker's search field, prompting the user to type to filter the font list."
   },
   "@displaySettingsPageAppFontTitle": {
     "description": "Label for the App Font setting row and its entry in the settings search index."
@@ -14668,9 +14579,6 @@
   },
   "@fontPickerChooseLocalFile": {
     "description": "Option in the font picker sheet that lets the user pick a font file from local storage."
-  },
-  "@desktopFontLoading": {
-    "description": "Status text shown while the desktop font list is still loading."
   },
   "@displaySettingsPageFontLocalFileLabel": {
     "description": "Current value in Display settings when the app, code or terminal font comes from a local font file."
@@ -16032,9 +15940,6 @@
   "@assistantEditPresetRoleAssistant": {
     "description": "Role label for an assistant-role preset message."
   },
-  "@desktopTtsPleaseAddProvider": {
-    "description": "Warning snackbar shown when text-to-speech is used but no TTS provider is configured."
-  },
   "@settingsPageNetworkProxy": {
     "description": "Settings menu item and page title for the network proxy configuration."
   },
@@ -16142,9 +16047,6 @@
   },
   "@autoRetryFooter": {
     "description": "Explanatory footer note in auto-retry settings clarifying that retry only happens before any model output is produced."
-  },
-  "@desktopShowProviderInModelCapsule": {
-    "description": "Toggle label in desktop display settings controlling whether the provider name appears in the model capsule; also indexed in settings search."
   },
   "@messageWebViewOpenInBrowser": {
     "description": "Popup menu item in the webview page that opens the current page in an external browser."
@@ -18689,12 +18591,6 @@
   },
   "@terminalTitle": {
     "description": "Default title for the terminal page and system terminal card when no custom title is set."
-  },
-  "@terminalOpenInSystem": {
-    "description": "Button label to open the workspace directory in the system terminal."
-  },
-  "@terminalHostDirectory": {
-    "description": "Label above the host directory path shown in the system terminal card."
   },
   "@terminalBindWorkspaceFirst": {
     "description": "Info snackbar message telling the user to bind a workspace before opening a terminal."
@@ -23395,30 +23291,6 @@
   "@workspaceEnvNativeShellSave": {
     "description": "Button in the desktop default shell dialog; validates and saves the executable path or automatic detection setting."
   },
-  "desktopAutostartTitle": "Launch at startup",
-  "@desktopAutostartTitle": {
-    "description": "Desktop display settings, tray section: switch to register Kelivo to start when the user logs in to this device. Disabled by default."
-  },
-  "desktopAutostartDescription": "Start Kelivo when you sign in to this computer.",
-  "@desktopAutostartDescription": {
-    "description": "Tooltip for the desktop launch-at-startup switch. This is a device-local operating system setting."
-  },
-  "desktopAutostartHiddenTitle": "Hide to tray on automatic startup",
-  "@desktopAutostartHiddenTitle": {
-    "description": "Desktop display settings, tray section: switch to keep the main window hidden only when the system starts Kelivo at login."
-  },
-  "desktopAutostartHiddenDescription": "Requires launch at startup and the tray icon. Opening Kelivo manually still shows the window.",
-  "@desktopAutostartHiddenDescription": {
-    "description": "Tooltip for hiding the desktop window on automatic startup. Explains prerequisites and that manual launches remain visible."
-  },
-  "desktopAutostartUnsupported": "Launch at startup requires macOS 13 or later.",
-  "@desktopAutostartUnsupported": {
-    "description": "Desktop startup switch tooltip when the current macOS version does not support the system login-item API."
-  },
-  "desktopAutostartError": "Could not apply the startup setting. Check this app in your system startup or login-item settings and try again.",
-  "@desktopAutostartError": {
-    "description": "Desktop startup setting failure tooltip and error notification, including when system approval is required. No placeholders."
-  },
   "compressionOutputBudget": "Total output limit (tokens)",
   "compressionOutputBudgetHint": "Includes thinking and the summary itself. Leave blank to use the summary length. If thinking is on, you can raise this limit without making the summary longer. The model’s own output limit still applies.",
   "@compressionOutputBudget": {
@@ -23980,10 +23852,6 @@
   "@backupAutoDestinationS3": {
     "description": "Shown in external backup settings or completion notifications. S3"
   },
-  "backupAutoDestinationLocal": "Local folder",
-  "@backupAutoDestinationLocal": {
-    "description": "Desktop automatic backup folder settings or write result. Local folder"
-  },
   "backupAutoNeedRemoteHint": "Set up WebDAV or S3 first.",
   "@backupAutoNeedRemoteHint": {
     "description": "Shown in external backup settings or completion notifications. Set up WebDAV or S3 first."
@@ -24024,10 +23892,6 @@
   "backupAutoLocalRetentionUnlimited": "No limit",
   "@backupAutoLocalRetentionUnlimited": {
     "description": "Desktop automatic backup folder settings or write result. No limit"
-  },
-  "backupAutoLocalNow": "Back up to this folder now",
-  "@backupAutoLocalNow": {
-    "description": "Desktop automatic backup folder settings or write result. Back up to this folder now"
   },
   "backupAutoLocalDirUnavailable": "Can't write to the chosen folder. Check that it is still available, or choose another one. Kelivo won't change the saved location on its own.",
   "@backupAutoLocalDirUnavailable": {
@@ -27176,7 +27040,11 @@
   "subagentGroupWorking": "{count, plural, =1{1 subtask} other{{count} subtasks}}",
   "@subagentGroupWorking": {
     "description": "Title of the delegation step while some subtasks are still running, queued or awaiting approval.",
-    "placeholders": {"count": {"type": "int"}}
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "@subagentDescription": {
     "description": "Field label for the short description that helps a parent choose a subagent."
@@ -27208,7 +27076,11 @@
   "subagentModelChoicesCount": "{count, plural, =0{None} other{{count} selected}}",
   "@subagentModelChoicesCount": {
     "description": "Value on the model picker row in delegation settings. {count} is the number of selected, available chat models for explicit overrides. Zero means overrides are disabled.",
-    "placeholders": {"count": {"type": "int"}}
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "modelSelectSheetClearSelection": "Clear",
   "@modelSelectSheetClearSelection": {
@@ -27251,7 +27123,11 @@
   "subagentFailedCount": "{count, plural, =1{1 failed} other{{count} failed}}",
   "@subagentFailedCount": {
     "description": "Status at the right of the delegation timeline header when some subtasks failed. Count is the number of failed subtasks.",
-    "placeholders": {"count": {"type": "int"}}
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "@subagentFailed": {
     "description": "Subtask row status after an unsuccessful model request."

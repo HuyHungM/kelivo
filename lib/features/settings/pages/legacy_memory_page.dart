@@ -22,7 +22,6 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/ios_tile_button.dart';
 import '../../../shared/widgets/snackbar.dart';
-import '../../../utils/platform_utils.dart';
 import '../../model/widgets/model_select_sheet.dart';
 import '../widgets/memory_ui.dart';
 
@@ -398,21 +397,6 @@ Future<void> _showLegacyMemoryMigration(
     memories: memories,
     assistantId: assistantId,
   );
-  if (PlatformUtils.isDesktopTarget) {
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => Dialog(
-        backgroundColor: dialogContext.overlaySurface,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480, maxHeight: 680),
-          child: panel,
-        ),
-      ),
-    );
-  }
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,

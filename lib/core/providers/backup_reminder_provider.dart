@@ -56,6 +56,7 @@ class BackupReminderProvider extends ChangeNotifier {
 
   Future<void> load({bool startTimer = true}) async {
     await preferences.load();
+    if (_ticks.isClosed) return;
     _enabled = preferences.getBool(_enabledKey) ?? false;
     _intervalDays = _normalizeIntervalDays(
       preferences.getInt(_intervalDaysKey) ?? 7,

@@ -203,32 +203,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
-  testWidgets('the status clock pauses when the Windows window loses focus', (
-    tester,
-  ) async {
-    late ValueListenable<double> progress;
-    await tester.pumpWidget(
-      _host(
-        StatusAnimation(
-          duration: const Duration(seconds: 2),
-          builder: (_, value) {
-            progress = value;
-            return const SizedBox();
-          },
-        ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 40));
-    final before = progress.value;
-    expect(before, greaterThan(0));
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pump(const Duration(seconds: 1));
-    expect(progress.value, before);
-    expect(tester.binding.hasScheduledFrame, isFalse);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpWidget(const SizedBox());
-  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
-
   testWidgets('removing one consumer keeps others running, then stops fully', (
     tester,
   ) async {

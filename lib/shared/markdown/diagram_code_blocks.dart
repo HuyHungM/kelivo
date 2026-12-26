@@ -1,11 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:image_gallery_saver_plus/image_gallery_saver_plus.dart';
 import 'package:markstream/markstream.dart';
 import 'package:Kelivo/features/chat/pages/image_viewer_page.dart';
@@ -580,7 +578,7 @@ class KelivoDiagramBlockState extends State<KelivoDiagramBlock> {
         message: l10n.mermaidExportFailed,
         type: NotificationType.error,
       );
-    } else if (Platform.isAndroid || Platform.isIOS) {
+    } else {
       showAppSnackBar(
         context,
         message: l10n.imageViewerPageSaveSuccess,
@@ -621,22 +619,7 @@ class KelivoDiagramBlockState extends State<KelivoDiagramBlock> {
 
   Future<bool> _saveCachedMermaidPng(Uint8List bytes) async {
     try {
-      final l10n = AppLocalizations.of(context)!;
       final prefix = widget.isSvg ? 'svg' : 'mermaid';
-      final suggested =
-          '${prefix}_${DateTime.now().millisecondsSinceEpoch}.png';
-      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-        final savePath = await FilePicker.platform.saveFile(
-          dialogTitle: l10n.backupPageExportToFile,
-          fileName: suggested,
-          type: FileType.custom,
-          allowedExtensions: const ['png'],
-        );
-        if (savePath == null || savePath.isEmpty) return false;
-        await File(savePath).parent.create(recursive: true);
-        await File(savePath).writeAsBytes(bytes);
-        return true;
-      }
       final result = await ImageGallerySaverPlus.saveImage(
         bytes,
         quality: 100,

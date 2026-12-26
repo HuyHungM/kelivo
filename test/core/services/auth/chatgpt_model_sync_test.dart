@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:Kelivo/core/models/api_keys.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/auth/codex_client_version.dart';
 import 'package:Kelivo/core/services/auth/provider_oauth_service.dart';
@@ -67,6 +68,45 @@ Future<({SettingsProvider settings, BusinessTestHarness harness})> loadAccounts(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'automatic sync skips the stored Zen duplicate of a Codex account',
+    () async {
+      const zen = 'OPENCODE ZEN';
+      final genuine = account().copyWith(
+        keyManagement: const KeyManagementConfig(),
+      );
+      final harness = await createBusinessTestHarness();
+      await harness.preferences.setString(
+        'provider_configs_v1',
+        jsonEncode({genuine.id: genuine.toJson(), zen: genuine.toJson()}),
+      );
+      final settings = SettingsProvider(harness.preferences);
+      addTearDown(settings.dispose);
+      var calls = 0;
+      final service = ProviderOAuthService(
+        clientFactory: (_) => MockClient((_) async {
+          calls++;
+          return catalog();
+        }),
+      )..bind(settings);
+      addTearDown(service.dispose);
+
+      await service.syncOutdatedModels(settings);
+
+      expect(calls, 1);
+      final synced = settings.getProviderConfig(genuine.id);
+      expect(synced.models, contains('gpt-6.1-sol'));
+      expect(
+        synced.oauthCredentials!.toJson(),
+        genuine.oauthCredentials!.toJson(),
+      );
+      expect(
+        settings.providerConfigs[zen]?.toJson(),
+        genuine.copyWith(id: zen).toJson(),
+      );
+    },
+  );
 
   test(
     'sync retains disabled models across reloads and catalog changes',

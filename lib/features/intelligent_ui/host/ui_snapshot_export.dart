@@ -88,7 +88,6 @@ Future<void> exportUiSnapshot(
         content: format == 'md'
             ? uiExportMarkdown(semantic, originalFence)
             : semantic,
-        allowedExtensions: [format],
       );
       return;
     }

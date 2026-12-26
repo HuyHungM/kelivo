@@ -5,7 +5,9 @@ import 'dart:typed_data';
 import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 
 class ScriptedPtySession implements PtySession {
-  ScriptedPtySession();
+  ScriptedPtySession() {
+    outputController.onCancel = () => onOutputCancel?.call();
+  }
 
   final StreamController<Uint8List> outputController =
       StreamController<Uint8List>();
@@ -13,6 +15,7 @@ class ScriptedPtySession implements PtySession {
   final List<Uint8List> writes = <Uint8List>[];
   final List<(int cols, int rows)> resizes = <(int, int)>[];
   bool closed = false;
+  Future<void> Function()? onOutputCancel;
 
   void emit(List<int> bytes) {
     outputController.add(Uint8List.fromList(bytes));
@@ -70,30 +73,18 @@ class FakeWorkspaceRuntime extends WorkspaceRuntime {
   int statusCalls = 0;
   ScriptedPtySession? lastPty;
   final List<ScriptedPtySession> ptys = <ScriptedPtySession>[];
-  String? lastSystemDir;
-  String? lastRevealPath;
   List<Mount>? lastMounts;
   String? lastCwd;
   Map<String, String>? lastEnv;
+  Object? ptyOpenError;
 
   @override
   bool get supportsPty => ptySupported;
 
   @override
-  bool get supportsSystemTerminal => !ptySupported;
-
-  @override
-  bool get supportsFileManager => !ptySupported;
-
-  @override
   Future<RuntimeStatus> status() async {
     statusCalls += 1;
-    return RuntimeStatus(
-      ready: ready,
-      reason: reason,
-      engine: 'fake',
-      sandboxed: true,
-    );
+    return RuntimeStatus(ready: ready, reason: reason, engine: 'fake');
   }
 
   @override
@@ -114,19 +105,11 @@ class FakeWorkspaceRuntime extends WorkspaceRuntime {
     lastMounts = mounts;
     lastCwd = cwd;
     lastEnv = env;
+    final error = ptyOpenError;
+    if (error != null) throw error;
     final session = ScriptedPtySession();
     lastPty = session;
     ptys.add(session);
     return session;
-  }
-
-  @override
-  Future<void> openInSystemTerminal(String hostDir) async {
-    lastSystemDir = hostDir;
-  }
-
-  @override
-  Future<void> revealInFileManager(String hostPath) async {
-    lastRevealPath = hostPath;
   }
 }

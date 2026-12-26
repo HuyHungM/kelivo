@@ -445,6 +445,176 @@ void main() {
     },
   );
 
+  test(
+    'dispose while opening closes the PTY and suppresses initial input',
+    () async {
+      final runtime = FakeWorkspaceRuntime();
+      final lock = Completer<void>();
+      final manager = TerminalSessionManager(setWakelock: (_) => lock.future);
+      final opening = manager.open(
+        runtime: runtime,
+        mounts: const [],
+        cwd: '/workspace',
+        initialCommand: 'should-not-run',
+      );
+      await flush();
+      expect(manager.sessions, hasLength(1));
+      manager.dispose();
+      final closed = expectLater(opening, throwsStateError);
+      lock.complete();
+      await closed;
+      expect(runtime.lastPty!.closed, isTrue);
+      expect(runtime.lastPty!.writtenBytes, isEmpty);
+      expect(manager.sessions, isEmpty);
+    },
+  );
+
+  test(
+    'closing during wakelock waits detaches callbacks and initial input',
+    () async {
+      final runtime = FakeWorkspaceRuntime();
+      final lock = Completer<void>();
+      var lockHeld = false;
+      final manager = TerminalSessionManager(
+        setWakelock: (enable) async {
+          if (enable) await lock.future;
+          lockHeld = enable;
+        },
+      );
+      addTearDown(manager.dispose);
+      final opening = manager.open(
+        runtime: runtime,
+        mounts: const [],
+        cwd: '/workspace',
+        initialCommand: 'should-not-run',
+      );
+      await flush();
+      final session = manager.sessions.single;
+      await manager.close(session.id);
+      final closed = expectLater(opening, throwsStateError);
+      lock.complete();
+      await closed;
+      session.terminal.textInput('late');
+      session.terminal.resize(20, 10);
+      await flush();
+      expect(runtime.lastPty!.closed, isTrue);
+      expect(runtime.lastPty!.writtenBytes, isEmpty);
+      expect(runtime.lastPty!.resizes, isEmpty);
+      expect(manager.sessions, isEmpty);
+      expect(lockHeld, isFalse);
+    },
+  );
+
+  test('a listener can close a newly published session', () async {
+    final runtime = FakeWorkspaceRuntime();
+    var lockHeld = false;
+    var notifications = 0;
+    var disposed = false;
+    Future<void>? closing;
+    final manager = TerminalSessionManager(
+      setWakelock: (enable) async => lockHeld = enable,
+    );
+    addTearDown(() {
+      if (!disposed) manager.dispose();
+    });
+    manager.addListener(() {
+      notifications += 1;
+      if (closing != null || manager.sessions.isEmpty) return;
+      closing = manager.close(manager.sessions.single.id);
+    });
+
+    final opening = manager.open(
+      runtime: runtime,
+      mounts: const [],
+      cwd: '/workspace',
+      initialCommand: 'should-not-run',
+    );
+    final rejected = expectLater(opening, throwsStateError);
+    await flush();
+    expect(closing, isNotNull);
+    await closing!;
+    await rejected;
+
+    expect(runtime.lastPty!.closed, isTrue);
+    expect(runtime.lastPty!.writtenBytes, isEmpty);
+    expect(manager.sessions, isEmpty);
+    expect(lockHeld, isFalse);
+    expect(notifications, 2);
+
+    manager.dispose();
+    disposed = true;
+    await flush();
+    expect(manager.sessions, isEmpty);
+    expect(notifications, 2);
+    expect(lockHeld, isFalse);
+  });
+
+  test(
+    'output cancellation failures do not interrupt terminal cleanup',
+    () async {
+      final runtime = FakeWorkspaceRuntime();
+      final locks = <bool>[];
+      final manager = managerWithLock(locks.add);
+      addTearDown(manager.dispose);
+      await manager.open(runtime: runtime, mounts: const [], cwd: '/one');
+      await manager.open(runtime: runtime, mounts: const [], cwd: '/two');
+      for (final pty in runtime.ptys) {
+        pty.onOutputCancel = () async => throw StateError('cancel failed');
+      }
+      await manager.closeAll();
+      expect(runtime.ptys.every((pty) => pty.closed), isTrue);
+      expect(locks, [true, false]);
+      expect(manager.sessions, isEmpty);
+    },
+  );
+
+  test('an older lock completion cannot disable a newly opened tab', () async {
+    final runtime = FakeWorkspaceRuntime();
+    final firstEnable = Completer<void>();
+    final firstDisable = Completer<void>();
+    final applied = <bool>[];
+    var lockHeld = false;
+    var enableCalls = 0;
+    var disableCalls = 0;
+    final manager = TerminalSessionManager(
+      setWakelock: (enable) async {
+        applied.add(enable);
+        if (enable) {
+          enableCalls += 1;
+          if (enableCalls == 1) await firstEnable.future;
+        } else {
+          disableCalls += 1;
+          if (disableCalls == 1) await firstDisable.future;
+        }
+        lockHeld = enable;
+      },
+    );
+    addTearDown(() {
+      if (!firstEnable.isCompleted) firstEnable.complete();
+      if (!firstDisable.isCompleted) firstDisable.complete();
+      manager.dispose();
+    });
+    final firstOpen = manager.open(
+      runtime: runtime,
+      mounts: const [],
+      cwd: '/one',
+    );
+    final firstClosed = expectLater(firstOpen, throwsStateError);
+    await flush();
+    final firstClose = manager.close(manager.sessions.single.id);
+    await flush();
+    await manager.open(runtime: runtime, mounts: const [], cwd: '/two');
+    firstDisable.complete();
+    await firstClose;
+    await flush();
+    expect(applied.last, isTrue);
+    expect(lockHeld, isTrue);
+    expect(manager.sessions.single.cwd, '/two');
+    firstEnable.complete();
+    await firstClosed;
+    expect(lockHeld, isTrue);
+  });
+
   test('Osc1337Interceptor holds trailing ESC across chunks', () {
     final urls = <Uri>[];
     final interceptor = Osc1337Interceptor(onUrl: urls.add);

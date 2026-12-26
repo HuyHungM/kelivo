@@ -1,6 +1,3 @@
-import '../services/media/fal_model_catalog.dart';
-import '../services/media/replicate_models.dart';
-import '../services/media/modelscope_models.dart';
 import '../models/image_upload_quality.dart';
 export '../models/image_upload_quality.dart';
 import '../models/attachment_retention.dart';
@@ -56,6 +53,9 @@ import '../models/reasoning_request.dart';
 import '../services/model_spec/model_list_metadata_cache.dart';
 import '../services/model_spec/model_spec_resolver.dart';
 import '../services/model_spec/ollama_model_service.dart';
+import '../services/media/fal_model_catalog.dart';
+import '../services/media/modelscope_models.dart';
+import '../services/media/replicate_models.dart';
 import '../../utils/provider_grouping_logic.dart';
 import '../../utils/brand_assets.dart';
 import '../../utils/image_compressor.dart';
@@ -72,26 +72,9 @@ import '../../theme/chat_bubble_style.dart';
 import '../models/tool_schema_override.dart';
 import '../models/translation_language.dart';
 import '../services/app_exit_flush.dart';
-import '../services/linux_window_service.dart';
 import '../services/provider_balance_refresh.dart';
 import '../services/usage/usage_recorder.dart';
 import '../utils/model_cost.dart';
-import '../../desktop/desktop_startup_service.dart';
-
-// Desktop: topic list position
-enum DesktopTopicPosition { left, right }
-
-// Desktop: send message shortcut
-enum DesktopSendShortcut { enter, ctrlEnter }
-
-// Desktop: message navigation buttons visibility mode
-enum DesktopMessageNavButtonsMode {
-  always,
-  scroll,
-  hover,
-  scrollAndHover,
-  never,
-}
 
 // Mobile: message navigation buttons visibility mode
 enum MobileMessageNavButtonsMode { always, scroll, never }
@@ -122,10 +105,21 @@ class SettingsProvider extends ChangeNotifier {
       'provider_ungrouped_position_v1'; // display index among groups
   static const String providerUngroupedGroupKey = '__ungrouped__';
   static const List<String> _builtInProviderKeysInOrder = [
+    'OpenRouter',
+    'OpenCode Free',
+    openCodeZenProviderId,
+    nousProviderId,
+  ];
+  static const Set<String> _builtInProviderKeys = {
+    ..._builtInProviderKeysInOrder,
+  };
+  // Built-ins and auto-spawned presets retired from this fork. Custom providers
+  // use prefixed keys (e.g. 'OpenAI <name>'), so exact matches only drop the
+  // old built-in configs.
+  static const Set<String> _removedProviderKeys = {
     'OpenAI',
     'Gemini',
     'STA1N API',
-    'OpenRouter',
     'KelivoIN',
     '10dian-API',
     'Sean AI',
@@ -146,9 +140,10 @@ class SettingsProvider extends ChangeNotifier {
     'Grok',
     'ByteDance',
     'fal',
-  ];
-  static const Set<String> _builtInProviderKeys = {
-    ..._builtInProviderKeysInOrder,
+    'Replicate',
+    'ModelScope',
+    'BytePlus',
+    'Tensdaq',
   };
   static bool isBuiltInProvider(String key) =>
       _builtInProviderKeys.contains(key);
@@ -306,8 +301,6 @@ class SettingsProvider extends ChangeNotifier {
   static const String _chatEditAssistantKeepThinkingToolCardsKey =
       'chat_edit_assistant_keep_thinking_tool_cards_v1';
   static const String _displayShowMessageNavKey = 'display_show_message_nav_v1';
-  static const String _displayDesktopMessageNavButtonsModeKey =
-      'display_desktop_message_nav_buttons_mode_v1';
   static const String _displayMobileMessageNavButtonsModeKey =
       'display_mobile_message_nav_buttons_mode_v1';
   static const String _displayUseNewAssistantAvatarUxKey =
@@ -351,9 +344,6 @@ class SettingsProvider extends ChangeNotifier {
       'display_long_paste_as_file_threshold_v1';
   static const String _textAttachmentLimitMiBKey =
       'display_text_attachment_limit_mib_v1';
-  static const String _desktopSendShortcutKey = 'desktop_send_shortcut_v1';
-  static const String _displayDesktopFullWidthChatKey =
-      'display_desktop_full_width_chat_v1';
   static const String _displayChatFontScaleKey = 'display_chat_font_scale_v1';
   static const String _displayAutoScrollEnabledKey =
       'display_auto_scroll_enabled_v1';
@@ -402,12 +392,6 @@ class SettingsProvider extends ChangeNotifier {
       'display_collapse_long_user_messages_v1';
   static const String _displayCollapseLongUserMessageCharsKey =
       'display_collapse_long_user_message_chars_v1';
-  static const String _displayDesktopAutoSwitchTopicsKey =
-      'display_desktop_auto_switch_topics_v1';
-  static const String _displayDesktopShowTrayKey =
-      'display_desktop_show_tray_v1';
-  static const String _displayDesktopMinimizeToTrayOnCloseKey =
-      'display_desktop_minimize_to_tray_on_close_v1';
   static const String _displayUsePureBackgroundKey =
       'display_use_pure_background_v1';
   static const String _displayUseLayeredSurfacesKey =
@@ -446,8 +430,6 @@ class SettingsProvider extends ChangeNotifier {
   static const String _logAutoDeleteDaysKey = 'log_auto_delete_days_v1';
   static const String _logMaxSizeMBKey = 'log_max_size_mb_v1';
   static const String _appLaunchCountKey = 'app_launch_count_v1';
-  // Desktop topic panel placement + right sidebar open state
-  static const String _desktopTopicPositionKey = 'desktop_topic_position_v1';
   static const String _mobileBackgroundKey = 'mobile_background_settings_v1';
   // Fonts
   static const String _displayAppFontFamilyKey = 'display_app_font_family_v1';
@@ -511,10 +493,6 @@ class SettingsProvider extends ChangeNotifier {
   static const String _ttsTextSelectionModeKey = 'tts_text_selection_mode_v1';
   static const String _asrServicesKey = 'asr_services_v1';
   static const String _asrSelectedServiceIdKey = 'asr_selected_service_id_v1';
-  // Desktop UI
-  static const String _desktopSidebarWidthKey = 'desktop_sidebar_width_v1';
-  static const String _desktopSidebarOpenKey = 'desktop_sidebar_open_v1';
-
   // ===== Network TTS services =====
   List<TtsServiceOptions> _ttsServices = const <TtsServiceOptions>[];
   String? _selectedTtsServiceId; // null => use System TTS
@@ -654,23 +632,17 @@ class SettingsProvider extends ChangeNotifier {
   bool get assistantBubbleSplitParagraphs =>
       assistantBubbleLayoutEnabled && _assistantBubbleSplitParagraphs;
 
-  // Desktop UI persisted state
-  double _desktopSidebarWidth = 240;
-  bool _desktopSidebarOpen = true;
-  double get desktopSidebarWidth => _desktopSidebarWidth;
-  bool get desktopSidebarOpen => _desktopSidebarOpen;
-
-  // Desktop: topic list position (left or right) and right sidebar open state
-  DesktopTopicPosition _desktopTopicPosition = DesktopTopicPosition.left;
-  DesktopTopicPosition get desktopTopicPosition => _desktopTopicPosition;
-  bool get desktopTopicsOnRight =>
-      _desktopTopicPosition == DesktopTopicPosition.right;
-
   Map<String, ProviderConfig> _providerConfigs = {};
   int _pendingProviderSaves = 0;
   final _failedProviderSaves = <String, ProviderConfig>{};
   Map<String, ProviderConfig> get providerConfigs =>
       Map.unmodifiable(_providerConfigs);
+
+  String _encodeProviderConfigs() => jsonEncode({
+    for (final entry in _providerConfigs.entries)
+      entry.key: entry.value._storedJson(),
+  });
+
   static const _defaultBalanceRefreshOnReply = true;
   int _balanceRefreshInterval = 0;
   bool _balanceRefreshOnReply = _defaultBalanceRefreshOnReply;
@@ -688,6 +660,7 @@ class SettingsProvider extends ChangeNotifier {
       config.balanceRefreshOnReply ?? _balanceRefreshOnReply;
 
   void refreshBalanceAfterReply(String providerKey) {
+    if (_disposed) return;
     final config = getProviderConfig(providerKey);
     if (config.enabled &&
         config.balanceEnabled == true &&
@@ -829,6 +802,12 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   final BusinessPreferences _preferences;
+  bool _disposed = false;
+  bool get isDisposed => _disposed;
+  void _notifyBackupListeners() {
+    if (!_disposed) notifyListeners();
+  }
+
   final Future<void> Function(String providerKey)? onProviderModelsRetired;
   late final Future<void> _loaded;
   Future<void> get loaded => _loaded;
@@ -836,9 +815,11 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> _load() async {
     final prefs = _preferences;
     await prefs.load();
+    if (_disposed) return;
     final localPreferences = await SharedPreferences.getInstance();
     await OllamaModelService.instance.ensureLoaded();
     await ModelListMetadataCache.instance.ensureLoaded();
+    if (_disposed) return;
     _providersOrder = prefs.getStringList(_providersOrderKey) ?? [];
     final m = prefs.getString(_themeModeKey);
     switch (m) {
@@ -864,8 +845,12 @@ class SettingsProvider extends ChangeNotifier {
       try {
         final raw = jsonDecode(cfgStr) as Map<String, dynamic>;
         _providerConfigs = raw.map(
-          (k, v) =>
-              MapEntry(k, ProviderConfig.fromJson(v as Map<String, dynamic>)),
+          (key, value) => MapEntry(
+            key,
+            ProviderConfig.fromJson(
+              value as Map<String, dynamic>,
+            )._forStoredKey(key, value),
+          ),
         );
       } catch (e, st) {
         assert(() {
@@ -928,6 +913,7 @@ class SettingsProvider extends ChangeNotifier {
       );
       if (_collapsedModelSelectorGroups.length != folded.length) {
         await _persistCollapsedModelSelectorGroups();
+        if (_disposed) return;
       }
     }
     // load pinned models
@@ -1099,6 +1085,7 @@ class SettingsProvider extends ChangeNotifier {
         _compressionDefaultsKey,
         jsonEncode(_compressionDefaults.toJson(includeMode: false)),
       );
+      if (_disposed) return;
     }
     // learning mode
     _learningModeEnabled = prefs.getBool(_learningModeEnabledKey) ?? false;
@@ -1214,8 +1201,6 @@ class SettingsProvider extends ChangeNotifier {
             .clamp(minMemoryInjectionMaxItems, maxMemoryInjectionMaxItems);
 
     // display settings
-    _desktopFullWidthChat =
-        prefs.getBool(_displayDesktopFullWidthChatKey) ?? false;
     _showUserAvatar = prefs.getBool(_displayShowUserAvatarKey) ?? true;
     _showModelIcon = prefs.getBool(_displayShowModelIconKey) ?? true;
     _showModelNameTimestamp =
@@ -1299,10 +1284,6 @@ class SettingsProvider extends ChangeNotifier {
       prefs.getString(_displayMobileMessageNavButtonsModeKey),
       legacyEnabled: _showMessageNavButtons,
     );
-    _desktopMessageNavButtonsMode = _parseDesktopMessageNavButtonsMode(
-      prefs.getString(_displayDesktopMessageNavButtonsModeKey),
-      legacyEnabled: _showMessageNavButtons,
-    );
     _useNewAssistantAvatarUx =
         prefs.getBool(_displayUseNewAssistantAvatarUxKey) ?? false;
     _showProviderInModelCapsule =
@@ -1338,10 +1319,6 @@ class SettingsProvider extends ChangeNotifier {
     );
     _mediaEntrySeen =
         prefs.getBool(BusinessKeyRegistry.mediaEntrySeenKey) ?? false;
-    _desktopRailEntries = decodeSidebarEntries(
-      prefs.getString(BusinessKeyRegistry.desktopRailEntriesKey),
-      defaultDesktopSidebarEntries,
-    );
     _showSidebarCustomizeInMore =
         prefs.getBool(BusinessKeyRegistry.mobileSidebarShowCustomizeKey) ??
         true;
@@ -1357,11 +1334,14 @@ class SettingsProvider extends ChangeNotifier {
         false;
     _requestLogEnabled = prefs.getBool(_requestLogEnabledKey) ?? true;
     await RequestLogger.setEnabled(_requestLogEnabled);
+    if (_disposed) return;
     _contextLogEnabled = prefs.getBool(_contextLogEnabledKey) ?? true;
     await ContextLogger.setEnabled(_contextLogEnabled);
+    if (_disposed) return;
     _flutterLogEnabled =
         localPreferences.getBool(_flutterLogEnabledKey) ?? false;
     await FlutterLogger.setEnabled(_flutterLogEnabled);
+    if (_disposed) return;
     _logSaveOutput = prefs.getBool(_logSaveOutputKey) ?? false;
     RequestLogger.saveOutput = _logSaveOutput;
     _logElideLargePayloads = prefs.getBool(_logElideLargePayloadsKey) ?? true;
@@ -1381,14 +1361,8 @@ class SettingsProvider extends ChangeNotifier {
     _newChatOnAssistantSwitch =
         prefs.getBool(_displayNewChatOnAssistantSwitchKey) ?? false;
     _newChatAfterDelete = prefs.getBool(_displayNewChatAfterDeleteKey) ?? false;
-    // Enter to send on mobile: iOS defaults to true, Android defaults to false
-    final enterToSendPref = prefs.getBool(_displayEnterToSendOnMobileKey);
-    if (enterToSendPref == null) {
-      _enterToSendOnMobile = Platform.isIOS;
-      await prefs.setBool(_displayEnterToSendOnMobileKey, _enterToSendOnMobile);
-    } else {
-      _enterToSendOnMobile = enterToSendPref;
-    }
+    _enterToSendOnMobile =
+        prefs.getBool(_displayEnterToSendOnMobileKey) ?? false;
     _longPasteAsFile = prefs.getBool(_displayLongPasteAsFileKey) ?? true;
     final limitMiB = prefs.get(_textAttachmentLimitMiBKey);
     _textAttachmentLimitMiB =
@@ -1399,16 +1373,6 @@ class SettingsProvider extends ChangeNotifier {
         (prefs.getInt(_displayLongPasteAsFileThresholdKey) ??
                 defaultLongPasteAsFileThreshold)
             .clamp(minLongPasteAsFileThreshold, maxLongPasteAsFileThreshold);
-    // Desktop send shortcut: Enter (default) or Ctrl/Cmd+Enter
-    final sendShortcutStr = prefs.getString(_desktopSendShortcutKey);
-    switch (sendShortcutStr) {
-      case 'ctrlEnter':
-        _desktopSendShortcut = DesktopSendShortcut.ctrlEnter;
-        break;
-      case 'enter':
-      default:
-        _desktopSendShortcut = DesktopSendShortcut.enter;
-    }
     _chatFontScale =
         (localPreferences.getDouble(_displayChatFontScaleKey) ?? 1.0).clamp(
           0.5,
@@ -1428,15 +1392,7 @@ class SettingsProvider extends ChangeNotifier {
         (prefs.getDouble(_displayChatInputBackgroundOpacityDarkKey) ??
                 defaultChatInputBackgroundOpacityDark)
             .clamp(0.0, 1.0);
-    final pureBgPref = prefs.getBool(_displayUsePureBackgroundKey);
-    if (pureBgPref == null) {
-      final isDesktop =
-          Platform.isMacOS || Platform.isWindows || Platform.isLinux;
-      _usePureBackground = isDesktop;
-      await prefs.setBool(_displayUsePureBackgroundKey, _usePureBackground);
-    } else {
-      _usePureBackground = pureBgPref;
-    }
+    _usePureBackground = prefs.getBool(_displayUsePureBackgroundKey) ?? false;
     _useLayeredSurfaces = prefs.getBool(_displayUseLayeredSurfacesKey) ?? false;
     _useLayeredSheetTiles =
         prefs.getBool(_displayUseLayeredSheetTilesKey) ?? false;
@@ -1498,63 +1454,6 @@ class SettingsProvider extends ChangeNotifier {
               minCollapseLongUserMessageChars,
               maxCollapseLongUserMessageChars,
             );
-    _desktopAutoSwitchTopics =
-        prefs.getBool(_displayDesktopAutoSwitchTopicsKey) ?? false;
-    _macosDockIconFollowsAppearance =
-        localPreferences.getBool(
-          BusinessKeyRegistry.macosDockIconFollowsAppearanceKey,
-        ) ??
-        false;
-    _linuxHideTitleBar =
-        LinuxWindowService.isSupported &&
-        (localPreferences.getBool(LinuxWindowService.hideTitleBarKey) ?? false);
-    _desktopShowWindowPinButton =
-        localPreferences.getBool(
-          BusinessKeyRegistry.desktopShowWindowPinButtonKey,
-        ) ??
-        false;
-
-    _desktopAutostartHidden = await DesktopStartupService.readHidden();
-
-    // Desktop: tray settings (default enabled on desktop platforms)
-    final trayPref = prefs.getBool(_displayDesktopShowTrayKey);
-    if (trayPref == null) {
-      final isDesktop =
-          Platform.isMacOS || Platform.isWindows || Platform.isLinux;
-      _desktopShowTray = isDesktop;
-      await prefs.setBool(_displayDesktopShowTrayKey, _desktopShowTray);
-    } else {
-      _desktopShowTray = trayPref;
-    }
-    final minimizeTrayPref = prefs.getBool(
-      _displayDesktopMinimizeToTrayOnCloseKey,
-    );
-    if (minimizeTrayPref == null) {
-      _desktopMinimizeToTrayOnClose = _desktopShowTray;
-      await prefs.setBool(
-        _displayDesktopMinimizeToTrayOnCloseKey,
-        _desktopMinimizeToTrayOnClose,
-      );
-    } else {
-      // Enforce invariant: cannot minimize to tray if tray is hidden.
-      _desktopMinimizeToTrayOnClose = minimizeTrayPref && _desktopShowTray;
-      if (minimizeTrayPref && !_desktopShowTray) {
-        await prefs.setBool(
-          _displayDesktopMinimizeToTrayOnCloseKey,
-          _desktopMinimizeToTrayOnClose,
-        );
-      }
-    }
-    // desktop: topic panel placement + right sidebar open state
-    final topicPos = prefs.getString(_desktopTopicPositionKey);
-    switch (topicPos) {
-      case 'right':
-        _desktopTopicPosition = DesktopTopicPosition.right;
-        break;
-      case 'left':
-      default:
-        _desktopTopicPosition = DesktopTopicPosition.left;
-    }
     // Chat message background style (default | frosted | solid)
     final bgStyleStr =
         prefs.getString(_displayChatMessageBackgroundStyleKey) ?? 'default';
@@ -1632,14 +1531,12 @@ class SettingsProvider extends ChangeNotifier {
     );
     _mobileAssistantDetailOutlineEnabled =
         prefs.getBool(_mobileAssistantDetailOutlineEnabledKey) ?? false;
-    // desktop UI
-    _desktopSidebarWidth = prefs.getDouble(_desktopSidebarWidthKey) ?? 300;
-    _desktopSidebarOpen = prefs.getBool(_desktopSidebarOpenKey) ?? true;
     // Load app locale; default to follow system on first launch
     final storedAppLocale = prefs.get(_appLocaleKey);
     _appLocaleTag = _readAppLocaleTag(prefs);
     if (storedAppLocale != _appLocaleTag) {
       await prefs.setString(_appLocaleKey, 'system');
+      if (_disposed) return;
     }
 
     final backgroundJson = prefs.getString(_mobileBackgroundKey);
@@ -1697,6 +1594,7 @@ class SettingsProvider extends ChangeNotifier {
     if (bypass == null) {
       _globalProxyBypass = _defaultGlobalProxyBypassRules;
       await prefs.setString(_globalProxyBypassKey, _globalProxyBypass);
+      if (_disposed) return;
     } else {
       _globalProxyBypass = bypass;
     }
@@ -1743,6 +1641,7 @@ class SettingsProvider extends ChangeNotifier {
     }
     if (migratedTtsServices != null) {
       await prefs.setString(_ttsServicesKey, migratedTtsServices);
+      if (_disposed) return;
     }
     final storedTtsId = prefs.getString(_ttsSelectedServiceIdKey);
     if (storedTtsId != null) {
@@ -1759,6 +1658,7 @@ class SettingsProvider extends ChangeNotifier {
     }
     await _persistSelectedTtsServiceId(prefs);
     await prefs.remove(_ttsSelectedKey);
+    if (_disposed) return;
     _ttsAutoPlayAssistantReplies =
         prefs.getBool(_ttsAutoPlayAssistantRepliesKey) ?? false;
     _ttsTextSelectionMode = TtsTextSelectionModeStorage.fromStorageValue(
@@ -1798,91 +1698,90 @@ class SettingsProvider extends ChangeNotifier {
     }
     _backupEncryptionEnabled =
         prefs.getBool(_backupEncryptionEnabledKey) ?? false;
-    if (_providerConfigs.isEmpty) {
-      // Seed a couple of sensible defaults on first launch, but do not recreate
-      // providers implicitly during later reads (e.g., when switching chats).
-      ensureProviderConfig('KelivoIN', defaultName: 'KelivoIN');
-      ensureProviderConfig('SiliconFlow', defaultName: 'SiliconFlow');
-      ensureProviderConfig('AIhubmix', defaultName: 'AIhubmix');
+    // Drop retired built-in configs (and the presets they spawned). Custom
+    // providers have prefixed keys and are kept as-is.
+    var providersChanged = false;
+    for (final key in _removedProviderKeys) {
+      if (_disposed) return;
+      await onProviderModelsRetired?.call(key);
+      if (_disposed) return;
+      await clearSelectionsForProvider(key);
+      if (_disposed) return;
+      await ModelListMetadataCache.instance.clearProvider(key);
+      final removed = _providerConfigs.remove(key);
+      if (removed != null) {
+        providersChanged = true;
+        if (removed.id != key) {
+          await ModelListMetadataCache.instance.clearProvider(removed.id);
+        }
+      }
+      if (_providerGroupMap.remove(key) != null) providersChanged = true;
     }
-    if (!_providerConfigs.containsKey('Sean AI')) {
-      ensureProviderConfig('Sean AI');
-      final seededConfigs = _providerConfigs.map(
-        (key, config) => MapEntry(key, config.toJson()),
-      );
-      await prefs.setString(_providerConfigsKey, jsonEncode(seededConfigs));
+    if (_disposed) return;
+    final pinnedCount = _pinnedModels.length;
+    _pinnedModels.removeWhere(
+      (entry) => _removedProviderKeys.any((key) => entry.startsWith('$key::')),
+    );
+    if (_pinnedModels.length != pinnedCount) {
+      await prefs.setStringList(_pinnedModelsKey, _pinnedModels.toList());
     }
-
-    final kelivo = _providerConfigs['KelivoIN'];
-    final kelivoHost = Uri.tryParse(kelivo?.baseUrl ?? '')?.host.toLowerCase();
-    if (kelivo != null &&
-        (kelivoHost == 'pollinations.ai' ||
-            (kelivoHost?.endsWith('.pollinations.ai') ?? false))) {
-      // The retired service cannot be used anymore. Drop its saved credentials,
-      // models and selections before installing the current built-in provider.
-      await onProviderModelsRetired?.call('KelivoIN');
-      await removeProviderConfig('KelivoIN');
-      await setProviderConfig(
-        'KelivoIN',
-        ProviderConfig.defaultsFor(
-          'KelivoIN',
-        ).copyWith(enabled: kelivo.enabled),
+    final nextReasoning =
+        Map<String, ReasoningRequest>.from(_reasoningChoiceByModel)
+          ..removeWhere(
+            (entry, _) =>
+                _removedProviderKeys.any((key) => entry.startsWith('$key::')),
+          );
+    if (nextReasoning.length != _reasoningChoiceByModel.length) {
+      _reasoningChoiceByModel = nextReasoning;
+      await _persistReasoningChoiceByModel();
+    }
+    final nextCollapsedModelGroups = Set<String?>.of(
+      _collapsedModelSelectorGroups,
+    )..removeWhere((key) => key != null && _removedProviderKeys.contains(key));
+    if (nextCollapsedModelGroups.length !=
+        _collapsedModelSelectorGroups.length) {
+      _collapsedModelSelectorGroups = Set.unmodifiable(
+        nextCollapsedModelGroups,
       );
+      await _persistCollapsedModelSelectorGroups();
+    }
+    if (_disposed) return;
+    for (final key in _builtInProviderKeysInOrder) {
+      if (!_providerConfigs.containsKey(key)) {
+        ensureProviderConfig(key, defaultName: key);
+        providersChanged = true;
+      }
+    }
+    if (providersChanged) {
+      await prefs.setMany({
+        _providerConfigsKey: _encodeProviderConfigs(),
+        _providerGroupMapKey: jsonEncode(_providerGroupMap),
+      });
     }
 
     // kick off a one-time connectivity test for services (exclude local Bing)
+    if (_disposed) return;
     if (_searchAutoTestOnLaunch) {
       _initSearchConnectivityTests();
     }
 
     await _reloadLocalFontsIfAny();
+    if (_disposed) return;
 
     // Final cleanup pass for provider order + grouping state (best-effort).
     // Startup and reordering persisted some unused presets. Keep customized
     // providers and any that the user assigned to a group.
-    var removedUnusedPreset = false;
-    for (final key in const [
-      'Replicate',
-      'ModelScope',
-      'BytePlus',
-      'Tensdaq',
-    ]) {
-      final saved = _providerConfigs[key];
-      if (saved == null || _providerGroupMap.containsKey(key)) continue;
-      var preset = ProviderConfig.defaultsFor(key);
-      if (key == 'Tensdaq') {
-        // The old preset was enabled even with no key or models.
-        preset = preset.copyWith(
-          enabled: saved.enabled,
-          baseUrl: 'https://tensdaq-api.x-aio.com/v1',
-        );
-      }
-      if (const DeepCollectionEquality().equals(
-        saved.toJson(),
-        preset.toJson(),
-      )) {
-        _providerConfigs.remove(key);
-        removedUnusedPreset = true;
-      }
-    }
-    if (removedUnusedPreset) {
-      await prefs.setString(_providerConfigsKey, jsonEncode(_providerConfigs));
-    }
     if (_cleanupProviderOrderAndGrouping()) {
       try {
-        await prefs.setStringList(_providersOrderKey, _providersOrder);
-        await prefs.setString(
-          _providerGroupMapKey,
-          jsonEncode(_providerGroupMap),
-        );
-        await prefs.setString(
-          _providerGroupCollapsedKey,
-          jsonEncode(_providerGroupCollapsed),
-        );
+        await prefs.setMany({
+          _providersOrderKey: _providersOrder,
+          _providerGroupMapKey: jsonEncode(_providerGroupMap),
+          _providerGroupCollapsedKey: jsonEncode(_providerGroupCollapsed),
+        });
       } catch (_) {}
     }
 
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> setGlobalProxyEnabled(bool v) async {
@@ -2566,36 +2465,6 @@ class SettingsProvider extends ChangeNotifier {
         bytes[3] == 0x00;
   }
 
-  // ===== Desktop UI setters =====
-  Future<void> setDesktopSidebarWidth(double width) async {
-    final w = width.clamp(200.0, 640.0).toDouble();
-    if ((w - _desktopSidebarWidth).abs() < 0.5) return;
-    _desktopSidebarWidth = w;
-    notifyListeners();
-    final prefs = _preferences;
-    await prefs.setDouble(_desktopSidebarWidthKey, _desktopSidebarWidth);
-  }
-
-  Future<void> setDesktopSidebarOpen(bool open) async {
-    if (_desktopSidebarOpen == open) return;
-    _desktopSidebarOpen = open;
-    notifyListeners();
-    final prefs = _preferences;
-    await prefs.setBool(_desktopSidebarOpenKey, _desktopSidebarOpen);
-  }
-
-  // Desktop: topic panel placement (left/right)
-  Future<void> setDesktopTopicPosition(DesktopTopicPosition pos) async {
-    if (_desktopTopicPosition == pos) return;
-    _desktopTopicPosition = pos;
-    notifyListeners();
-    final prefs = _preferences;
-    final v = (pos == DesktopTopicPosition.right) ? 'right' : 'left';
-    await prefs.setString(_desktopTopicPositionKey, v);
-  }
-
-  // Desktop: right sidebar visible state
-
   // ===== App locale (UI language) =====
   String? _appLocaleTag;
   static String _readAppLocaleTag(BusinessPreferences preferences) {
@@ -2688,7 +2557,6 @@ class SettingsProvider extends ChangeNotifier {
     await _preferences.runExclusiveMutation(() async {
       if (_preferences.getBool(_purgeKey) == true &&
           !backupPasswordRemembered) {
-        await backupPasswordStore.requireUnlocked();
         await _finishPasswordRemoval();
       }
     });
@@ -2715,39 +2583,23 @@ class SettingsProvider extends ChangeNotifier {
     final newConsent = !backupPasswordRemembered;
     final pending = _preferences.getBool(_purgeKey) == true;
     if (newConsent && !pending) await _preferences.setBool(_purgeKey, true);
-    try {
-      String? stored;
-      var missing = newConsent;
-      if (!newConsent) {
-        try {
-          stored = await backupPasswordStore.read();
-          missing = stored == null;
-        } on BackupKeychainUnavailable {
-          // An explicit save can authorize a write where a silent read failed.
-          // Keep using the existing credential's location in that case.
-        }
+    String? stored;
+    if (!newConsent) {
+      try {
+        stored = await backupPasswordStore.read();
+      } on BackupKeychainUnavailable {
+        // A failed read must not discard a consent change or a valid verifier.
       }
-      if (stored != password) {
-        await backupPasswordStore.remember(
-          password,
-          newConsent: missing,
-          previousRemovalPending: pending,
-        );
-      }
-    } on BackupMacKeychainAccessError catch (error) {
-      if (newConsent &&
-          !pending &&
-          error.reason == MacBackupAuthorization.cancelled) {
-        await _preferences.remove(_purgeKey);
-      }
-      rethrow;
+    }
+    if (stored != password) {
+      await backupPasswordStore.remember(password);
     }
     await _preferences.setMany({
       consentKey: true,
       _purgeKey: false,
       _verifierKey: verifier,
     });
-    _backupEncryptionPassword = password;
+    if (!_disposed) _backupEncryptionPassword = password;
   }
 
   Future<void> rememberBackupPassword(String password) async {
@@ -2756,7 +2608,7 @@ class SettingsProvider extends ChangeNotifier {
         .runExclusiveMutation(
           () => _rememberBackupPassword(password, _manualRememberKey),
         )
-        .whenComplete(notifyListeners);
+        .whenComplete(_notifyBackupListeners);
   }
 
   Future<void> _forgetBackupPassword({required bool disableAutomatic}) async {
@@ -2767,7 +2619,7 @@ class SettingsProvider extends ChangeNotifier {
       if (disableAutomatic) autoBackupEnabledKey: false,
       if (purge) _purgeKey: true,
     });
-    _backupEncryptionPassword = null;
+    if (!_disposed) _backupEncryptionPassword = null;
     if (purge) await _finishPasswordRemoval();
   }
 
@@ -2778,7 +2630,7 @@ class SettingsProvider extends ChangeNotifier {
           () =>
               _forgetBackupPassword(disableAutomatic: _backupEncryptionEnabled),
         )
-        .whenComplete(notifyListeners);
+        .whenComplete(_notifyBackupListeners);
   }
 
   Future<void> setAutomaticBackup(bool value, {String? password}) async {
@@ -2794,10 +2646,12 @@ class SettingsProvider extends ChangeNotifier {
             await _forgetBackupPassword(disableAutomatic: true);
           } else {
             await _preferences.setBool(autoBackupEnabledKey, value);
-            if (!value && !_rememberForManual) _backupEncryptionPassword = null;
+            if (!value && !_rememberForManual && !_disposed) {
+              _backupEncryptionPassword = null;
+            }
           }
         })
-        .whenComplete(notifyListeners);
+        .whenComplete(_notifyBackupListeners);
   }
 
   Future<void> setBackupEncryptionPassword(String? password) async {
@@ -2819,12 +2673,6 @@ class SettingsProvider extends ChangeNotifier {
             try {
               await backupPasswordStore.remember(password);
             } on BackupKeychainUnavailable catch (error) {
-              // A dismissed native authorization dialog did not change the
-              // existing item. Keep the working password and its verifier.
-              if (error is BackupMacKeychainAccessError &&
-                  error.reason == MacBackupAuthorization.cancelled) {
-                rethrow;
-              }
               failedWrite = error;
             }
           }
@@ -2841,8 +2689,10 @@ class SettingsProvider extends ChangeNotifier {
               autoBackupEnabledKey: false,
             if (purge) _purgeKey: true,
           });
-          _backupEncryptionEnabled = enabled;
-          _backupEncryptionPassword = failedWrite == null ? password : null;
+          if (!_disposed) {
+            _backupEncryptionEnabled = enabled;
+            _backupEncryptionPassword = failedWrite == null ? password : null;
+          }
           if (purge) {
             try {
               await _finishPasswordRemoval();
@@ -2853,7 +2703,7 @@ class SettingsProvider extends ChangeNotifier {
           }
           if (failedWrite != null) throw failedWrite;
         })
-        .whenComplete(notifyListeners);
+        .whenComplete(_notifyBackupListeners);
   }
 
   Future<String?> automaticBackupPassword() async {
@@ -2871,7 +2721,7 @@ class SettingsProvider extends ChangeNotifier {
       throw const BackupKeychainUnavailable();
     }
     if (_backupEncryptionPassword != password) await _verifyPassword(password);
-    _backupEncryptionPassword = password;
+    if (!_disposed) _backupEncryptionPassword = password;
     return password;
   }
 
@@ -2900,7 +2750,7 @@ class SettingsProvider extends ChangeNotifier {
         throw const BackupCancelledException();
       }
       await _verifyPassword(password);
-      _backupEncryptionPassword = password;
+      if (!_disposed) _backupEncryptionPassword = password;
       return password;
     });
   }
@@ -2970,7 +2820,7 @@ class SettingsProvider extends ChangeNotifier {
         if (s3 != null) _s3ConfigKey: s3(current.s3).toJsonString(),
       });
     });
-    notifyListeners();
+    _notifyBackupListeners();
     try {
       await write;
     } catch (_) {
@@ -2979,7 +2829,7 @@ class SettingsProvider extends ChangeNotifier {
     } finally {
       if (webDav != null) _webDavWrites--;
       if (s3 != null) _s3Writes--;
-      notifyListeners();
+      _notifyBackupListeners();
     }
   }
 
@@ -3011,7 +2861,7 @@ class SettingsProvider extends ChangeNotifier {
     } catch (_) {
       _searchConnection[s.id] = false;
     }
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   void setSearchConnection(String id, bool? value) {
@@ -3033,10 +2883,7 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
     final prefs = _preferences;
     if (seededBuiltIn) {
-      final configs = _providerConfigs.map(
-        (key, config) => MapEntry(key, config.toJson()),
-      );
-      await prefs.setString(_providerConfigsKey, jsonEncode(configs));
+      await prefs.setString(_providerConfigsKey, _encodeProviderConfigs());
     }
     await prefs.setStringList(_providersOrderKey, _providersOrder);
   }
@@ -3068,23 +2915,9 @@ class SettingsProvider extends ChangeNotifier {
       ..._builtInProviderKeysInOrder,
       ..._providerConfigs.keys.where((k) => !_builtInProviderKeys.contains(k)),
     ];
-    int after(String key) {
-      final index = nextOrder.indexOf(key);
-      return index < 0 ? nextOrder.length : index + 1;
-    }
-
     for (final k in mergedDefault) {
       if (knownKeys.contains(k) && seen.add(k)) {
-        final index = switch (k) {
-          'Sean AI' => after('10dian-API'),
-          'LAYSO AI' when seen.contains('x6.ai') => nextOrder.indexOf('x6.ai'),
-          'LAYSO AI' => after('AIhubmix'),
-          'x6.ai' => after('LAYSO AI'),
-          'Mumu API' => after('随想AI中转站'),
-          '芯云' => after('Mumu API'),
-          _ => nextOrder.length,
-        };
-        nextOrder.insert(index, k);
+        nextOrder.add(k);
         changed = true;
       }
     }
@@ -3830,6 +3663,7 @@ class SettingsProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     unawaited(_mediaBalanceSubscription?.cancel());
     _balanceRefresh?.dispose();
     _backupEncryptionPassword = null;
@@ -3960,13 +3794,41 @@ class SettingsProvider extends ChangeNotifier {
     }
   }
 
+  Map<String, dynamic> _savedProviderConfigs() =>
+      jsonDecode(_preferences.getString(_providerConfigsKey) ?? '{}')
+          as Map<String, dynamic>;
+
+  // A failed write can remain visible until all overlapping provider saves settle.
+  bool hasPendingProviderAuth(String key) {
+    if (_pendingProviderSaves == 0) return false;
+    final config = _providerConfigs[key];
+    final row = _savedProviderConfigs()[key];
+    if (row == null || config == null) return true;
+    final saved = ProviderConfig.fromJson(row);
+    return saved.oauthProvider != config.oauthProvider ||
+        saved.baseUrl != config.baseUrl ||
+        !mapEquals(
+          saved.oauthCredentials?.toJson(),
+          config.oauthCredentials?.toJson(),
+        );
+  }
+
   Future<void> setProviderConfig(String key, ProviderConfig config) async {
+    config = config._forStoredKey(key);
+    final newNousSession =
+        config.oauthProvider == OAuthProvider.nous &&
+        config.oauthCredentials != null &&
+        config.oauthCredentials!.sessionId !=
+            _providerConfigs[key]?.oauthCredentials?.sessionId;
     _pendingProviderSaves++;
     _providerConfigs[key] = config;
-    notifyListeners();
+    if (!newNousSession) notifyListeners();
     try {
-      final map = _providerConfigs.map((k, v) => MapEntry(k, v.toJson()));
-      await _preferences.setString(_providerConfigsKey, jsonEncode(map));
+      await _preferences.setString(
+        _providerConfigsKey,
+        _encodeProviderConfigs(),
+      );
+      if (newNousSession && hasListeners) notifyListeners();
     } catch (_) {
       if (identical(_providerConfigs[key], config)) {
         _failedProviderSaves[key] = config;
@@ -3976,15 +3838,15 @@ class SettingsProvider extends ChangeNotifier {
       if (--_pendingProviderSaves == 0 && _failedProviderSaves.isNotEmpty) {
         // Each write includes all providers. A later successful write may have
         // committed an earlier edit, so use the final durable snapshot.
-        final saved =
-            jsonDecode(_preferences.getString(_providerConfigsKey) ?? '{}')
-                as Map;
+        final saved = _savedProviderConfigs();
         var restored = false;
         for (final failed in _failedProviderSaves.entries) {
           if (!identical(_providerConfigs[failed.key], failed.value)) continue;
           final entry = saved[failed.key];
           if (entry is Map<String, dynamic>) {
-            _providerConfigs[failed.key] = ProviderConfig.fromJson(entry);
+            _providerConfigs[failed.key] = ProviderConfig.fromJson(
+              entry,
+            )._forStoredKey(failed.key, entry);
           } else {
             _providerConfigs.remove(failed.key);
           }
@@ -4279,7 +4141,7 @@ class SettingsProvider extends ChangeNotifier {
       await prefs.remove(_memoryModelKey);
       changed = true;
     }
-    if (changed) notifyListeners();
+    if (changed && !_disposed) notifyListeners();
   }
 
   /// Clears global model selections that reference a specific model.
@@ -4443,8 +4305,7 @@ class SettingsProvider extends ChangeNotifier {
     }
 
     // Persist updates
-    final map = _providerConfigs.map((k, v) => MapEntry(k, v.toJson()));
-    await prefs.setString(_providerConfigsKey, jsonEncode(map));
+    await prefs.setString(_providerConfigsKey, _encodeProviderConfigs());
     await prefs.setStringList(_providersOrderKey, _providersOrder);
     await prefs.setString(_providerGroupMapKey, jsonEncode(_providerGroupMap));
     await clearMetadata;
@@ -5829,15 +5690,6 @@ Requirements:
     return assistant?.reasoning ?? ReasoningRequest.auto;
   }
 
-  bool _desktopFullWidthChat = false;
-  bool get desktopFullWidthChat => _desktopFullWidthChat;
-  Future<void> setDesktopFullWidthChat(bool value) async {
-    if (_desktopFullWidthChat == value) return;
-    _desktopFullWidthChat = value;
-    notifyListeners();
-    await _preferences.setBool(_displayDesktopFullWidthChatKey, value);
-  }
-
   // Display settings: user avatar and model icon visibility
   bool _showUserAvatar = true;
   bool get showUserAvatar => _showUserAvatar;
@@ -6407,76 +6259,6 @@ Requirements:
     await _preferences.setInt(_textAttachmentLimitMiBKey, value);
   }
 
-  // Desktop: send shortcut (Enter or Ctrl/Cmd+Enter)
-  DesktopSendShortcut _desktopSendShortcut = DesktopSendShortcut.enter;
-  DesktopSendShortcut get desktopSendShortcut => _desktopSendShortcut;
-  Future<void> setDesktopSendShortcut(DesktopSendShortcut v) async {
-    if (_desktopSendShortcut == v) return;
-    _desktopSendShortcut = v;
-    notifyListeners();
-    final prefs = _preferences;
-    final str = v == DesktopSendShortcut.ctrlEnter ? 'ctrlEnter' : 'enter';
-    await prefs.setString(_desktopSendShortcutKey, str);
-  }
-
-  // Desktop: message navigation buttons visibility mode
-  DesktopMessageNavButtonsMode _desktopMessageNavButtonsMode =
-      DesktopMessageNavButtonsMode.scroll;
-  DesktopMessageNavButtonsMode get desktopMessageNavButtonsMode =>
-      _desktopMessageNavButtonsMode;
-
-  Future<void> setDesktopMessageNavButtonsMode(
-    DesktopMessageNavButtonsMode mode,
-  ) async {
-    if (_desktopMessageNavButtonsMode == mode) return;
-    _desktopMessageNavButtonsMode = mode;
-    notifyListeners();
-    final prefs = _preferences;
-    await prefs.setString(
-      _displayDesktopMessageNavButtonsModeKey,
-      _desktopMessageNavButtonsModeToString(mode),
-    );
-  }
-
-  DesktopMessageNavButtonsMode _parseDesktopMessageNavButtonsMode(
-    String? raw, {
-    required bool legacyEnabled,
-  }) {
-    switch (raw) {
-      case 'always':
-        return DesktopMessageNavButtonsMode.always;
-      case 'scroll':
-        return DesktopMessageNavButtonsMode.scroll;
-      case 'hover':
-        return DesktopMessageNavButtonsMode.hover;
-      case 'scrollAndHover':
-        return DesktopMessageNavButtonsMode.scrollAndHover;
-      case 'never':
-        return DesktopMessageNavButtonsMode.never;
-      default:
-        return legacyEnabled
-            ? DesktopMessageNavButtonsMode.scroll
-            : DesktopMessageNavButtonsMode.never;
-    }
-  }
-
-  String _desktopMessageNavButtonsModeToString(
-    DesktopMessageNavButtonsMode mode,
-  ) {
-    switch (mode) {
-      case DesktopMessageNavButtonsMode.always:
-        return 'always';
-      case DesktopMessageNavButtonsMode.scroll:
-        return 'scroll';
-      case DesktopMessageNavButtonsMode.hover:
-        return 'hover';
-      case DesktopMessageNavButtonsMode.scrollAndHover:
-        return 'scrollAndHover';
-      case DesktopMessageNavButtonsMode.never:
-        return 'never';
-    }
-  }
-
   // Mobile: message navigation buttons visibility mode
   MobileMessageNavButtonsMode _mobileMessageNavButtonsMode =
       MobileMessageNavButtonsMode.scroll;
@@ -6895,146 +6677,6 @@ Requirements:
     await prefs.setInt(_displayCollapseLongUserMessageCharsKey, next);
   }
 
-  // Desktop-only: auto switch to Topics tab when changing assistant
-  bool _desktopAutoSwitchTopics = false;
-  bool get desktopAutoSwitchTopics => _desktopAutoSwitchTopics;
-  Future<void> setDesktopAutoSwitchTopics(bool v) async {
-    if (_desktopAutoSwitchTopics == v) return;
-    _desktopAutoSwitchTopics = v;
-    notifyListeners();
-    final prefs = _preferences;
-    await prefs.setBool(_displayDesktopAutoSwitchTopicsKey, v);
-  }
-
-  bool _desktopShowWindowPinButton = false;
-  bool get desktopShowWindowPinButton => _desktopShowWindowPinButton;
-  Future<void> setDesktopShowWindowPinButton(bool value) async {
-    if (_desktopShowWindowPinButton == value) return;
-    _desktopShowWindowPinButton = value;
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(
-      BusinessKeyRegistry.desktopShowWindowPinButtonKey,
-      value,
-    );
-  }
-
-  bool _macosDockIconFollowsAppearance = false;
-  bool get macosDockIconFollowsAppearance => _macosDockIconFollowsAppearance;
-  Future<void> setMacosDockIconFollowsAppearance(bool value) async {
-    if (_macosDockIconFollowsAppearance == value) return;
-    _macosDockIconFollowsAppearance = value;
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(
-      BusinessKeyRegistry.macosDockIconFollowsAppearanceKey,
-      value,
-    );
-  }
-
-  bool _linuxHideTitleBar = false;
-  bool get linuxHideTitleBar => _linuxHideTitleBar;
-  Future<void> setLinuxHideTitleBar(bool value) async {
-    if (!LinuxWindowService.isSupported || _linuxHideTitleBar == value) return;
-    await LinuxWindowService.setTitleBarHidden(value);
-    final localPreferences = await SharedPreferences.getInstance();
-    await localPreferences.setBool(LinuxWindowService.hideTitleBarKey, value);
-    _linuxHideTitleBar = value;
-    notifyListeners();
-  }
-
-  int _desktopStartupRevision = 0;
-  bool _desktopAutostartEnabled = false;
-  bool get desktopAutostartEnabled => _desktopAutostartEnabled;
-  bool _desktopAutostartSupported = true;
-  bool get desktopAutostartSupported => _desktopAutostartSupported;
-  bool _desktopAutostartBusy = false;
-  bool get desktopAutostartBusy => _desktopAutostartBusy;
-  bool _desktopAutostartFailed = false;
-  bool get desktopAutostartFailed => _desktopAutostartFailed;
-  bool _desktopAutostartHidden = false;
-  bool get desktopAutostartHidden => _desktopAutostartHidden;
-
-  Future<void> refreshDesktopStartup() async {
-    if (!DesktopStartupService.isDesktop || _desktopAutostartBusy) return;
-    final revision = ++_desktopStartupRevision;
-    try {
-      final state = await DesktopStartupService.readState();
-      if (revision != _desktopStartupRevision) return;
-      _desktopAutostartEnabled = state.enabled;
-      _desktopAutostartSupported = state.supported;
-      _desktopAutostartFailed = false;
-    } catch (_) {
-      if (revision != _desktopStartupRevision) return;
-      _desktopAutostartFailed = true;
-    }
-    notifyListeners();
-  }
-
-  Future<void> setDesktopAutostartEnabled(bool enabled) async {
-    if (_desktopAutostartBusy || !_desktopAutostartSupported) return;
-    _desktopStartupRevision++;
-    _desktopAutostartBusy = true;
-    notifyListeners();
-    try {
-      await DesktopStartupService.setEnabled(enabled);
-      final state = await DesktopStartupService.readState();
-      _desktopAutostartEnabled = state.enabled;
-      _desktopAutostartFailed = false;
-      if (state.enabled != enabled) {
-        throw StateError('Startup registration requires system approval');
-      }
-    } finally {
-      _desktopAutostartBusy = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> setDesktopAutostartHidden(bool hidden) async {
-    if (_desktopAutostartBusy) return;
-    final next = hidden && _desktopShowTray && _desktopAutostartEnabled;
-    await DesktopStartupService.setHidden(next);
-    _desktopAutostartHidden = next;
-    notifyListeners();
-  }
-
-  // Desktop-only: show system tray icon
-  bool _desktopShowTray = false;
-  bool get desktopShowTray => _desktopShowTray;
-  Future<void> setDesktopShowTray(bool v) async {
-    if (_desktopShowTray == v) return;
-    if (!v && _desktopAutostartHidden) {
-      await DesktopStartupService.setHidden(false);
-      _desktopAutostartHidden = false;
-    }
-    _desktopShowTray = v;
-    if (!_desktopShowTray && _desktopMinimizeToTrayOnClose) {
-      _desktopMinimizeToTrayOnClose = false;
-    }
-    notifyListeners();
-    final prefs = _preferences;
-    await prefs.setBool(_displayDesktopShowTrayKey, _desktopShowTray);
-    await prefs.setBool(
-      _displayDesktopMinimizeToTrayOnCloseKey,
-      _desktopMinimizeToTrayOnClose,
-    );
-  }
-
-  // Desktop-only: minimize to tray when closing window
-  bool _desktopMinimizeToTrayOnClose = false;
-  bool get desktopMinimizeToTrayOnClose => _desktopMinimizeToTrayOnClose;
-  Future<void> setDesktopMinimizeToTrayOnClose(bool v) async {
-    final next = _desktopShowTray ? v : false;
-    if (_desktopMinimizeToTrayOnClose == next) return;
-    _desktopMinimizeToTrayOnClose = next;
-    notifyListeners();
-    final prefs = _preferences;
-    await prefs.setBool(
-      _displayDesktopMinimizeToTrayOnCloseKey,
-      _desktopMinimizeToTrayOnClose,
-    );
-  }
-
   // Display: haptics on message generation
   bool _hapticsOnGenerate = false;
   bool get hapticsOnGenerate => _hapticsOnGenerate;
@@ -7171,21 +6813,6 @@ Requirements:
     );
   }
 
-  Map<SidebarEntry, SidebarVisibility> _desktopRailEntries =
-      defaultDesktopSidebarEntries;
-  Map<SidebarEntry, SidebarVisibility> get desktopRailEntries =>
-      _desktopRailEntries;
-  Future<void> setDesktopRailEntries(
-    Map<SidebarEntry, SidebarVisibility> entries,
-  ) async {
-    _desktopRailEntries = Map.unmodifiable(entries);
-    notifyListeners();
-    await _preferences.setString(
-      BusinessKeyRegistry.desktopRailEntriesKey,
-      encodeSidebarEntries(entries),
-    );
-  }
-
   bool _mediaEntrySeen = false;
   bool get mediaEntrySeen => _mediaEntrySeen;
   Future<void> markMediaEntrySeen() async {
@@ -7261,7 +6888,7 @@ Requirements:
     notifyListeners();
     final prefs = _preferences;
     await prefs.setBool(_requestLogEnabledKey, v);
-    await RequestLogger.setEnabled(v);
+    if (!_disposed) await RequestLogger.setEnabled(v);
   }
 
   bool _contextLogEnabled = true;
@@ -7272,7 +6899,7 @@ Requirements:
     notifyListeners();
     final prefs = _preferences;
     await prefs.setBool(_contextLogEnabledKey, v);
-    await ContextLogger.setEnabled(v);
+    if (!_disposed) await ContextLogger.setEnabled(v);
   }
 
   // Flutter: runtime logging (debug)
@@ -7284,7 +6911,7 @@ Requirements:
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_flutterLogEnabledKey, v);
-    await FlutterLogger.setEnabled(v);
+    if (!_disposed) await FlutterLogger.setEnabled(v);
   }
 
   Future<void> incrementAppLaunchCount() async {
@@ -7292,7 +6919,7 @@ Requirements:
     final next = (prefs.getInt(_appLaunchCountKey) ?? _appLaunchCount) + 1;
     _appLaunchCount = next;
     await prefs.setInt(_appLaunchCountKey, next);
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   // Log settings: save output
@@ -7327,6 +6954,7 @@ Requirements:
   // Bound the model enum sent with every request that advertises delegation.
   static const maxSubagentModels = 12;
   List<ModelRoute> _subagentModels = const [];
+  int _pendingSubagentModelWrites = 0;
   List<ModelRoute> get subagentModels => _subagentModels;
 
   // Either half of a model route can contain "::". Store the pair intact.
@@ -7351,8 +6979,16 @@ Requirements:
     }
   }
 
-  Future<void> setSubagentModels(Iterable<ModelRoute> models) =>
-      _preferences.runExclusiveMutation(() => _saveSubagentModels(models));
+  Future<void> setSubagentModels(Iterable<ModelRoute> models) async {
+    _pendingSubagentModelWrites++;
+    try {
+      await _preferences.runExclusiveMutation(
+        () => _saveSubagentModels(models),
+      );
+    } finally {
+      _pendingSubagentModelWrites--;
+    }
+  }
 
   Future<void> _saveSubagentModels(Iterable<ModelRoute> models) async {
     final next = List<ModelRoute>.unmodifiable(
@@ -7369,17 +7005,25 @@ Requirements:
     notifyListeners();
   }
 
-  Future<void> _clearSubagentModels(String provider, [String? model]) =>
-      _preferences.runExclusiveMutation(() async {
-        if (_subagentModels.isEmpty) return;
-        await _saveSubagentModels(
-          _subagentModels.where(
-            (route) =>
-                route.providerKey != provider ||
-                (model != null && route.modelId != model),
-          ),
-        );
-      });
+  Future<void> _clearSubagentModels(String provider, [String? model]) {
+    final hasMatches = _subagentModels.any(
+      (route) =>
+          route.providerKey == provider &&
+          (model == null || route.modelId == model),
+    );
+    if (!hasMatches && _pendingSubagentModelWrites == 0) {
+      return Future<void>.value();
+    }
+    return _preferences.runExclusiveMutation(() async {
+      await _saveSubagentModels(
+        _subagentModels.where(
+          (route) =>
+              route.providerKey != provider ||
+              (model != null && route.modelId != model),
+        ),
+      );
+    });
+  }
 
   Future<void> setSubagentConcurrency(int value) async {
     await _preferences.setInt('subagent_concurrency', value.clamp(1, 8));
@@ -7685,7 +7329,6 @@ Requirements:
     copy._memoryMigratePromptEn = _memoryMigratePromptEn;
     copy._memoryMigrationBatchSize = _memoryMigrationBatchSize;
     copy._memoryInjectionMaxItems = _memoryInjectionMaxItems;
-    copy._desktopFullWidthChat = _desktopFullWidthChat;
     copy._showUserAvatar = _showUserAvatar;
     copy._showModelIcon = _showModelIcon;
     copy._showModelNameTimestamp = _showModelNameTimestamp;
@@ -7741,7 +7384,6 @@ Requirements:
     copy._mobileSidebarLayout = _mobileSidebarLayout;
     copy._centerMobileSidebarSearch = _centerMobileSidebarSearch;
     copy._mobileSidebarEntries = _mobileSidebarEntries;
-    copy._desktopRailEntries = _desktopRailEntries;
     copy._mediaEntrySeen = _mediaEntrySeen;
     copy._showSidebarCustomizeInMore = _showSidebarCustomizeInMore;
     copy._hideSidebarSingleAssistant = _hideSidebarSingleAssistant;
@@ -7764,8 +7406,6 @@ Requirements:
     copy._longPasteAsFileThreshold = _longPasteAsFileThreshold;
     copy._textAttachmentLimitMiB = _textAttachmentLimitMiB;
     copy._mobileBackground = _mobileBackground;
-    copy._desktopSendShortcut = _desktopSendShortcut;
-    copy._desktopMessageNavButtonsMode = _desktopMessageNavButtonsMode;
     copy._chatFontScale = _chatFontScale;
     copy._codeFontSize = _codeFontSize;
     copy._autoScrollEnabled = _autoScrollEnabled;
@@ -7784,16 +7424,6 @@ Requirements:
     copy._autoCollapseCodeBlockLines = _autoCollapseCodeBlockLines;
     copy._collapseLongUserMessages = _collapseLongUserMessages;
     copy._collapseLongUserMessageChars = _collapseLongUserMessageChars;
-    copy._desktopAutoSwitchTopics = _desktopAutoSwitchTopics;
-    copy._linuxHideTitleBar = _linuxHideTitleBar;
-    copy._macosDockIconFollowsAppearance = _macosDockIconFollowsAppearance;
-    copy._desktopShowWindowPinButton = _desktopShowWindowPinButton;
-    copy._desktopAutostartEnabled = _desktopAutostartEnabled;
-    copy._desktopAutostartSupported = _desktopAutostartSupported;
-    copy._desktopAutostartHidden = _desktopAutostartHidden;
-    copy._desktopAutostartFailed = _desktopAutostartFailed;
-    copy._desktopShowTray = _desktopShowTray;
-    copy._desktopMinimizeToTrayOnClose = _desktopMinimizeToTrayOnClose;
     copy._usePureBackground = _usePureBackground;
     copy._useLayeredSurfaces = _useLayeredSurfaces;
     copy._useLayeredSheetTiles = _useLayeredSheetTiles;
@@ -8041,6 +7671,58 @@ class ProviderConfig {
   final DateTime? oauthModelsSyncedAt;
   final String? oauthModelsClientVersion;
   bool get isOAuth => oauthProvider != null;
+
+  // Keep the original payload ID on disk, but never dispatch a conflicting
+  // duplicate through the genuine account it was copied from.
+  ({Map<String, dynamic> raw, Map<String, dynamic> decoded})? _conflictingRow;
+  bool get hasAuthConflict =>
+      _conflictingRow != null || providerAuthConflict(id, oauthProvider?.name);
+
+  void checkAuthentication() {
+    if (hasAuthConflict) {
+      throw ProviderOAuthException(
+        ProviderOAuthFailure.requestRejected,
+        providerId: id,
+      );
+    }
+  }
+
+  ProviderConfig _forStoredKey(String key, [Map<String, dynamic>? raw]) {
+    if (key == id && raw == null) return this;
+    if (_conflictingRow == null &&
+        !providerAuthConflict(id, oauthProvider?.name, storageKey: key)) {
+      return this;
+    }
+    // Decoding sparse API keys again would generate different IDs and dates.
+    final decoded = toJson();
+    return copyWith(id: key)
+      .._conflictingRow =
+          _conflictingRow ?? (raw: raw ?? decoded, decoded: decoded);
+  }
+
+  Map<String, dynamic> _storedJson() {
+    final row = _conflictingRow;
+    if (row == null) return toJson();
+    // Apply only actual edits to the original row. The preferences cache may
+    // still be waiting for an earlier save, and legacy fields must survive.
+    final before = row.decoded;
+    final after = toJson()..['id'] = before['id'];
+    final result = {...row.raw};
+    // Legacy rows without an explicit ID use the original name as their ID.
+    if (before['name'] != name) result['id'] ??= before['id'];
+    for (final field in {...before.keys, ...after.keys}) {
+      if (const DeepCollectionEquality().equals(before[field], after[field])) {
+        continue;
+      }
+      if (after.containsKey(field)) {
+        result[field] = after[field];
+      } else {
+        result.remove(field);
+      }
+    }
+    return result;
+  }
+
   ProviderKind get kind => classify(id, explicitType: providerType);
   bool get isFal => id == 'fal' || usesOfficialFalQueue;
 
@@ -8198,6 +7880,8 @@ class ProviderConfig {
 
   static String resolveProxyType(String? value) {
     switch (value?.trim().toLowerCase()) {
+      case 'https':
+        return 'https';
       case 'socks5':
         return 'socks5';
       case 'http':
@@ -8281,7 +7965,7 @@ class ProviderConfig {
     String? apiKey,
     OAuthProvider? oauthProvider,
     Object? oauthCredentials = _sentinel,
-    DateTime? oauthModelsSyncedAt,
+    Object? oauthModelsSyncedAt = _sentinel,
     Object? oauthModelsClientVersion = _sentinel,
     String? baseUrl,
     bool? autoVersionDisabled,
@@ -8336,7 +8020,9 @@ class ProviderConfig {
     oauthCredentials: identical(oauthCredentials, _sentinel)
         ? this.oauthCredentials
         : oauthCredentials as ProviderOAuthCredentials?,
-    oauthModelsSyncedAt: oauthModelsSyncedAt ?? this.oauthModelsSyncedAt,
+    oauthModelsSyncedAt: identical(oauthModelsSyncedAt, _sentinel)
+        ? this.oauthModelsSyncedAt
+        : oauthModelsSyncedAt as DateTime?,
     oauthModelsClientVersion: identical(oauthModelsClientVersion, _sentinel)
         ? this.oauthModelsClientVersion
         : oauthModelsClientVersion as String?,
@@ -8401,7 +8087,7 @@ class ProviderConfig {
         claudePromptCachingEnabled ?? this.claudePromptCachingEnabled,
     claudePromptCachingTtl:
         claudePromptCachingTtl ?? this.claudePromptCachingTtl,
-  );
+  ).._conflictingRow = id == null || id == this.id ? _conflictingRow : null;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -8607,28 +8293,19 @@ class ProviderConfig {
 
   static String _defaultBase(String key) {
     final k = key.toLowerCase();
+    if (k == 'opencode free' || k == 'opencode') {
+      return 'https://opencode.ai/inference/v1';
+    }
+    if (isOpenCodeZenId(key)) return 'https://opencode.ai/inference/openai/v1';
     if (k == 'fal') return 'https://queue.fal.run';
     if (k == 'modelscope') return 'https://api-inference.modelscope.cn/v1';
     if (k == 'byteplus') {
       return 'https://ark.ap-southeast.bytepluses.com/api/v3';
     }
     if (k == 'replicate') return 'https://api.replicate.com/v1';
-    if (k.contains('kelivoin')) return 'https://api.psycheas.top/v1';
     if (k.contains('openrouter')) return 'https://openrouter.ai/api/v1';
     if (k.contains('vercel')) return 'https://ai-gateway.vercel.sh/v1';
     if (k.contains('aihubmix')) return 'https://aihubmix.com/v1';
-    if (k.contains('sta1n')) return 'https://sta1n.ai/v1';
-    if (k.contains('10dian')) return 'https://api.10dianai.com/v1';
-    if (k == 'sean ai') return 'https://speed.toter.me/v1';
-    if (k == 'layso ai') return 'https://api.layso.ai/v1';
-    if (k == 'x6.ai') return 'https://api.x6.ai/v1';
-    if (k == 'mumu api') return 'https://api.mutoken.top/v1';
-    if (k == '芯云') return 'https://xinyuntoken.com/v1';
-    if (k.contains('随想')) return 'https://sui-xiang.com/v1';
-    if (k.contains('marucode') || k.contains('muteki')) {
-      return 'https://api.muteki.site/v1';
-    }
-    if (k.contains('砂糖酒馆')) return 'https://ai.ota1245.top/v1';
     if (RegExp(r'qwen|aliyun|dashscope').hasMatch(k)) {
       return 'https://dashscope.aliyuncs.com/compatible-mode/v1';
     }
@@ -8660,10 +8337,8 @@ class ProviderConfig {
       final s = k.toLowerCase();
       if (s.contains('openai')) return true;
       if (s.contains('gemini') || s.contains('google')) return true;
-      if (s.contains('silicon')) return true;
       if (s.contains('openrouter')) return true;
-      if (s.contains('kelivoin')) return true;
-      if (s == 'sean ai') return true;
+      if (s == 'opencode free') return true;
       return false; // others disabled by default
     }
 
@@ -8723,79 +8398,23 @@ class ProviderConfig {
           claudePromptCachingEnabled: false,
         );
       case ProviderKind.openai:
-        // Special-case KelivoIN default models and overrides
-        if (lowerKey.contains('kelivoin')) {
-          return ProviderConfig(
-            id: key,
-            enabled: defaultEnabled(key),
-            name: displayName ?? key,
-            apiKey: '',
-            baseUrl: _defaultBase(key),
-            providerType: ProviderKind.openai,
-            chatPath: '/chat/completions',
-            useResponseApi: false,
-            models: const [
-              'Qwen/Qwen3-8B',
-              'Qwen/Qwen3.5-4B',
-              'THUDM/GLM-4-9B-0414',
-              'auto',
-            ],
-            modelOverrides: const {
-              'Qwen/Qwen3-8B': {
-                'type': 'chat',
-                'input': ['text'],
-                'output': ['text'],
-                'abilities': ['tool', 'reasoning'],
-              },
-              'Qwen/Qwen3.5-4B': {
-                'abilities': ['tool', 'reasoning'],
-              },
-              'THUDM/GLM-4-9B-0414': {
-                'type': 'chat',
-                'input': ['text'],
-                'output': ['text'],
-                'abilities': ['tool'],
-              },
-              'auto': {
-                'type': 'chat',
-                'input': ['text'],
-                'output': ['text'],
-                'abilities': ['tool', 'reasoning'],
-                'reasoning': {'dialect': 'openaiReasoningEffort'},
-              },
-            },
-            proxyEnabled: false,
-            proxyHost: '',
-            proxyPort: '8080',
-            proxyUsername: '',
-            proxyPassword: '',
-            multiKeyEnabled: false,
-            apiKeys: const [],
-            keyManagement: const KeyManagementConfig(),
-            aihubmixAppCodeEnabled: false,
-            balanceEnabled: false,
-            balanceApiPath: _defaultBalanceApiPath(key),
-            balanceResultPath: _defaultBalanceResultPath(key),
-            claudePromptCachingEnabled: false,
-          );
-        }
+        final openCodeFree = lowerKey == 'opencode free';
+        final oauth = key == nousProviderId ? OAuthProvider.nous : null;
+        final icon = lowerKey == 'fal'
+            ? 'assets/icons/fal-color.svg'
+            : oauth?.icon;
         return ProviderConfig(
           id: key,
           enabled: defaultEnabled(key),
-          name:
-              displayName ?? (lowerKey == 'vercel' ? 'Vercel AI Gateway' : key),
-          apiKey: '',
-          baseUrl: _defaultBase(key),
+          name: displayName ?? key,
+          // The free lane expects the public bearer token.
+          apiKey: openCodeFree ? 'public' : '',
+          oauthProvider: oauth,
+          baseUrl: oauth?.baseUrl ?? _defaultBase(key),
           providerType: ProviderKind.openai,
           chatPath: '/chat/completions',
-          useResponseApi: lowerKey == 'marucode',
+          useResponseApi: false,
           models: switch (lowerKey) {
-            'sean ai' => const [
-              'deepseek-v4.1-flash',
-              'deepseek-v4-pro',
-              'gemini-3.1-pro',
-              '入梦 Flash',
-            ],
             'fal' => falModels.keys.toList(),
             'modelscope' => ModelScopeRegion.china.creationModels,
             'replicate' => [
@@ -8804,18 +8423,9 @@ class ProviderConfig {
             _ => const [],
           },
           autoVersionDisabled: lowerKey == 'fal',
-          avatarType: lowerKey == 'fal' ? 'icon' : null,
-          avatarValue: lowerKey == 'fal' ? 'assets/icons/fal-color.svg' : null,
-          modelOverrides: lowerKey == 'sean ai'
-              ? const {
-                  '入梦 Flash': {
-                    'type': 'chat',
-                    'input': ['text', 'image'],
-                    'output': ['text'],
-                    'abilities': ['tool', 'reasoning'],
-                  },
-                }
-              : const {},
+          avatarType: icon == null ? null : 'icon',
+          avatarValue: icon,
+          modelOverrides: const {},
           proxyEnabled: false,
           proxyHost: '',
           proxyPort: '8080',
@@ -8824,8 +8434,8 @@ class ProviderConfig {
           multiKeyEnabled: false,
           apiKeys: const [],
           keyManagement: const KeyManagementConfig(),
-          aihubmixAppCodeEnabled: lowerKey.contains('aihubmix'),
-          balanceEnabled: lowerKey == 'marucode',
+          aihubmixAppCodeEnabled: false,
+          balanceEnabled: false,
           balanceApiPath: _defaultBalanceApiPath(key),
           balanceResultPath: _defaultBalanceResultPath(key),
           claudePromptCachingEnabled: false,
@@ -8835,11 +8445,9 @@ class ProviderConfig {
 
   static String _defaultBalanceApiPath(String key) {
     final k = key.toLowerCase();
-    if (k == 'marucode') return '/usage';
-    if (k.contains('aihubmix')) return '/user/balance';
-    if (k.contains('deepseek')) return '/user/balance';
-    if (k.contains('openrouter')) return '/credits';
-    if (k.contains('vercel')) return '/credits';
+    if (k.contains('aihubmix') || k.contains('deepseek')) {
+      return '/user/balance';
+    }
     if (RegExp(r'kimi|moonshot|月之暗面').hasMatch(k)) {
       return '/users/me/balance';
     }
@@ -8848,9 +8456,9 @@ class ProviderConfig {
 
   static String _defaultBalanceResultPath(String key) {
     final k = key.toLowerCase();
-    if (k == 'marucode') return 'remaining';
-    if (k.contains('aihubmix')) return 'balance_infos[0].total_balance';
-    if (k.contains('deepseek')) return 'balance_infos[0].total_balance';
+    if (k.contains('aihubmix') || k.contains('deepseek')) {
+      return 'balance_infos[0].total_balance';
+    }
     if (k.contains('openrouter')) {
       return 'data.total_credits - data.total_usage';
     }

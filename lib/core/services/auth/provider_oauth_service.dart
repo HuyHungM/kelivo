@@ -47,11 +47,14 @@ class ProviderOAuthService extends ChangeNotifier {
       >{};
   final _claudeRenewals = <String, _ClaudeRenewal>{};
   final _modelSyncs =
-      <(SettingsProvider, String, CodexVersionSnapshot?), Future<void>>{};
+      <
+        (SettingsProvider, String, CodexVersionSnapshot?, String?),
+        ({ProviderConfig source, Future<void> result})
+      >{};
   final _usage = <String, ProviderUsageSnapshot>{};
   final _usageRequests = <String, Future<ProviderUsageSnapshot>>{};
   var _claudeUsage = ClaudeOAuthAdapter();
-  OAuthCancellation? _login;
+  ({String id, OAuthCancellation cancellation})? _login;
 
   void bind(SettingsProvider settings) {
     if (!identical(settings, _settings)) {
@@ -63,7 +66,7 @@ class ProviderOAuthService extends ChangeNotifier {
 
   void unbind(SettingsProvider settings) {
     if (identical(settings, _settings)) {
-      _login?.cancel();
+      _login?.cancellation.cancel();
       _settings = null;
       _usage.clear();
       _claudeUsage = ClaudeOAuthAdapter();
@@ -73,8 +76,19 @@ class ProviderOAuthService extends ChangeNotifier {
 
   ProviderConfig? _current(String id) => _settings?.providerConfigs[id];
 
+  ProviderConfig? _accountForRequest(String id) {
+    final account = _current(id);
+    if (isOpenCodeZenId(id) || account?.hasAuthConflict == true) {
+      throw ProviderOAuthException(
+        ProviderOAuthFailure.requestRejected,
+        providerId: id,
+      );
+    }
+    return account;
+  }
+
   ProviderConfig _requireCurrentSession(ProviderConfig original) {
-    final current = _current(original.id);
+    final current = _accountForRequest(original.id);
     if (current == null ||
         current.oauthProvider != original.oauthProvider ||
         current.oauthCredentials?.sessionId !=
@@ -134,7 +148,7 @@ class ProviderOAuthService extends ChangeNotifier {
     }
     final settings = _settings;
     if (settings == null) throw StateError('OAuth settings are unavailable');
-    final previous = providerId == null ? null : _current(providerId);
+    final previous = providerId == null ? null : _accountForRequest(providerId);
     if (providerId != null && previous?.oauthProvider != provider) {
       throw const ProviderOAuthException(ProviderOAuthFailure.cancelled);
     }
@@ -158,7 +172,7 @@ class ProviderOAuthService extends ChangeNotifier {
           avatarType: 'icon',
           avatarValue: provider.icon,
         );
-    _login = cancellation;
+    _login = (id: config.id, cancellation: cancellation);
     final client = _clientFactory(config);
     var closed = false;
     void close() {
@@ -173,8 +187,9 @@ class ProviderOAuthService extends ChangeNotifier {
         launcher ??
         (Uri uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
     try {
+      final adapter = ProviderOAuthAdapter.forProvider(provider);
       final credentials = await Future.any<ProviderOAuthCredentials>([
-        ProviderOAuthAdapter.forProvider(provider).login(
+        adapter.login(
           OAuthWire(client),
           cancellation,
           (prompt) async {
@@ -196,25 +211,38 @@ class ProviderOAuthService extends ChangeNotifier {
         ),
       ]);
       cancellation.check();
-      if (!identical(settings, _settings) ||
-          (providerId != null &&
-              _current(providerId)?.oauthCredentials?.sessionId !=
-                  previous?.oauthCredentials?.sessionId) ||
-          (providerId != null && _current(providerId) == null)) {
+      if (!identical(settings, _settings)) {
         throw const ProviderOAuthException(ProviderOAuthFailure.cancelled);
       }
-      final saved = (providerId == null ? config : _current(providerId)!)
-          .copyWith(
-            oauthCredentials: credentials,
-            oauthModelsClientVersion: null,
-          );
+      final current = previous == null
+          ? config
+          : _requireCurrentSession(previous);
+      final saved = current.copyWith(
+        baseUrl: adapter is NousOAuthAdapter ? adapter.inferenceBaseUrl : null,
+        oauthCredentials: credentials,
+        oauthModelsSyncedAt: provider == OAuthProvider.nous
+            ? null
+            : current.oauthModelsSyncedAt,
+        oauthModelsClientVersion: null,
+      );
       if (previous != null) _claudeRenewals.remove(_sessionKey(previous));
+      void checkSavedSession() {
+        if (provider != OAuthProvider.nous) return;
+        if (!identical(settings, _settings)) {
+          throw const ProviderOAuthException(ProviderOAuthFailure.cancelled);
+        }
+        _requireCurrentSession(saved);
+      }
+
+      if (provider == OAuthProvider.nous) cancellation.beginSaving();
       await settings.setProviderConfig(saved.id, saved);
+      checkSavedSession();
       if (providerId == null) {
         await settings.setProvidersOrder([
           saved.id,
           ...settings.providersOrder.where((id) => id != saved.id),
         ]);
+        checkSavedSession();
       }
       notifyListeners();
       return saved;
@@ -223,19 +251,27 @@ class ProviderOAuthService extends ChangeNotifier {
       rethrow;
     } finally {
       close();
-      if (identical(_login, cancellation)) _login = null;
+      if (identical(_login?.cancellation, cancellation)) _login = null;
     }
   }
 
   Future<void> logout(String id) async {
     final config = _current(id);
-    if (config == null || !config.isOAuth) return;
-    _login?.cancel();
+    if (config == null || !config.isOAuth || config.hasAuthConflict) return;
+    if (config.oauthProvider != OAuthProvider.nous || _login?.id == id) {
+      _login?.cancellation.cancel();
+    }
     _usage.remove(_sessionKey(config));
     _claudeRenewals.remove(_sessionKey(config));
     await _settings!.setProviderConfig(
       id,
-      config.copyWith(oauthCredentials: null, oauthModelsClientVersion: null),
+      config.copyWith(
+        oauthCredentials: null,
+        oauthModelsSyncedAt: config.oauthProvider == OAuthProvider.nous
+            ? null
+            : config.oauthModelsSyncedAt,
+        oauthModelsClientVersion: null,
+      ),
     );
     notifyListeners();
   }
@@ -245,6 +281,7 @@ class ProviderOAuthService extends ChangeNotifier {
     bool force = false,
     bool usageProbe = false,
   }) async {
+    config.checkAuthentication();
     if (!config.isOAuth) return config;
     final current = _requireCurrentSession(config);
     final credentials = current.oauthCredentials;
@@ -255,6 +292,7 @@ class ProviderOAuthService extends ChangeNotifier {
       );
     }
     final isClaude = current.oauthProvider == OAuthProvider.claude;
+    final isNous = current.oauthProvider == OAuthProvider.nous;
     final key = _sessionKey(current);
     final settings = _settings!;
     final refreshKey = (
@@ -263,12 +301,18 @@ class ProviderOAuthService extends ChangeNotifier {
       session: credentials.sessionId,
     );
     final pending = _refreshes[refreshKey];
-    // Settings exposes the new bearer before its persistence future completes.
-    // Finish that rotation before a request can send and then reject the new bearer.
+    if (isNous &&
+        pending == null &&
+        settings.hasPendingProviderAuth(current.id)) {
+      throw ProviderOAuthException(
+        ProviderOAuthFailure.cancelled,
+        providerId: current.id,
+      );
+    }
+    // A Nous rotation may change the refresh token and route but reuse the bearer.
     final publishing =
-        isClaude &&
         pending != null &&
-        pending.accessToken != credentials.accessToken;
+        (isNous || isClaude && pending.accessToken != credentials.accessToken);
     final renewal = _claudeRenewals[key];
     final now = clock.now();
     if (!force &&
@@ -300,7 +344,8 @@ class ProviderOAuthService extends ChangeNotifier {
         rethrow;
       }
       if (error.kind == ProviderOAuthFailure.loginRequired) {
-        if (!usageProbe) await markLoginRequired(current);
+        // Nous has no usage endpoint; only an explicit Portal grant refusal reaches here.
+        if (!usageProbe || isNous) await markLoginRequired(current);
         rethrow;
       }
       if (!isClaude || force) rethrow;
@@ -343,25 +388,46 @@ class ProviderOAuthService extends ChangeNotifier {
     }
   }
 
+  // A settings rollback rebuilds the same grant from UTC timestamps.
+  static bool _sameNousGrant(ProviderConfig current, ProviderConfig sent) {
+    final a = current.oauthCredentials!;
+    final b = sent.oauthCredentials!;
+    return a.sessionId == b.sessionId &&
+        a.accessToken == b.accessToken &&
+        a.refreshToken == b.refreshToken &&
+        a.expiresAt.isAtSameMomentAs(b.expiresAt) &&
+        _nousEndpoint(current) == _nousEndpoint(sent);
+  }
+
   Future<ProviderConfig> _recoverBearer(
     ProviderConfig sent, {
     bool usageProbe = false,
   }) {
     final current = _requireCurrentSession(sent);
-    final force =
-        current.oauthProvider != OAuthProvider.claude ||
+    final force = switch (current.oauthProvider) {
+      OAuthProvider.claude =>
         current.oauthCredentials?.accessToken ==
-            sent.oauthCredentials!.accessToken;
+            sent.oauthCredentials!.accessToken,
+      OAuthProvider.nous => _sameNousGrant(current, sent),
+      _ => true,
+    };
     return resolve(current, force: force, usageProbe: usageProbe);
   }
 
   ProviderConfig _forRequest(ProviderConfig config) => config.copyWith(
     apiKey: config.oauthCredentials!.accessToken,
-    baseUrl: config.oauthProvider!.baseUrl,
+    baseUrl: config.oauthProvider == OAuthProvider.nous
+        ? normalizeNousInferenceBaseUrl(config.baseUrl)
+        : config.oauthProvider!.baseUrl,
     useResponseApi: config.oauthProvider!.usesResponsesApi,
-    providerType: config.oauthProvider == OAuthProvider.claude
-        ? ProviderKind.claude
-        : config.providerType,
+    providerType: switch (config.oauthProvider) {
+      OAuthProvider.claude => ProviderKind.claude,
+      OAuthProvider.nous => ProviderKind.openai,
+      _ => config.providerType,
+    },
+    chatPath: config.oauthProvider == OAuthProvider.nous
+        ? '/chat/completions'
+        : null,
     multiKeyEnabled: false,
   );
 
@@ -369,22 +435,30 @@ class ProviderOAuthService extends ChangeNotifier {
     final settings = _settings!;
     final client = _clientFactory(original);
     try {
-      final refreshed = await ProviderOAuthAdapter.forProvider(
-        original.oauthProvider!,
-      ).refresh(OAuthWire(client), original.oauthCredentials!);
-      final current = _current(original.id);
-      if (!identical(settings, _settings) ||
-          current?.oauthCredentials?.sessionId !=
-              original.oauthCredentials!.sessionId) {
+      final adapter = ProviderOAuthAdapter.forProvider(original.oauthProvider!);
+      final refreshed = await adapter.refresh(
+        OAuthWire(client),
+        original.oauthCredentials!,
+      );
+      if (!identical(settings, _settings)) {
         throw ProviderOAuthException(
           ProviderOAuthFailure.cancelled,
           providerId: original.id,
         );
       }
       // Keep edits made while the refresh was in flight.
-      final next = current!.copyWith(oauthCredentials: refreshed);
+      final next = _requireCurrentSession(original).copyWith(
+        baseUrl: adapter is NousOAuthAdapter ? adapter.inferenceBaseUrl : null,
+        oauthCredentials: refreshed,
+      );
       _claudeRenewals.remove(_sessionKey(original));
       await settings.setProviderConfig(next.id, next);
+      if (adapter is NousOAuthAdapter) {
+        if (!identical(settings, _settings)) {
+          throw const ProviderOAuthException(ProviderOAuthFailure.cancelled);
+        }
+        _requireCurrentSession(next);
+      }
       return _forRequest(next);
     } on ProviderOAuthException catch (error) {
       if (!identical(settings, _settings)) {
@@ -409,20 +483,19 @@ class ProviderOAuthService extends ChangeNotifier {
   }
 
   Future<void> markLoginRequired(ProviderConfig original) async {
-    final current = _current(original.id);
-    if (current?.oauthCredentials == null ||
-        current!.oauthCredentials!.sessionId !=
-            original.oauthCredentials?.sessionId ||
-        current.oauthCredentials!.accessToken !=
-            original.oauthCredentials!.accessToken) {
+    final current = _accountForRequest(original.id);
+    final credentials = current?.oauthCredentials;
+    if (credentials == null ||
+        credentials.sessionId != original.oauthCredentials?.sessionId ||
+        credentials.accessToken != original.oauthCredentials!.accessToken ||
+        current!.oauthProvider == OAuthProvider.nous &&
+            !_sameNousGrant(current, original)) {
       return;
     }
     await _settings!.setProviderConfig(
       current.id,
       current.copyWith(
-        oauthCredentials: current.oauthCredentials!.copyWith(
-          requiresLogin: true,
-        ),
+        oauthCredentials: credentials.copyWith(requiresLogin: true),
       ),
     );
     notifyListeners();
@@ -512,6 +585,29 @@ class ProviderOAuthService extends ChangeNotifier {
   Future<String> _currentCodexVersion() async =>
       await _codexVersion?.current() ?? defaultCodexClientVersion;
 
+  static String? _nousEndpoint(ProviderConfig config) =>
+      config.oauthProvider == OAuthProvider.nous
+      ? normalizeNousInferenceBaseUrl(config.baseUrl)
+      : null;
+
+  ProviderConfig? _catalogAccount(
+    SettingsProvider? settings,
+    ProviderConfig source,
+  ) {
+    final current = _current(source.id);
+    if (!identical(settings, _settings) ||
+        current == null ||
+        current.hasAuthConflict ||
+        current.oauthProvider != source.oauthProvider ||
+        current.oauthCredentials?.sessionId !=
+            source.oauthCredentials?.sessionId ||
+        source.oauthProvider == OAuthProvider.nous &&
+            !_sameNousGrant(current, source)) {
+      return null;
+    }
+    return current;
+  }
+
   Future<List<ModelSpec>> models(ProviderConfig original) async => _models(
     original,
     original.oauthProvider == OAuthProvider.chatgpt
@@ -523,21 +619,28 @@ class ProviderOAuthService extends ChangeNotifier {
     ProviderConfig original,
     String? codexVersion, {
     bool Function()? isCurrent,
+    OAuthWire? authenticatedWire,
   }) async {
     final settings = _settings;
-    final replaceMetadata = await ModelSpecResolver.instance
-        .startModelListRefresh(original);
-    return _authenticated(original, (wire, config) async {
+    final startRefresh = ModelSpecResolver.instance.startModelListRefresh;
+    final initial = original.oauthProvider == OAuthProvider.nous
+        ? null
+        : await startRefresh(original);
+    Future<List<ModelSpec>> load(OAuthWire wire, ProviderConfig config) async {
+      // A refresh or 401 replay can switch the Nous catalog within one session.
+      final replaceMetadata = initial ?? await startRefresh(config);
+      if (initial == null && _catalogAccount(settings, config) == null) {
+        throw ProviderOAuthException(
+          ProviderOAuthFailure.cancelled,
+          providerId: config.id,
+        );
+      }
       final rows = await ProviderOAuthAdapter.forProvider(
         config.oauthProvider!,
         codexVersion: codexVersion,
-      ).models(wire, config.oauthCredentials!);
-      final current = _current(config.id);
-      if (identical(settings, _settings) &&
-          current != null &&
-          current.oauthProvider == config.oauthProvider &&
-          current.oauthCredentials?.sessionId ==
-              config.oauthCredentials?.sessionId &&
+      ).models(wire, config.oauthCredentials!, baseUrl: config.baseUrl);
+      final current = _catalogAccount(settings, config);
+      if (current != null &&
           // A superseded Codex list can still seed the initial catalog.
           (isCurrent?.call() != false ||
               current.oauthModelsClientVersion == null && rows.isNotEmpty)) {
@@ -547,7 +650,7 @@ class ProviderOAuthService extends ChangeNotifier {
         ]);
       }
       final ids = <String>{};
-      return [
+      final models = <ModelSpec>[
         for (final row in rows)
           if (oauthString(row['id']) case final id?)
             if (ids.add(id) &&
@@ -558,7 +661,19 @@ class ProviderOAuthService extends ChangeNotifier {
             ids.add(codexImageModelId))
           _modelFromRow(config, {'id': codexImageModelId}),
       ];
-    }, isCurrent: isCurrent);
+      if (authenticatedWire == null &&
+          config.oauthProvider == OAuthProvider.nous &&
+          _catalogAccount(settings, config) == null) {
+        throw ProviderOAuthException(
+          ProviderOAuthFailure.cancelled,
+          providerId: config.id,
+        );
+      }
+      return models;
+    }
+
+    if (authenticatedWire != null) return load(authenticatedWire, original);
+    return _authenticated(original, load, isCurrent: isCurrent);
   }
 
   _OAuthModelSpec _modelFromRow(
@@ -620,6 +735,7 @@ class ProviderOAuthService extends ChangeNotifier {
   static bool _canSyncCodexModels(ProviderConfig config) =>
       config.enabled &&
       config.oauthProvider == OAuthProvider.chatgpt &&
+      !config.hasAuthConflict &&
       config.oauthCredentials?.requiresLogin == false;
 
   static bool _hasCurrentCodexModels(ProviderConfig config, String version) =>
@@ -662,7 +778,7 @@ class ProviderOAuthService extends ChangeNotifier {
     bool checkLatestCodexVersion = false,
   }) async {
     final settings = _settings;
-    final before = _current(id);
+    final before = _accountForRequest(id);
     if (settings == null || before == null) return;
     if (before.oauthProvider != OAuthProvider.chatgpt) {
       return _syncAccountModels(settings, before);
@@ -694,6 +810,18 @@ class ProviderOAuthService extends ChangeNotifier {
     ProviderConfig before, {
     bool allowFallback = true,
   }) async {
+    if (before.oauthProvider == OAuthProvider.nous) {
+      // Join on the actual endpoint of each attempt, including a 401 replay.
+      return _authenticated(
+        before,
+        (wire, config) => _syncAccountModelsForVersion(
+          settings,
+          config,
+          null,
+          authenticatedWire: wire,
+        ),
+      );
+    }
     if (before.oauthProvider != OAuthProvider.chatgpt) {
       return _syncAccountModelsForVersion(settings, before, null);
     }
@@ -745,18 +873,36 @@ class ProviderOAuthService extends ChangeNotifier {
   Future<void> _syncAccountModelsForVersion(
     SettingsProvider settings,
     ProviderConfig before,
-    CodexVersionSnapshot? codexVersion,
-  ) async {
+    CodexVersionSnapshot? codexVersion, {
+    OAuthWire? authenticatedWire,
+  }) async {
     if (!identical(settings, _settings)) return;
-    final key = (settings, _sessionKey(before), codexVersion);
+    final key = (
+      settings,
+      _sessionKey(before),
+      codexVersion,
+      _nousEndpoint(before),
+    );
     final pending = _modelSyncs[key];
-    if (pending != null) return pending;
-    final request = _syncModelsForVersion(settings, before, codexVersion);
-    _modelSyncs[key] = request;
+    // Each caller handles a shared 401 against its own grant.
+    if (pending != null &&
+        (before.oauthProvider != OAuthProvider.nous ||
+            _sameNousGrant(before, pending.source))) {
+      return pending.result;
+    }
+    final request = _syncModelsForVersion(
+      settings,
+      before,
+      codexVersion,
+      authenticatedWire,
+    );
+    _modelSyncs[key] = (source: before, result: request);
     try {
       await request;
     } finally {
-      _modelSyncs.remove(key);
+      if (identical(_modelSyncs[key]?.result, request)) {
+        _modelSyncs.remove(key);
+      }
     }
   }
 
@@ -764,24 +910,20 @@ class ProviderOAuthService extends ChangeNotifier {
     SettingsProvider settings,
     ProviderConfig before,
     CodexVersionSnapshot? codexVersion,
+    OAuthWire? authenticatedWire,
   ) async {
     final list = await _models(
       before,
       codexVersion?.version,
+      authenticatedWire: authenticatedWire,
       isCurrent: codexVersion == null
           ? null
           : () =>
                 identical(settings, _settings) &&
                 codexVersion == _effectiveCodexVersion,
     );
-    final current = _current(before.id);
-    if (!identical(settings, _settings) ||
-        current == null ||
-        current.oauthProvider != before.oauthProvider ||
-        current.oauthCredentials?.sessionId !=
-            before.oauthCredentials?.sessionId) {
-      return;
-    }
+    final current = _catalogAccount(settings, before);
+    if (current == null) return;
     if (codexVersion != null &&
         codexVersion != _effectiveCodexVersion &&
         (current.oauthModelsClientVersion != null || list.isEmpty)) {
@@ -909,11 +1051,11 @@ class _ClaudeRenewal {
       credentials.expiresAt.isAfter(now);
 }
 
-bool _claudeBodyRevokesBearer(String body) {
+Object? _oauthErrorBody(String body) {
   try {
-    return ClaudeOAuthAdapter.isRevokedBearer(jsonDecode(body));
+    return jsonDecode(body);
   } on FormatException {
-    return ClaudeOAuthAdapter.isRevokedBearer(body);
+    return body;
   }
 }
 
@@ -1019,10 +1161,13 @@ ReasoningSpecOverride? oauthDiscoveredReasoning(
       });
     case OAuthProvider.chatgpt:
     case OAuthProvider.grok:
+    case OAuthProvider.nous:
       final raw = _oauthEffortNames(row);
       final levels = _oauthLevelNames(raw);
       return ReasoningSpecOverride.fromJson({
-        'dialect': ReasoningDialect.openaiResponsesReasoning.name,
+        'dialect': provider.usesResponsesApi
+            ? ReasoningDialect.openaiResponsesReasoning.name
+            : ReasoningDialect.openaiReasoningEffort.name,
         if (levels.isNotEmpty) 'levels': levels,
         if (raw.contains('none')) 'canDisable': true,
       });
@@ -1188,12 +1333,16 @@ class _ProviderOAuthHttpClient extends http.BaseClient {
     CodexTurnState? codexTurnState,
     this._cancelToken,
   ) : _sessionId = config.oauthCredentials?.sessionId,
+      _nousBase = config.oauthProvider == OAuthProvider.nous
+          ? Uri.parse(normalizeNousInferenceBaseUrl(config.baseUrl))
+          : null,
       _codexTurnState = codexTurnState ?? CodexTurnState();
   final http.Client inner;
   ProviderConfig config;
   final ProviderOAuthService service;
   final CancelToken? _cancelToken;
   final String? _sessionId;
+  final Uri? _nousBase;
   final CodexTurnState _codexTurnState;
   final String _claudeConversationId = const Uuid().v4();
   late final _rejectedClaudeBetas = <String>{};
@@ -1230,7 +1379,7 @@ class _ProviderOAuthHttpClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     await _resolve();
-    final base = Uri.parse(config.oauthProvider!.baseUrl);
+    final base = Uri.parse(config.baseUrl);
     final grokMedia =
         config.oauthProvider == OAuthProvider.grok &&
         _isGrokMediaPath(request.method, request.url.path);
@@ -1238,14 +1387,26 @@ class _ProviderOAuthHttpClient extends http.BaseClient {
         grokMedia &&
         request.url.origin == Uri.parse(grokMediaBaseUrl).origin &&
         request.url.userInfo.isEmpty;
-    final regularOrigin =
-        request.url.origin == base.origin &&
+    bool matchesBase(Uri base) =>
+        (_nousBase == null
+            ? request.url.origin == base.origin
+            : request.url.scheme == base.scheme &&
+                  request.url.authority == base.authority) &&
         request.url.path.startsWith('${base.path}/');
-    if (!(regularOrigin || grokMediaOrigin) ||
+    // Follow-ups may use either base. Strip the longer prefix for nested routes.
+    final original = _nousBase;
+    final matchesCurrent = matchesBase(base);
+    final matchesOriginal = original != null && matchesBase(original);
+    if (!(matchesCurrent || matchesOriginal || grokMediaOrigin) ||
         request is! http.Request &&
             config.oauthProvider != OAuthProvider.claude) {
       throw const ProviderOAuthException(ProviderOAuthFailure.invalidResponse);
     }
+    final source =
+        matchesOriginal &&
+            (!matchesCurrent || original.path.length > base.path.length)
+        ? original
+        : base;
     final codexResponses =
         config.oauthProvider == OAuthProvider.chatgpt &&
         (request.url.path == '${base.path}/responses' ||
@@ -1271,6 +1432,14 @@ class _ProviderOAuthHttpClient extends http.BaseClient {
     http.Request build() {
       // Recheck immediately before every send, including after refresh awaits.
       _checkSession();
+      var url = request.url;
+      if (_nousBase != null) {
+        final target = Uri.parse(config.baseUrl);
+        url = target.replace(
+          path: '${target.path}${url.path.substring(source.path.length)}',
+          query: url.hasQuery ? url.query : null,
+        );
+      }
       final result =
           http.Request(
               request.method,
@@ -1281,7 +1450,7 @@ class _ProviderOAuthHttpClient extends http.BaseClient {
                         'beta': 'true',
                       },
                     )
-                  : request.url,
+                  : url,
             )
             ..followRedirects = false
             ..headers.addAll(request.headers)
@@ -1416,13 +1585,25 @@ class _ProviderOAuthHttpClient extends http.BaseClient {
         _codexTurnState.capture(response.headers, requestConfig);
       }
       var rejected = response.statusCode == 401;
+      if (rejected) {
+        try {
+          _checkSession();
+        } catch (_) {
+          // Do not wait for an error body after the caller's session ended.
+          await response.stream.listen(null).cancel();
+          rethrow;
+        }
+      }
+      final checkNousBearer = _nousBase != null && rejected;
       final checkClaudeRequest =
           claudeMessages &&
           request.method == 'POST' &&
           response.statusCode == 400 &&
           response.headers['x-should-retry']?.trim().toLowerCase() != 'false' &&
           (!retriedClaudeVersion || !retriedClaudeBetas);
-      if (checkClaudeRequest || isClaude && response.statusCode == 403) {
+      if (checkNousBearer ||
+          checkClaudeRequest ||
+          isClaude && response.statusCode == 403) {
         final bytes = await response.stream.toBytes();
         final text = utf8.decode(bytes, allowMalformed: true);
         _checkSession();
@@ -1448,7 +1629,16 @@ class _ProviderOAuthHttpClient extends http.BaseClient {
             continue;
           }
         }
-        rejected = response.statusCode == 403 && _claudeBodyRevokesBearer(text);
+        rejected = checkNousBearer
+            ? NousOAuthAdapter.rejectsBearer(
+                OAuthWireResponse(
+                  response.statusCode,
+                  oauthMap(_oauthErrorBody(text)),
+                  headers: response.headers,
+                ),
+              )
+            : response.statusCode == 403 &&
+                  ClaudeOAuthAdapter.isRevokedBearer(_oauthErrorBody(text));
         response = http.StreamedResponse(
           Stream.value(bytes),
           response.statusCode,
@@ -1461,14 +1651,7 @@ class _ProviderOAuthHttpClient extends http.BaseClient {
         );
       }
       if (!rejected) return response;
-      try {
-        _checkSession();
-        service._recordBearerRejection(requestConfig);
-      } catch (_) {
-        // The caller cannot consume this response after its session ends.
-        await response.stream.listen(null).cancel();
-        rethrow;
-      }
+      service._recordBearerRejection(requestConfig);
       if (refreshed && isClaude) return response;
       await response.stream.drain<void>();
       _checkSession();

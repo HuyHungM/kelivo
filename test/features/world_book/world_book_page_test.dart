@@ -13,7 +13,6 @@ import 'package:provider/provider.dart';
 
 import 'package:Kelivo/core/models/world_book.dart';
 import 'package:Kelivo/core/providers/world_book_provider.dart';
-import 'package:Kelivo/desktop/setting/world_book_pane.dart';
 import 'package:Kelivo/features/world_book/pages/world_book_page.dart';
 import 'package:Kelivo/features/world_book/widgets/world_book_entry_widgets.dart';
 import 'package:Kelivo/features/world_book/widgets/world_book_card_header.dart';
@@ -81,7 +80,7 @@ void main() {
 
   Future<WorldBookProvider> mount(
     WidgetTester tester, {
-    required bool desktop,
+    required double width,
     Brightness brightness = Brightness.light,
     Size? size,
     Locale locale = const Locale('en'),
@@ -130,8 +129,7 @@ void main() {
         ),
       );
     });
-    tester.view.physicalSize =
-        size ?? (desktop ? const Size(1100, 850) : const Size(393, 852));
+    tester.view.physicalSize = size ?? Size(width, 852);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -139,9 +137,7 @@ void main() {
         (brightness == Brightness.light
                 ? buildLightTheme(null)
                 : buildDarkTheme(null))
-            .copyWith(
-              platform: desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
-            );
+            .copyWith(platform: TargetPlatform.android);
     if (screenshotDir != null) {
       theme = theme.copyWith(
         textTheme: theme.textTheme.apply(fontFamily: 'WorldBookPreview'),
@@ -170,9 +166,7 @@ void main() {
               ).copyWith(textScaler: TextScaler.linear(textScale)),
               child: AppSnackBarOverlay(child: child!),
             ),
-            home: desktop
-                ? const Scaffold(body: DesktopWorldBookPane())
-                : const WorldBookPage(),
+            home: const WorldBookPage(),
           ),
         ),
       ),
@@ -241,166 +235,158 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  for (final desktop in [false, true]) {
-    final platform = desktop ? 'desktop' : 'mobile';
-    testWidgets(
-      '$platform edits a book and its group from the same form',
-      (tester) async {
-        const haptics = MethodChannel('haptic_feedback');
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(haptics, (_) async => null);
-        addTearDown(() => messenger.setMockMethodCallHandler(haptics, null));
-        final provider = await mount(tester, desktop: desktop);
-        final l10n = AppLocalizations.of(
-          tester.element(find.byType(WorldBookLibrary)),
-        )!;
-        final groupField = find.text(l10n.worldBookGroupLabel);
+  for (final width in [393.0, 1280.0]) {
+    final platform = 'width-$width';
+    testWidgets('$platform edits a book and its group from the same form', (
+      tester,
+    ) async {
+      const haptics = MethodChannel('haptic_feedback');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(haptics, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(haptics, null));
+      final provider = await mount(tester, width: width);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(WorldBookLibrary)),
+      )!;
+      final groupField = find.text(l10n.worldBookGroupLabel);
 
-        await tester.tap(find.byTooltip(l10n.worldBookConfig));
-        await tester.pumpAndSettle();
-        expect(find.text(l10n.worldBookGroupUngrouped), findsOneWidget);
-        await tester.tap(groupField);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(l10n.worldBookGroupNew).last);
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.descendant(
-            of: find.byType(TextInputDialog),
-            matching: find.byType(EditableText),
-          ),
-          'History',
+      await tester.tap(find.byTooltip(l10n.worldBookConfig));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.worldBookGroupUngrouped), findsOneWidget);
+      await tester.tap(groupField);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.worldBookGroupNew).last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(TextInputDialog),
+          matching: find.byType(EditableText),
+        ),
+        'History',
+      );
+      await tester.pump();
+      await tester.tap(find.text(l10n.worldBookSave).last);
+      await reloadBooks(tester, provider);
+      expect(
+        find.descendant(
+          of: find.byType(AdaptiveForm),
+          matching: find.text('History'),
+        ),
+        findsOneWidget,
+      );
+      final id = provider.groups.keys.single;
+      expect(provider.groupIdForBook('book'), isNull);
+
+      await tester.enterText(find.byType(EditableText).first, 'Renamed lore');
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AdaptiveForm),
+          matching: find.byType(IosSwitch),
+        ),
+      );
+      await tester.tap(find.text(l10n.worldBookSave));
+      await reloadBooks(tester, provider);
+      expect(provider.groupIdForBook('book'), id);
+      expect(provider.getById('book')?.name, 'Renamed lore');
+      expect(provider.getById('book')?.entries.length, 3);
+      expect(provider.getById('book')?.enabled, isFalse);
+      expect(
+        find.descendant(
+          of: find.byType(WorldBookCardHeader),
+          matching: find.textContaining(l10n.worldBookDisabledTag),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byTooltip(l10n.worldBookConfig));
+      await tester.pumpAndSettle();
+      await tester.tap(groupField);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('group-option-ungrouped')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.worldBookCancel));
+      await tester.pumpAndSettle();
+      expect(provider.groupIdForBook('book'), id);
+    }, variant: TargetPlatformVariant({TargetPlatform.android}));
+
+    testWidgets('$platform reorders empty World Book groups by dragging', (
+      tester,
+    ) async {
+      const haptics = MethodChannel('haptic_feedback');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(haptics, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(haptics, null));
+      final provider = await mount(tester, width: width);
+      await tester.runAsync(() async {
+        await provider.deleteBook('book');
+        await provider.createGroup('Past');
+        await provider.createGroup('Present');
+        await provider.createGroup('Future');
+      });
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(WorldBookLibrary)),
+      )!;
+      await tester.tap(find.byKey(const ValueKey('world-book-library-menu')));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.worldBookGroupSelectBooks), findsNothing);
+      await tester.tap(find.text(l10n.worldBookGroupOrder));
+      await tester.pumpAndSettle();
+
+      final handles = find.byType(ReorderableDragStartListener);
+      expect(handles, findsNWidgets(3));
+      Future<void> moveFirstToLast({bool pumpFrames = true}) async {
+        final start = tester.getCenter(handles.first);
+        final end = tester.getCenter(handles.last) + const Offset(0, 12);
+        final drag = await tester.startGesture(
+          start,
+          kind: PointerDeviceKind.touch,
         );
-        await tester.pump();
-        await tester.tap(find.text(l10n.worldBookSave).last);
-        await reloadBooks(tester, provider);
-        expect(
-          find.descendant(
-            of: find.byType(AdaptiveForm),
-            matching: find.text('History'),
-          ),
-          findsOneWidget,
-        );
-        final id = provider.groups.keys.single;
-        expect(provider.groupIdForBook('book'), isNull);
-
-        await tester.enterText(find.byType(EditableText).first, 'Renamed lore');
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AdaptiveForm),
-            matching: find.byType(IosSwitch),
-          ),
-        );
-        await tester.tap(find.text(l10n.worldBookSave));
-        await reloadBooks(tester, provider);
-        expect(provider.groupIdForBook('book'), id);
-        expect(provider.getById('book')?.name, 'Renamed lore');
-        expect(provider.getById('book')?.entries.length, 3);
-        expect(provider.getById('book')?.enabled, isFalse);
-        expect(
-          find.descendant(
-            of: find.byType(WorldBookCardHeader),
-            matching: find.textContaining(l10n.worldBookDisabledTag),
-          ),
-          findsOneWidget,
-        );
-
-        await tester.tap(find.byTooltip(l10n.worldBookConfig));
-        await tester.pumpAndSettle();
-        await tester.tap(groupField);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('group-option-ungrouped')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(l10n.worldBookCancel));
-        await tester.pumpAndSettle();
-        expect(provider.groupIdForBook('book'), id);
-      },
-      variant: TargetPlatformVariant({
-        desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
-      }),
-    );
-
-    testWidgets(
-      '$platform reorders empty World Book groups by dragging',
-      (tester) async {
-        const haptics = MethodChannel('haptic_feedback');
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(haptics, (_) async => null);
-        addTearDown(() => messenger.setMockMethodCallHandler(haptics, null));
-        final provider = await mount(tester, desktop: desktop);
-        await tester.runAsync(() async {
-          await provider.deleteBook('book');
-          await provider.createGroup('Past');
-          await provider.createGroup('Present');
-          await provider.createGroup('Future');
-        });
-        await tester.pumpAndSettle();
-        final l10n = AppLocalizations.of(
-          tester.element(find.byType(WorldBookLibrary)),
-        )!;
-        await tester.tap(find.byKey(const ValueKey('world-book-library-menu')));
-        await tester.pumpAndSettle();
-        expect(find.text(l10n.worldBookGroupSelectBooks), findsNothing);
-        await tester.tap(find.text(l10n.worldBookGroupOrder));
-        await tester.pumpAndSettle();
-
-        final handles = find.byType(ReorderableDragStartListener);
-        expect(handles, findsNWidgets(3));
-        Future<void> moveFirstToLast({bool pumpFrames = true}) async {
-          final start = tester.getCenter(handles.first);
-          final end = tester.getCenter(handles.last) + const Offset(0, 12);
-          final drag = await tester.startGesture(
-            start,
-            kind: desktop ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
-          );
-          for (var step = 1; step <= 12; step++) {
-            await drag.moveTo(Offset.lerp(start, end, step / 12)!);
-            if (pumpFrames) await tester.pump(const Duration(milliseconds: 30));
-          }
-          await drag.up();
+        for (var step = 1; step <= 12; step++) {
+          await drag.moveTo(Offset.lerp(start, end, step / 12)!);
+          if (pumpFrames) await tester.pump(const Duration(milliseconds: 30));
         }
+        await drag.up();
+      }
 
-        await moveFirstToLast(pumpFrames: false);
-        await tester.pumpAndSettle();
-        await reloadBooks(tester, provider);
-        expect(provider.groups.values, ['Present', 'Past', 'Future']);
-        expect(
-          tester
-              .widgetList<ReorderableDragStartListener>(handles)
-              .every((handle) => handle.enabled),
-          isTrue,
-        );
+      await moveFirstToLast(pumpFrames: false);
+      await tester.pumpAndSettle();
+      await reloadBooks(tester, provider);
+      expect(provider.groups.values, ['Present', 'Past', 'Future']);
+      expect(
+        tester
+            .widgetList<ReorderableDragStartListener>(handles)
+            .every((handle) => handle.enabled),
+        isTrue,
+      );
 
-        final labels = WidgetsLocalizations.of(tester.element(handles.last));
-        tester.semantics.performAction(
-          find.semantics.byLabel('Future'),
-          ui.SemanticsAction.customAction,
-          args: CustomSemanticsAction.getIdentifier(
-            CustomSemanticsAction(label: labels.reorderItemToStart),
-          ),
-        );
-        await reloadBooks(tester, provider);
-        expect(provider.groups.values, ['Future', 'Present', 'Past']);
+      final labels = WidgetsLocalizations.of(tester.element(handles.last));
+      tester.semantics.performAction(
+        find.semantics.byLabel('Future'),
+        ui.SemanticsAction.customAction,
+        args: CustomSemanticsAction.getIdentifier(
+          CustomSemanticsAction(label: labels.reorderItemToStart),
+        ),
+      );
+      await reloadBooks(tester, provider);
+      expect(provider.groups.values, ['Future', 'Present', 'Past']);
 
-        await moveFirstToLast();
-        await tester.pump(const Duration(milliseconds: 90));
-        await tester.tap(find.byTooltip(l10n.worldBookSelectionDone));
-        await reloadBooks(tester, provider);
-        expect(provider.groups.values, ['Present', 'Past', 'Future']);
-        expect(handles, findsNothing);
-        final headings = [
-          'Present',
-          'Past',
-          'Future',
-        ].map((name) => tester.getTopLeft(find.text(name)).dy).toList();
-        expect(headings[0], lessThan(headings[1]));
-        expect(headings[1], lessThan(headings[2]));
-      },
-      variant: TargetPlatformVariant({
-        desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
-      }),
-    );
+      await moveFirstToLast();
+      await tester.pump(const Duration(milliseconds: 90));
+      await tester.tap(find.byTooltip(l10n.worldBookSelectionDone));
+      await reloadBooks(tester, provider);
+      expect(provider.groups.values, ['Present', 'Past', 'Future']);
+      expect(handles, findsNothing);
+      final headings = [
+        'Present',
+        'Past',
+        'Future',
+      ].map((name) => tester.getTopLeft(find.text(name)).dy).toList();
+      expect(headings[0], lessThan(headings[1]));
+      expect(headings[1], lessThan(headings[2]));
+    }, variant: TargetPlatformVariant({TargetPlatform.android}));
 
     testWidgets(
       '$platform shows multiple World Book groups and keeps cards in selection',
@@ -410,7 +396,7 @@ void main() {
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
         messenger.setMockMethodCallHandler(haptics, (_) async => null);
         addTearDown(() => messenger.setMockMethodCallHandler(haptics, null));
-        final provider = await mount(tester, desktop: desktop);
+        final provider = await mount(tester, width: width);
         await tester.runAsync(() async {
           final past = await provider.createGroup('Past timeline');
           final present = await provider.createGroup('Present timeline');
@@ -448,11 +434,7 @@ void main() {
         expect(find.text('Past book'), findsOneWidget);
         expect(find.text('Present book'), findsOneWidget);
 
-        await tester.tap(
-          desktop
-              ? find.text(l10n.worldBookGroupNew)
-              : find.byTooltip(l10n.worldBookGroupNew),
-        );
+        await tester.tap(find.byTooltip(l10n.worldBookGroupNew));
         await tester.pumpAndSettle();
         await tester.enterText(editor, 'Shared');
         await tester.pump();
@@ -532,15 +514,13 @@ void main() {
         expect(past, findsOneWidget);
         expect(present, findsOneWidget);
       },
-      variant: TargetPlatformVariant({
-        desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
-      }),
+      variant: TargetPlatformVariant({TargetPlatform.android}),
     );
 
     testWidgets(
       '$platform keeps selection after a failed save and can exit selection',
       (tester) async {
-        final provider = await mount(tester, desktop: desktop);
+        final provider = await mount(tester, width: width);
         final l10n = AppLocalizations.of(
           tester.element(find.text('Story world')),
         )!;
@@ -578,8 +558,8 @@ void main() {
         (tester) async {
           final provider = await mount(
             tester,
-            desktop: desktop,
-            size: Size(desktop ? 600 : 320, 900),
+            width: width,
+            size: Size(width < 1200 ? 320 : 600, 900),
             textScale: 1.4,
             locale: copy ? const Locale('zh') : const Locale('en'),
           );
@@ -632,11 +612,8 @@ void main() {
           await tester.ensureVisible(action);
           await tester.tap(action);
           await tester.pumpAndSettle();
-          expect(find.byType(Dialog), desktop ? findsOneWidget : findsNothing);
-          expect(
-            find.byType(BottomSheet),
-            desktop ? findsNothing : findsOneWidget,
-          );
+          expect(find.byType(Dialog), findsNothing);
+          expect(find.byType(BottomSheet), findsOneWidget);
           expect(
             find.byKey(const ValueKey('world-book-destination-book')),
             copy ? findsOneWidget : findsNothing,
@@ -680,18 +657,14 @@ void main() {
     testWidgets(
       '$platform single-entry copy can duplicate within the same book',
       (tester) async {
-        final provider = await mount(tester, desktop: desktop);
+        final provider = await mount(tester, width: width);
         final original = provider.books.single.entries.first;
         final l10n = AppLocalizations.of(
           tester.element(find.text('Story world')),
         )!;
-        if (desktop) {
-          await tester.tap(find.byTooltip(l10n.worldBookCopyEntries).first);
-        } else {
-          await tester.longPress(find.text('Alpha'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text(l10n.worldBookCopyEntries));
-        }
+        await tester.longPress(find.text('Alpha'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.worldBookCopyEntries));
         await tester.pumpAndSettle();
         await completeTransfer(tester, 'book', l10n.worldBookEntriesCopied(1));
         await reloadBooks(tester, provider);
@@ -709,18 +682,14 @@ void main() {
     testWidgets(
       '$platform single-entry move handles no destinations and moves after one is added',
       (tester) async {
-        final provider = await mount(tester, desktop: desktop);
+        final provider = await mount(tester, width: width);
         final l10n = AppLocalizations.of(
           tester.element(find.text('Story world')),
         )!;
         Future<void> openMove() async {
-          if (desktop) {
-            await tester.tap(find.byTooltip(l10n.worldBookMoveEntries).first);
-          } else {
-            await tester.longPress(find.text('Alpha'));
-            await tester.pumpAndSettle();
-            await tester.tap(find.text(l10n.worldBookMoveEntries));
-          }
+          await tester.longPress(find.text('Alpha'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(l10n.worldBookMoveEntries));
           await tester.pumpAndSettle();
         }
 
@@ -751,7 +720,7 @@ void main() {
       testWidgets(
         '$platform imports SillyTavern JSON and reports unsupported rules: $unsupported',
         (tester) async {
-          final provider = await mount(tester, desktop: desktop);
+          final provider = await mount(tester, width: width);
           FilePicker? previousPicker;
           try {
             previousPicker = FilePicker.platform;
@@ -841,9 +810,9 @@ void main() {
         (tester) async {
           final provider = await mount(
             tester,
-            desktop: desktop,
+            width: width,
             locale: locale,
-            size: Size(desktop ? 600 : 320, 850),
+            size: Size(width < 1200 ? 320 : 600, 850),
             textScale: 1.4,
           );
           await tester.runAsync(
@@ -891,10 +860,11 @@ void main() {
           final actionsY = tester
               .getCenter(find.byTooltip(l10n.worldBookAddEntry))
               .dy;
-          expect(
-            tester.getCenter(find.text('2/3')).dy,
-            desktop ? closeTo(actionsY, 1) : lessThan(actionsY),
-          );
+          if (width >= 1200) {
+            expect(tester.getCenter(find.text('2/3')).dy, closeTo(actionsY, 1));
+          } else {
+            expect(tester.getCenter(find.text('2/3')).dy, lessThan(actionsY));
+          }
           expect(tester.takeException(), isNull);
           await screenshot(tester, '$platform-${locale.languageCode}-narrow');
         },
@@ -903,7 +873,7 @@ void main() {
     testWidgets(
       '$platform moves entries down exactly one place and persists enabled state',
       (tester) async {
-        final provider = await mount(tester, desktop: desktop);
+        final provider = await mount(tester, width: width);
         expect(find.text('2/3'), findsOneWidget);
         expect(find.byType(WorldBookPositionBadge), findsNWidgets(3));
         final positions = tester
@@ -952,28 +922,26 @@ void main() {
         (tester) async {
           final provider = await mount(
             tester,
-            desktop: desktop,
+            width: width,
             brightness: brightness,
           );
           await screenshot(tester, '$platform-${brightness.name}-list');
           await tester.tap(find.text('Alpha'));
           await tester.pumpAndSettle();
-          if (!desktop) {
-            final position = find.text('Injection position');
-            await tester.ensureVisible(position);
-            expect(
-              tester.renderObject<RenderParagraph>(position).didExceedMaxLines,
-              isFalse,
-            );
-            await tester.tap(position);
-            await tester.pumpAndSettle();
-            expect(
-              find.text('After system prompt').hitTestable(),
-              findsOneWidget,
-            );
-            await tester.tap(find.text('After system prompt').hitTestable());
-            await tester.pumpAndSettle();
-          }
+          final position = find.text('Injection position');
+          await tester.ensureVisible(position);
+          expect(
+            tester.renderObject<RenderParagraph>(position).didExceedMaxLines,
+            isFalse,
+          );
+          await tester.tap(position);
+          await tester.pumpAndSettle();
+          expect(
+            find.text('After system prompt').hitTestable(),
+            findsOneWidget,
+          );
+          await tester.tap(find.text('After system prompt').hitTestable());
+          await tester.pumpAndSettle();
           final timed = find.byType(WorldBookTimedEffectsFields);
           await tester.ensureVisible(timed);
           await tester.pumpAndSettle();
@@ -999,217 +967,10 @@ void main() {
           await reloadBooks(tester, provider);
           final entry = provider.books.single.entries.first;
           expect((entry.sticky, entry.cooldown, entry.delay), (5, 4, 3));
-          expect(
-            entry.position,
-            desktop
-                ? WorldBookInjectionPosition.beforeSystemPrompt
-                : WorldBookInjectionPosition.afterSystemPrompt,
-          );
+          expect(entry.position, WorldBookInjectionPosition.afterSystemPrompt);
           expect(tester.takeException(), isNull);
         },
       );
     }
   }
-
-  testWidgets(
-    'desktop supports repeated mouse drags after hovering the handle',
-    (tester) async {
-      final provider = await mount(tester, desktop: true);
-      final semantics = tester.ensureSemantics();
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: const Offset(10, 10));
-      for (var attempt = 0; attempt < 4; attempt++) {
-        final handles = find.byType(ReorderableDragStartListener);
-        final first = tester.getCenter(handles.at(0));
-        final last = tester.getCenter(handles.at(2));
-        await mouse.moveTo(first);
-        await tester.pump(const Duration(seconds: 1));
-        await mouse.down(first);
-        for (var step = 1; step <= 25; step++) {
-          await mouse.moveTo(
-            Offset.lerp(first, last + const Offset(0, 20), step / 25)!,
-          );
-          await tester.pump(const Duration(milliseconds: 30));
-        }
-        expect(find.text('Drag to reorder'), findsNothing);
-        if (attempt == 0) await screenshot(tester, 'desktop-drag');
-        await mouse.up();
-        await tester.pumpAndSettle();
-        await reloadBooks(tester, provider);
-        expect(tester.takeException(), isNull);
-      }
-      expect(provider.books.single.entries.map((e) => e.id), [
-        'beta',
-        'gamma',
-        'alpha',
-      ]);
-      await mouse.removePointer();
-      semantics.dispose();
-    },
-  );
-  testWidgets(
-    'desktop can start another drag before the previous drop settles',
-    (tester) async {
-      final provider = await mount(tester, desktop: true);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: const Offset(10, 10));
-      for (var attempt = 0; attempt < 4; attempt++) {
-        final handles = find.byType(ReorderableDragStartListener);
-        final first = tester.getCenter(handles.first);
-        final last = tester.getCenter(handles.last);
-        await mouse.moveTo(first);
-        await mouse.down(first);
-        for (var step = 1; step <= 20; step++) {
-          await mouse.moveTo(
-            Offset.lerp(first, last + const Offset(0, 20), step / 20)!,
-          );
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        await mouse.up();
-        await tester.pump(const Duration(milliseconds: 40));
-        expect(tester.takeException(), isNull);
-      }
-      await mouse.removePointer();
-      await tester.pumpAndSettle();
-      await reloadBooks(tester, provider);
-      expect(provider.books.single.entries.map((e) => e.id).toSet(), {
-        'alpha',
-        'beta',
-        'gamma',
-      });
-      expect(tester.takeException(), isNull);
-    },
-  );
-  testWidgets(
-    'desktop keeps multiple books stable when a drag is interrupted by a rebuild',
-    (tester) async {
-      final provider = await mount(tester, desktop: true);
-      await tester.runAsync(
-        () => provider.addBook(
-          provider.books.single.copyWith(id: 'other', name: 'Other world'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final semantics = tester.ensureSemantics();
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: const Offset(10, 10));
-      final handle = find.descendant(
-        of: find.byKey(const ValueKey('desktop-world-book-entry-book-gamma')),
-        matching: find.byType(ReorderableDragStartListener),
-      );
-      final from = tester.getCenter(handle);
-      await mouse.moveTo(from);
-      await tester.pump(const Duration(seconds: 1));
-      await mouse.down(from);
-      await mouse.moveTo(from + const Offset(80, -100));
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.runAsync(
-        () => provider.setEntryEnabled('book', 'alpha', false),
-      );
-      await tester.pump();
-      await tester.runAsync(() => provider.setBookCollapsed('book', true));
-      await tester.pump(const Duration(milliseconds: 50));
-      await mouse.up();
-      await tester.pumpAndSettle();
-      await tester.runAsync(() => provider.setBookCollapsed('book', false));
-      await tester.pumpAndSettle();
-      expect(provider.books.first.entries.map((e) => e.id).toSet(), {
-        'alpha',
-        'beta',
-        'gamma',
-      });
-      expect(find.byType(WorldBookEntryTitle), findsNWidgets(6));
-      expect(tester.takeException(), isNull);
-      await mouse.removePointer();
-      semantics.dispose();
-    },
-  );
-  for (final collapsed in [false, true]) {
-    testWidgets(
-      'desktop drags whole books from the card header with collapsed=$collapsed',
-      (tester) async {
-        final provider = await mount(tester, desktop: true);
-        await tester.runAsync(() async {
-          await provider.addBook(
-            provider.books.single.copyWith(id: 'other', name: 'Other world'),
-          );
-          await provider.setBookCollapsed('book', collapsed);
-          await provider.setBookCollapsed('other', collapsed);
-        });
-        await tester.pumpAndSettle();
-        final first = tester.getCenter(find.text('Story world'));
-        final second = tester.getCenter(find.text('Other world'));
-        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-        await mouse.addPointer(location: first);
-        await mouse.down(first);
-        final distance = second.dy - first.dy + 25;
-        for (double dy = 8; dy <= distance; dy += 8) {
-          await mouse.moveTo(first + Offset(0, dy));
-          await tester.pump(const Duration(milliseconds: 20));
-        }
-        await screenshot(tester, 'desktop-book-drag-$collapsed');
-        await mouse.up();
-        await tester.pumpAndSettle();
-        await reloadBooks(tester, provider);
-        expect(provider.books.map((book) => book.id), ['other', 'book']);
-        expect(provider.isBookCollapsed('book'), collapsed);
-        expect(provider.getById('book')!.entries.map((entry) => entry.id), [
-          'alpha',
-          'beta',
-          'gamma',
-        ]);
-        expect(tester.takeException(), isNull);
-        await mouse.removePointer();
-      },
-    );
-  }
-
-  testWidgets(
-    'desktop entry drags and clicks do not reorder their containing books',
-    (tester) async {
-      final provider = await mount(tester, desktop: true);
-      await tester.runAsync(
-        () => provider.addBook(
-          provider.books.single.copyWith(id: 'other', name: 'Other world'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      Finder handle(String id) => find.descendant(
-        of: find.byKey(ValueKey('desktop-world-book-entry-book-$id')),
-        matching: find.byType(ReorderableDragStartListener),
-      );
-      final first = tester.getCenter(handle('alpha'));
-      final second = tester.getCenter(handle('beta'));
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: first);
-      await mouse.down(first);
-      for (double dy = 8; dy <= second.dy - first.dy + 20; dy += 8) {
-        await mouse.moveTo(first + Offset(0, dy));
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      await mouse.up();
-      await tester.pumpAndSettle();
-      await reloadBooks(tester, provider);
-      expect(provider.books.map((book) => book.id), ['book', 'other']);
-      expect(provider.books.first.entries.map((entry) => entry.id), [
-        'beta',
-        'alpha',
-        'gamma',
-      ]);
-      expect(provider.books.last.entries.map((entry) => entry.id), [
-        'alpha',
-        'beta',
-        'gamma',
-      ]);
-      final l10n = AppLocalizations.of(
-        tester.element(find.text('Story world')),
-      )!;
-      await tester.tap(find.text('Beta').first);
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.worldBookEditEntry), findsOneWidget);
-      expect(provider.books.map((book) => book.id), ['book', 'other']);
-      expect(tester.takeException(), isNull);
-      await mouse.removePointer();
-    },
-  );
 }

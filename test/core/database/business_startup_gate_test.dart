@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:Kelivo/core/database/app_database.dart';
 import 'package:Kelivo/core/database/business_data.dart';
@@ -9,6 +10,8 @@ import 'package:Kelivo/core/database/business_migration_engine.dart';
 import 'package:Kelivo/core/database/business_repository.dart';
 import 'package:Kelivo/core/database/business_startup_gate.dart';
 import 'package:Kelivo/core/providers/assistant_provider.dart';
+import 'package:Kelivo/core/providers/settings_provider.dart';
+import 'package:Kelivo/core/services/auth/provider_oauth_service.dart';
 
 void main() {
   late AppDatabase database;
@@ -39,6 +42,200 @@ void main() {
     expect(preferences.getString('theme_mode_v1'), 'dark');
     expect(await repository.hasMigrationReceipt(), isTrue);
     expect(legacy.values, isEmpty);
+  });
+
+  test(
+    'startup retains a disabled Zen OAuth conflict without authorizing it',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final zen = ProviderConfig.defaultsFor('OpenCode Zen').copyWith(
+        oauthProvider: OAuthProvider.grok,
+        oauthCredentials: ProviderOAuthCredentials(
+          accessToken: 'test-access',
+          refreshToken: 'test-refresh',
+          expiresAt: DateTime.utc(2100),
+          sessionId: 'saved-session',
+        ),
+      );
+      final custom = ProviderConfig.defaultsFor(
+        'OpenAI Custom',
+      ).copyWith(apiKey: 'test-key', models: ['saved-model']);
+      final providers = {zen.id: zen.toJson(), custom.id: custom.toJson()};
+      final legacy = _LegacyPreferences({
+        'provider_configs_v1': jsonEncode(providers),
+        'providers_order_v1': [custom.id, zen.id],
+        'theme_mode_v1': 'dark',
+      });
+
+      final prefs = await BusinessStartupGate.migrateAndLoad(
+        repository: repository,
+        legacyPreferences: legacy,
+      );
+
+      expect(prefs.isLoaded, isTrue);
+      expect(await repository.hasMigrationReceipt(), isTrue);
+      expect(legacy.values, isEmpty);
+      expect(prefs.getString('theme_mode_v1'), 'dark');
+      expect(prefs.getStringList('providers_order_v1'), [custom.id, zen.id]);
+      expect(jsonDecode(prefs.getString('provider_configs_v1')!), providers);
+      final settings = SettingsProvider(prefs);
+      addTearDown(settings.dispose);
+      await settings.loaded;
+      expect(settings.providerConfigs[custom.id]?.toJson(), custom.toJson());
+      final stored = settings.providerConfigs[zen.id]!;
+      expect(stored.toJson(), zen.toJson());
+      await expectLater(
+        ProviderOAuthService.instance.resolve(stored),
+        throwsA(
+          isA<ProviderOAuthException>().having(
+            (error) => error.kind,
+            'failure',
+            ProviderOAuthFailure.requestRejected,
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'Nous conflicts survive migration and unrelated writes without authorizing a copied identity',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final account = ProviderConfig.defaultsFor('Nous Research').copyWith(
+        id: 'oauth_nous_real',
+        enabled: true,
+        oauthCredentials: ProviderOAuthCredentials(
+          accessToken: 'test-access',
+          refreshToken: 'test-refresh',
+          expiresAt: DateTime.utc(2100),
+          sessionId: 'test-session',
+        ),
+      );
+      final custom = ProviderConfig.defaultsFor(
+        'OpenAI Custom',
+      ).copyWith(apiKey: 'test-key', models: ['test-model']);
+      final providers = {
+        'OpenCode Free': {
+          ...account.toJson(),
+          'legacyField': 'keep',
+          'apiKeys': [
+            {'key': 'test-key', 'legacyKeyField': 'keep'},
+          ],
+        },
+        'Nous Research': custom.toJson(),
+        'copied': {
+          'id': 'Nous Research',
+          'apiKey': 'test-copy',
+          'models': ['copied-model'],
+        },
+        'legacy': {'name': 'Nous Research', 'apiKey': 'test-legacy'},
+        account.id: account.toJson(),
+        custom.id: custom.toJson(),
+      };
+      final prefs = await BusinessStartupGate.migrateAndLoad(
+        repository: repository,
+        legacyPreferences: _LegacyPreferences({
+          'provider_configs_v1': jsonEncode(providers),
+        }),
+      );
+      final settings = SettingsProvider(prefs);
+      addTearDown(settings.dispose);
+      await settings.loaded;
+      final seeded = jsonDecode(prefs.getString('provider_configs_v1')!) as Map;
+      expect(
+        seeded['OpenCode Free']['apiKeys'],
+        providers['OpenCode Free']!['apiKeys'],
+      );
+      await settings.setProviderConfig(
+        custom.id,
+        custom.copyWith(name: 'Renamed'),
+      );
+      final saved = jsonDecode(prefs.getString('provider_configs_v1')!) as Map;
+      for (final key in [
+        'OpenCode Free',
+        'Nous Research',
+        'copied',
+        'legacy',
+      ]) {
+        expect(saved[key], providers[key]);
+        final conflict = settings.getProviderConfig(key);
+        expect(conflict.id, key);
+        await expectLater(
+          ProviderOAuthService.instance.resolve(conflict),
+          throwsA(
+            isA<ProviderOAuthException>().having(
+              (e) => e.kind,
+              'kind',
+              ProviderOAuthFailure.requestRejected,
+            ),
+          ),
+        );
+      }
+      expect(settings.getProviderConfig(custom.id).name, 'Renamed');
+      expect(
+        (await ProviderOAuthService.instance.resolve(account)).id,
+        account.id,
+      );
+
+      const free = 'OpenCode Free';
+      await Future.wait([
+        settings.setProviderConfig(
+          free,
+          settings.getProviderConfig(free).copyWith(enabled: false),
+        ),
+        settings.setProviderConfig(custom.id, custom),
+      ]);
+      final after = jsonDecode(prefs.getString('provider_configs_v1')!) as Map;
+      expect(after[free], {...providers[free]!, 'enabled': false});
+      await settings.setProviderConfig(
+        'legacy',
+        settings.getProviderConfig('legacy').copyWith(name: 'Renamed'),
+      );
+      final reloaded = SettingsProvider(prefs);
+      addTearDown(reloaded.dispose);
+      await reloaded.loaded;
+      expect(reloaded.getProviderConfig(free).enabled, isFalse);
+      expect(reloaded.getProviderConfig(free).hasAuthConflict, isTrue);
+      expect(reloaded.getProviderConfig('legacy').hasAuthConflict, isTrue);
+      expect(reloaded.getProviderConfig('legacy').name, 'Renamed');
+      expect(reloaded.getProviderConfig(account.id).toJson(), account.toJson());
+    },
+  );
+
+  test('Nous logout through a stored alias leaves both rows intact', () async {
+    SharedPreferences.setMockInitialValues({});
+    const builtin = 'Nous Research';
+    final account = ProviderConfig.defaultsFor(builtin).copyWith(
+      id: 'oauth_nous_saved',
+      enabled: true,
+      oauthCredentials: ProviderOAuthCredentials(
+        accessToken: 'test-access',
+        refreshToken: 'test-refresh',
+        expiresAt: DateTime.utc(2100),
+        sessionId: 'test-session',
+      ),
+    );
+    final prefs = await BusinessStartupGate.migrateAndLoad(
+      repository: repository,
+      legacyPreferences: _LegacyPreferences({
+        'provider_configs_v1': jsonEncode({
+          builtin: account.toJson(),
+          account.id: account.toJson(),
+        }),
+      }),
+    );
+    final settings = SettingsProvider(prefs);
+    addTearDown(settings.dispose);
+    await settings.loaded;
+    final copy = settings.getProviderConfig(builtin);
+    await ProviderOAuthService.instance.logout(copy.id);
+    expect(settings.getProviderConfig(account.id).toJson(), account.toJson());
+    expect(copy.id, builtin);
+    expect(copy.hasAuthConflict, isTrue);
+    expect(settings.getProviderConfig(account.id).hasAuthConflict, isFalse);
+    final saved = jsonDecode(prefs.getString('provider_configs_v1')!) as Map;
+    expect(saved[builtin], account.toJson());
+    expect(saved[account.id], account.toJson());
   });
 
   test('invalid legacy data fails before exposing an empty facade', () async {

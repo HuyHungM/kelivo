@@ -5,7 +5,6 @@ import '../../../core/models/carried_original.dart';
 import '../../../core/models/compression_config.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/model_spec/model_spec_resolver.dart';
-import '../../../desktop/widgets/desktop_form_dialog.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_settings_rows.dart';
 import '../../../shared/widgets/section_card.dart';
@@ -36,15 +35,14 @@ class ProviderCompressionWindowRow extends StatelessWidget {
   }
 }
 
-Future<void> showDesktopCompressionSettings(BuildContext context) =>
-    showDialog<void>(
-      context: context,
-      builder: (_) => const CompressionSettingsPage(desktop: true),
+Future<void> showCompressionSettings(BuildContext context) =>
+    showCompressionSheetOrDialog<void>(
+      context,
+      builder: (_) => const CompressionSettingsPage(),
     );
 
 class CompressionSettingsPage extends StatefulWidget {
-  const CompressionSettingsPage({super.key, this.desktop = false});
-  final bool desktop;
+  const CompressionSettingsPage({super.key});
   @override
   State<CompressionSettingsPage> createState() =>
       _CompressionSettingsPageState();
@@ -82,10 +80,7 @@ class _CompressionSettingsPageState extends State<CompressionSettingsPage> {
         ? 'nativeCarryOriginals'
         : 'carryOriginals';
     final content = ListView(
-      padding: EdgeInsets.symmetric(
-        horizontal: widget.desktop ? 24 : 16,
-        vertical: 16,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       children: [
         SectionCard(
           children: [
@@ -216,20 +211,6 @@ class _CompressionSettingsPageState extends State<CompressionSettingsPage> {
         ),
       ],
     );
-    if (widget.desktop) {
-      return DesktopFormDialog(
-        child: Column(
-          children: [
-            DesktopFormDialogHeader(
-              title: l.compressionSettingsTitle,
-              closeTooltip: l.commonClose,
-              onClose: () => Navigator.of(context).pop(),
-            ),
-            Expanded(child: content),
-          ],
-        ),
-      );
-    }
     return Scaffold(
       appBar: AppBar(title: Text(l.compressionSettingsTitle)),
       body: SafeArea(child: content),

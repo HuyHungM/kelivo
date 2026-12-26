@@ -2,9 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import 'package:Kelivo/core/providers/environment_provider.dart';
@@ -16,15 +14,6 @@ import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
-
-/// Host directory shown as guest `/`. iOS fakefs files live under `data/`.
-Future<Directory> resolveRootfsBrowserDir({String? rootfsDir}) async {
-  final usage = await resolveRootfsUsageDir(rootfsDir: rootfsDir);
-  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-    return Directory(p.join(usage.path, 'data'));
-  }
-  return usage;
-}
 
 class RootfsBrowserPage extends StatefulWidget {
   const RootfsBrowserPage({super.key});
@@ -48,7 +37,7 @@ class _RootfsBrowserPageState extends State<RootfsBrowserPage> {
   Future<void> _resolve() async {
     try {
       final rootfsDir = context.read<EnvironmentProvider>().state.rootfsDir;
-      final dir = await resolveRootfsBrowserDir(rootfsDir: rootfsDir);
+      final dir = await resolveRootfsUsageDir(rootfsDir: rootfsDir);
       if (!mounted) return;
       setState(() {
         _root = dir;

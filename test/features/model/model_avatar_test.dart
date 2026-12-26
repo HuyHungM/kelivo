@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:Kelivo/core/models/avatar_config.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/desktop/model_spec_edit_dialog.dart';
 import 'package:Kelivo/features/home/widgets/model_icon.dart';
 import 'package:Kelivo/features/model/pages/model_spec_edit_page.dart';
 import 'package:Kelivo/features/model/widgets/model_spec_form/model_spec_form_controller.dart';
@@ -14,6 +13,7 @@ import 'package:Kelivo/utils/avatar_cache.dart';
 import 'package:Kelivo/utils/brand_assets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:provider/provider.dart';
@@ -146,7 +146,7 @@ void main() {
       expect(await managed.exists(), isFalse);
       expect(await edit.save(sp), isTrue);
       final path = sp.getProviderConfig('A').modelAvatar('nemotron')!.value;
-      expect(path, startsWith('${managed.path}/'));
+      expect(p.isWithin(managed.path, path), isTrue);
       expect(await File(path).readAsString(), await source.readAsString());
       await source.delete();
       expect(await File(path).exists(), isTrue);
@@ -271,14 +271,12 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1200.0]) {
     testWidgets(
-      '${desktop ? 'desktop' : 'mobile'} model editor saves, reopens, switches and resets LobeHub style',
+      'model editor saves, reopens, switches and resets LobeHub style at width $width',
       (tester) async {
         final sp = await settings();
-        tester.view.physicalSize = desktop
-            ? const Size(1200, 900)
-            : const Size(390, 844);
+        tester.view.physicalSize = Size(width, width < 1200 ? 844 : 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -291,17 +289,11 @@ void main() {
               home: Scaffold(
                 body: Builder(
                   builder: (context) => TextButton(
-                    onPressed: () => desktop
-                        ? showDesktopModelSpecEditDialog(
-                            context,
-                            providerKey: 'A',
-                            modelKey: 'nemotron',
-                          )
-                        : showModelSpecEditPage(
-                            context,
-                            providerKey: 'A',
-                            modelKey: 'nemotron',
-                          ),
+                    onPressed: () => showModelSpecEditPage(
+                      context,
+                      providerKey: 'A',
+                      modelKey: 'nemotron',
+                    ),
                     child: const Text('Open editor'),
                   ),
                 ),
@@ -326,11 +318,7 @@ void main() {
         }
 
         Future<void> save() async {
-          await tester.tap(
-            find.byKey(
-              ValueKey(desktop ? 'model-spec-confirm' : 'model-spec-save'),
-            ),
-          );
+          await tester.tap(find.byKey(const ValueKey('model-spec-save')));
           await tester.pumpAndSettle();
         }
 

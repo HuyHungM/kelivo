@@ -103,12 +103,12 @@ Future<void> _pumpSelectedToolbar(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final (width, scale) in [(390.0, 1.0), (320.0, 1.8)]) {
+  for (final (width, scale) in [(390.0, 1.0), (320.0, 1.8), (1400.0, 2.0)]) {
     testWidgets(
       'mobile model rows keep long names, badges and actions usable at $width / $scale',
       (tester) async {
-        tester.view.physicalSize = Size(width, 900);
-        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width * scale, 900 * scale);
+        tester.view.devicePixelRatio = scale;
         addTearDown(tester.view.reset);
         final settings = await _createSettings(tester);
         addTearDown(settings.dispose);
@@ -215,69 +215,77 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
-  testWidgets('swiping and reordering a model keep the mobile list open', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final settings = await _createSettings(tester);
-    addTearDown(settings.dispose);
-    await tester.pumpWidget(
-      _buildHarness(
-        settings: settings,
-        locale: const Locale('en'),
-        child: const ProviderDetailPage(
-          keyName: 'TestProvider',
-          displayName: 'Test Provider',
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Models'));
-    await tester.pumpAndSettle();
+  for (final (width, scale) in [(390.0, 1.0), (320.0, 1.8), (1400.0, 2.0)]) {
+    testWidgets(
+      'swiping and reordering a model keep the mobile list open at $width / $scale',
+      (tester) async {
+        tester.view.physicalSize = Size(width * scale, 844 * scale);
+        tester.view.devicePixelRatio = scale;
+        addTearDown(tester.view.reset);
+        final settings = await _createSettings(tester);
+        addTearDown(settings.dispose);
+        await tester.pumpWidget(
+          _buildHarness(
+            settings: settings,
+            locale: const Locale('en'),
+            textScaler: TextScaler.linear(scale),
+            child: const ProviderDetailPage(
+              keyName: 'TestProvider',
+              displayName: 'Test Provider',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Models'));
+        await tester.pumpAndSettle();
 
-    final first = find.byKey(const ValueKey('model-model-a'));
-    final second = find.byKey(const ValueKey('model-model-b'));
-    final delete = find.descendant(of: first, matching: find.text('Delete'));
-    final center = tester.getCenter(first);
-    await tester.timedDragFrom(
-      center,
-      const Offset(-170, 0),
-      const Duration(milliseconds: 300),
-    );
-    await tester.pumpAndSettle();
-    expect(delete.hitTestable(), findsOneWidget);
-    await tester.timedDragFrom(
-      center - const Offset(100, 0),
-      const Offset(220, 0),
-      const Duration(milliseconds: 300),
-    );
-    await tester.pumpAndSettle();
-    expect(delete.hitTestable(), findsNothing);
+        final first = find.byKey(const ValueKey('model-model-a'));
+        final second = find.byKey(const ValueKey('model-model-b'));
+        final delete = find.descendant(
+          of: first,
+          matching: find.text('Delete'),
+        );
+        final center = tester.getCenter(first);
+        await tester.timedDragFrom(
+          center,
+          const Offset(-170, 0),
+          const Duration(milliseconds: 300),
+        );
+        await tester.pumpAndSettle();
+        expect(delete.hitTestable(), findsOneWidget);
+        await tester.timedDragFrom(
+          center - const Offset(100, 0),
+          const Offset(220, 0),
+          const Duration(milliseconds: 300),
+        );
+        await tester.pumpAndSettle();
+        expect(delete.hitTestable(), findsNothing);
 
-    final start = tester.getCenter(first);
-    final end = Offset(
-      start.dx,
-      tester.getBottomLeft(second).dy + tester.getSize(second).height,
+        final start = tester.getCenter(first);
+        final end = Offset(
+          start.dx,
+          tester.getBottomLeft(second).dy + tester.getSize(second).height,
+        );
+        final gesture = await tester.startGesture(start);
+        await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+        await gesture.moveTo(end);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(settings.getProviderConfig('TestProvider').models, [
+          'model-b',
+          'model-a',
+        ]);
+        expect(find.byType(ModelSpecEditPage), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
-    final gesture = await tester.startGesture(start);
-    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
-    await gesture.moveTo(end);
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(settings.getProviderConfig('TestProvider').models, [
-      'model-b',
-      'model-a',
-    ]);
-    expect(find.byType(ModelSpecEditPage), findsNothing);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }
 
   testWidgets(
     'mobile provider LobeHub dialog restores and switches icon style',

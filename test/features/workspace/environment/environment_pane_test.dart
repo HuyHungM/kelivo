@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:Kelivo/core/services/workspace/desktop_shell.dart';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,7 +41,6 @@ void main() {
     MirrorSelection? aptMirror,
     Future<int?> Function()? diskUsage,
     bool defaultDiskUsage = true,
-    String engine = 'proot',
     int? cachedDiskBytes,
   }) async {
     final harness = await tester.runAsync(() async {
@@ -69,11 +66,7 @@ void main() {
         await env.setMirror(MirrorCategory.apt, aptMirror);
       }
       final runtime = CountingWorkspaceRuntimeProvider()
-        ..lastStatus = RuntimeStatus(
-          ready: true,
-          engine: engine,
-          sandboxed: true,
-        );
+        ..lastStatus = const RuntimeStatus(ready: true, engine: 'proot');
       return _Harness(
         env,
         runtime,
@@ -250,45 +243,44 @@ void main() {
     });
   });
 
-  testWidgets('iOS repair can be cancelled and an interrupted repair retried', (
-    tester,
-  ) async {
-    await withPlatform(TargetPlatform.iOS, () async {
-      final harness = await createHarness(
-        tester,
-        engine: 'ish',
-        state: const EnvironmentState(phase: EnvironmentPhase.patching),
-      );
-      final l10n = await pumpPane(tester, harness);
-      expect(find.byKey(EnvironmentPane.cancelKey), findsOneWidget);
-      await tester.tap(find.byKey(EnvironmentPane.cancelKey));
-      await tester.pump();
-      expect(harness.manager.cancelCalls, 1);
-      await tester.runAsync(
-        () => harness.env.setState(
-          const EnvironmentState(
-            phase: EnvironmentPhase.error,
-            errorMessage: 'patch_interrupted',
+  testWidgets(
+    'an interrupted repair can be retried after a download cancellation',
+    (tester) async {
+      await withPlatform(TargetPlatform.android, () async {
+        final harness = await createHarness(
+          tester,
+          state: const EnvironmentState(phase: EnvironmentPhase.downloading),
+        );
+        final l10n = await pumpPane(tester, harness);
+        expect(find.byKey(EnvironmentPane.cancelKey), findsOneWidget);
+        await tester.tap(find.byKey(EnvironmentPane.cancelKey));
+        await tester.pump();
+        expect(harness.manager.cancelCalls, 1);
+        await tester.runAsync(
+          () => harness.env.setState(
+            const EnvironmentState(
+              phase: EnvironmentPhase.error,
+              errorMessage: 'patch_interrupted',
+            ),
           ),
-        ),
-      );
-      await tester.pump();
-      expect(
-        find.text(l10n.workspaceEnvErrorRepairInterrupted),
-        findsOneWidget,
-      );
-      expect(find.byKey(EnvironmentPane.cancelKey), findsNothing);
-      expect(find.byKey(EnvironmentPane.retryKey), findsOneWidget);
-    });
-  });
+        );
+        await tester.pump();
+        expect(
+          find.text(l10n.workspaceEnvErrorRepairInterrupted),
+          findsOneWidget,
+        );
+        expect(find.byKey(EnvironmentPane.cancelKey), findsNothing);
+        expect(find.byKey(EnvironmentPane.retryKey), findsOneWidget);
+      });
+    },
+  );
 
   testWidgets('unresponsive repair explains why a restart is required', (
     tester,
   ) async {
-    await withPlatform(TargetPlatform.iOS, () async {
+    await withPlatform(TargetPlatform.android, () async {
       final harness = await createHarness(
         tester,
-        engine: 'ish',
         state: const EnvironmentState(
           phase: EnvironmentPhase.needsRestart,
           errorMessage: 'patch_timeout',
@@ -600,63 +592,10 @@ void main() {
     });
   });
 
-  testWidgets('desktop pane shows native explanation and no install', (
-    tester,
-  ) async {
-    await withPlatform(TargetPlatform.macOS, () async {
-      final harness = await createHarness(tester);
-      final l10n = await pumpPane(
-        tester,
-        harness,
-        provideManager: false,
-        provideMirrors: false,
-        size: const Size(1280, 900),
-      );
-      expect(find.byKey(EnvironmentPane.nativeExplanationKey), findsOneWidget);
-      expect(find.text(l10n.workspaceEnvNativeExplanation), findsOneWidget);
-      expect(find.text(l10n.workspaceEnvEngineLocalShell), findsOneWidget);
-      expect(find.byKey(EnvironmentPane.installKey), findsNothing);
-      expect(find.byKey(EnvironmentPane.mirrorsSectionKey), findsNothing);
-    });
-  });
-
-  testWidgets('desktop status displays the actual resolved shell', (
-    tester,
-  ) async {
-    await withPlatform(TargetPlatform.windows, () async {
-      final harness = await createHarness(tester);
-      const shell = DesktopShell(
-        r'C:\PS7\pwsh.exe',
-        DesktopShellKind.powerShell,
-        version: '7.6.9',
-      );
-      harness.runtime.lastStatus = const RuntimeStatus(
-        ready: true,
-        engine: 'process',
-        sandboxed: false,
-        shell: shell,
-      );
-      await pumpPane(
-        tester,
-        harness,
-        provideManager: false,
-        provideMirrors: false,
-        size: const Size(1280, 900),
-      );
-      expect(find.text('PowerShell 7.6.9'), findsOneWidget);
-      expect(find.text(shell.executable), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('native-shell-settings')),
-        findsOneWidget,
-      );
-    });
-  });
-
   testWidgets('formats alpine version in title and arch row', (tester) async {
-    await withPlatform(TargetPlatform.iOS, () async {
+    await withPlatform(TargetPlatform.android, () async {
       final harness = await createHarness(
         tester,
-        engine: 'ish',
         state: const EnvironmentState(
           phase: EnvironmentPhase.ready,
           distro: 'alpine',
@@ -665,10 +604,7 @@ void main() {
         ),
       );
       final l10n = await pumpPane(tester, harness);
-      expect(
-        find.text(l10n.workspaceEnvEngineAlpine('3.21.3')),
-        findsOneWidget,
-      );
+      expect(find.text('Alpine 3.21.3 (PRoot)'), findsOneWidget);
       expect(
         find.text(l10n.workspaceEnvArchVersion('arm64', '3.21.3')),
         findsOneWidget,
@@ -677,7 +613,7 @@ void main() {
     });
   });
 
-  testWidgets('size cell waits independently of the path row', (tester) async {
+  testWidgets('wide mobile size cell waits without a path row', (tester) async {
     await withPlatform(TargetPlatform.android, () async {
       final hang = Completer<int?>();
       addTearDown(() {
@@ -695,9 +631,8 @@ void main() {
           rootfsDir: '/data/local/tmp/ubuntu-rootfs',
         ),
       );
-      final l10n = await pumpPane(tester, harness, size: const Size(1280, 900));
-      expect(find.byKey(EnvironmentPane.pathRowKey), findsOneWidget);
-      expect(find.text(l10n.workspaceEnvPathLabel), findsOneWidget);
+      await pumpPane(tester, harness, size: const Size(1280, 900));
+      expect(find.byKey(EnvironmentPane.pathRowKey), findsNothing);
       expect(find.byType(EnvironmentInlineSpinner), findsOneWidget);
       expect(find.byKey(EnvironmentPane.sizeTimeoutKey), findsNothing);
     });

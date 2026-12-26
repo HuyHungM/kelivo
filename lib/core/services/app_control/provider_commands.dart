@@ -11,15 +11,23 @@ extension _ProviderCommands on AppControlService {
     }
   }
 
-  ControlRecord _providerRecord(ProviderConfig v) =>
-      ControlRecord(v.id, v.name, {
-        'name': v.name,
-        'enabled': v.enabled,
-        'multiKeyEnabled': v.multiKeyEnabled ?? false,
-        'providerType': v.kind.name,
-        'baseUrl': v.baseUrl,
-        'apiKey': v.apiKey,
-      }, revision: v.toJson);
+  ControlRecord _providerRecord(ProviderConfig v) => ControlRecord(
+    v.id,
+    v.name,
+    {
+      'name': v.name,
+      'enabled': v.enabled,
+      'multiKeyEnabled': v.multiKeyEnabled ?? false,
+      'providerType': v.kind.name,
+      'baseUrl': v.baseUrl,
+      'apiKey': v.apiKey,
+    },
+    revision: () => {
+      ...v.toJson(),
+      // A copied account can have the same runtime ID as its replacement.
+      if (v.hasAuthConflict) 'authConflict': true,
+    },
+  );
   List<String> _providerUses(String id, {String? model}) {
     final slots = {
       'default': settings.currentModelKey,
@@ -62,13 +70,24 @@ extension _ProviderCommands on AppControlService {
       ) ??
       <String>{};
 
+  ProviderConfig _providerForEdit(String id, {Fields changes = const {}}) {
+    final config = settings.getProviderConfig(id);
+    if (config.hasAuthConflict &&
+        (changes.length != 1 || changes['enabled'] != false)) {
+      throw const ControlError(
+        'Providers with conflicting authentication can only be disabled.',
+      );
+    }
+    return config;
+  }
+
   ControlResource _providers() => ControlResource(
     records: () => _configs.map(_providerRecord),
     consequences: (r) => _providerUses(r.id),
     conversationReferences: (r) => _conversationSelections(r.id),
     save: (id, v, {required adding, required check}) async {
       check();
-      final old = adding ? null : settings.getProviderConfig(id);
+      final old = adding ? null : _providerForEdit(id, changes: v);
       if (old?.isOAuth == true &&
           (v.containsKey('apiKey') ||
               v.containsKey('baseUrl') ||
@@ -118,7 +137,6 @@ extension _ProviderCommands on AppControlService {
   );
   ControlResource _providerKeys(String? parent) {
     final provider = resolveRecord(_providers().records(), parent).id;
-    ProviderConfig config() => settings.getProviderConfig(provider);
     ControlRecord record(ApiKeyConfig k) =>
         ControlRecord(k.id, k.name ?? k.id, {
           'name': k.name ?? k.id,
@@ -129,10 +147,13 @@ extension _ProviderCommands on AppControlService {
     return ControlResource(
       scope: {'provider': provider},
       serialKey: 'provider-keys:$provider',
-      records: () => (config().apiKeys ?? const <ApiKeyConfig>[]).map(record),
+      records: () =>
+          (settings.getProviderConfig(provider).apiKeys ??
+                  const <ApiKeyConfig>[])
+              .map(record),
       save: (id, v, {required adding, required check}) async {
         check();
-        final cfg = config();
+        final cfg = _providerForEdit(provider);
         if (cfg.isOAuth) {
           throw const ControlError(
             'Authenticated providers manage their own credentials.',
@@ -165,7 +186,7 @@ extension _ProviderCommands on AppControlService {
       },
       remove: (id, check) async {
         check();
-        final cfg = config();
+        final cfg = _providerForEdit(provider);
         await settings.setProviderConfig(
           provider,
           cfg.copyWith(apiKeys: cfg.apiKeys?.where((k) => k.id != id).toList()),
@@ -187,19 +208,18 @@ extension _ProviderCommands on AppControlService {
       );
   ControlResource _models(String? target) {
     final id = resolveRecord(_providers().records(), target).id;
-    ProviderConfig config() => settings.getProviderConfig(id);
     return ControlResource(
       scope: {'provider': id},
       serialKey: 'provider-models:$id',
       records: () {
-        final v = config();
+        final v = settings.getProviderConfig(id);
         return v.models.map((m) => _modelRecord(v, m));
       },
       consequences: (r) => _providerUses(id, model: r.id),
       conversationReferences: (r) => _conversationSelections(id, model: r.id),
       save: (model, v, {required adding, required check}) async {
         check();
-        final old = config();
+        final old = _providerForEdit(id);
         if (adding) {
           if (old.isOAuth) {
             throw const ControlError(
@@ -227,7 +247,7 @@ extension _ProviderCommands on AppControlService {
       },
       remove: (model, check) async {
         check();
-        if (config().isOAuth) {
+        if (_providerForEdit(id).isOAuth) {
           throw const ControlError(
             'Disable authenticated catalog models instead.',
           );

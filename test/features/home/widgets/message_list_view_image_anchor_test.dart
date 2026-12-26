@@ -201,7 +201,7 @@ void main() {
         ..clear()
         ..clearLiveImages();
       timelineImageAspects.clear();
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       tester.view.physicalSize = Size(inTable ? 900 : 1400, 1600);
       tester.view.devicePixelRatio = 2;
@@ -412,6 +412,15 @@ void main() {
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
+      if (inTable) {
+        expect(
+          find.byKey(
+            const ValueKey('markstream-table-scroll'),
+            skipOffstage: false,
+          ),
+          findsOneWidget,
+        );
+      }
       controller.jumpTo(
         controller.offset + markdownGlyphCenter(tester, _anchorText).dy - 300,
       );
@@ -425,16 +434,6 @@ void main() {
             : client.requested,
         containsAll(['above.png', 'below.png']),
       );
-      if (inTable) {
-        expect(
-          find.byKey(
-            const ValueKey('markstream-table-scroll'),
-            skipOffstage: false,
-          ),
-          findsOneWidget,
-        );
-      }
-
       Finder imageFinder(String filename) => find.byWidgetPredicate((widget) {
         if (widget is! Image) return false;
         final provider = widget.image;

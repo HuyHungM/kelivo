@@ -1,7 +1,5 @@
 import '../../intelligent_ui/host/ui_copy_actions.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import '../../../icons/lucide_adapter.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/models/chat_message.dart';
@@ -11,13 +9,9 @@ import '../../../shared/widgets/snackbar.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../core/services/haptics.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../desktop/desktop_context_menu.dart';
-import '../../../desktop/menu_anchor.dart';
-import '../../../desktop/select_copy_dialog.dart';
 import '../../../utils/markdown_preview_html.dart';
 import '../../../utils/markdown_media_sanitizer.dart';
 import '../../../shared/pages/webview_page.dart';
-import '../../../desktop/html_preview_dialog.dart';
 import 'dart:convert';
 import 'package:Kelivo/theme/app_font_weights.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
@@ -64,8 +58,8 @@ Future<bool> confirmMessageVersionDeletion(
       l10n.homePageDeleteAllVersionsConfirm,
     ),
   };
-  final result = await showDialog<bool>(
-    context: context,
+  final result = await showContextDialog<bool>(
+    context,
     builder: (ctx) => ContextDialog(
       child: SingleChildScrollView(
         child: Column(
@@ -118,168 +112,24 @@ Future<MessageMoreAction?> showMessageMoreSheet(
   bool isContextStart = false,
   bool? favorite,
 }) async {
-  final isDesktop =
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-  if (!isDesktop) {
-    return showModalBottomSheet<MessageMoreAction?>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.overlaySurface,
-      clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => _MessageMoreSheet(
-        message: message,
-        parentContext: context,
-        hasMultipleVersions: hasMultipleVersions,
-        canCreateBranch: canCreateBranch,
-        canSetContextStart: canSetContextStart,
-        isContextStart: isContextStart,
-        favorite: favorite,
-      ),
-    );
-  }
-
-  // Desktop: show anchored glass menu near the clicked button
-  final l10n = AppLocalizations.of(context)!;
-  MessageMoreAction? selected;
-  Future<void> Function()? afterClose;
-  await showDesktopContextMenuAt(
-    context,
-    globalPosition: DesktopMenuAnchor.positionOrCenter(context),
-    compact: true,
-    items: [
-      if (favorite != null)
-        DesktopContextMenuItem(
-          icon: favorite ? LucideIcons.starOff : LucideIcons.star,
-          label: favorite
-              ? l10n.messageFavoriteRemove
-              : l10n.messageFavoriteAdd,
-          onTap: () {
-            selected = MessageMoreAction.toggleFavorite;
-          },
-        ),
-      DesktopContextMenuItem(
-        icon: Lucide.TextSelect,
-        label: l10n.messageMoreSheetSelectCopy,
-        onTap: () {
-          afterClose = () async {
-            if (!context.mounted) return;
-            showSelectCopyDesktopDialog(context, message: message);
-          };
-        },
-      ),
-      DesktopContextMenuItem(
-        icon: Lucide.Code,
-        label: l10n.genuiCopySourceMarkdown,
-        onTap: () {
-          afterClose = () => copyUiMessageSource(context, message);
-        },
-      ),
-      DesktopContextMenuItem(
-        icon: Lucide.BookOpenText,
-        label: l10n.messageMoreSheetRenderWebView,
-        onTap: () {
-          afterClose = () async {
-            try {
-              final raw = message.content.trim();
-              if (raw.isEmpty) return;
-              final scheme = Theme.of(context).colorScheme;
-              final processed =
-                  await MarkdownMediaSanitizer.inlineLocalImagesToBase64(raw);
-              final html =
-                  await MarkdownPreviewHtmlBuilder.buildFromMarkdownWithColorScheme(
-                    scheme,
-                    processed,
-                  );
-              if (!context.mounted) return;
-              showHtmlPreviewDesktopDialog(context, html: html);
-            } catch (e) {
-              if (!context.mounted) return;
-              showAppSnackBar(
-                context,
-                message: e.toString(),
-                type: NotificationType.error,
-              );
-            }
-          };
-        },
-      ),
-      if (message.role != 'user')
-        DesktopContextMenuItem(
-          startsGroup: true,
-          icon: Lucide.Pencil,
-          label: l10n.messageMoreSheetEdit,
-          onTap: () {
-            selected = MessageMoreAction.edit;
-          },
-        ),
-      DesktopContextMenuItem(
-        startsGroup: message.role == 'user',
-        icon: Lucide.CheckSquare,
-        label: l10n.messageMoreSheetSelectMessages,
-        onTap: () {
-          selected = MessageMoreAction.selectMessages;
-        },
-      ),
-      if (canSetContextStart)
-        DesktopContextMenuItem(
-          startsGroup: true,
-          icon: LucideIcons.flag,
-          label: isContextStart
-              ? l10n.contextCancelFixedStart
-              : l10n.contextSetFixedStart,
-          onTap: () {
-            selected = isContextStart
-                ? MessageMoreAction.cancelContextStart
-                : MessageMoreAction.setContextStart;
-          },
-        ),
-      if (canCreateBranch)
-        DesktopContextMenuItem(
-          startsGroup: !canSetContextStart,
-          icon: Lucide.GitFork,
-          label: l10n.messageMoreSheetCreateBranch,
-          onTap: () {
-            selected = MessageMoreAction.fork;
-          },
-        ),
-      DesktopContextMenuItem(
-        startsGroup: true,
-        icon: Lucide.Trash2,
-        label: l10n.messageMoreSheetDelete,
-        danger: true,
-        onTap: () {
-          selected = MessageMoreAction.deleteCurrentVersion;
-        },
-      ),
-      if (hasMultipleVersions) ...[
-        DesktopContextMenuItem(
-          icon: LucideIcons.listMinus,
-          label: l10n.homePageDeleteOtherVersions,
-          danger: true,
-          onTap: () {
-            selected = MessageMoreAction.deleteOtherVersions;
-          },
-        ),
-        DesktopContextMenuItem(
-          icon: Lucide.Trash,
-          label: l10n.messageMoreSheetDeleteAllVersions,
-          danger: true,
-          onTap: () {
-            selected = MessageMoreAction.deleteAllVersions;
-          },
-        ),
-      ],
-    ],
+  return showModalBottomSheet<MessageMoreAction?>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: context.overlaySurface,
+    clipBehavior: Clip.antiAlias,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (ctx) => _MessageMoreSheet(
+      message: message,
+      parentContext: context,
+      hasMultipleVersions: hasMultipleVersions,
+      canCreateBranch: canCreateBranch,
+      canSetContextStart: canSetContextStart,
+      isContextStart: isContextStart,
+      favorite: favorite,
+    ),
   );
-  if (afterClose != null) {
-    await afterClose!();
-  }
-  return selected;
 }
 
 class _MessageMoreSheet extends StatefulWidget {

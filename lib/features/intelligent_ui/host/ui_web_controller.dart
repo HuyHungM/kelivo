@@ -4,16 +4,11 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
-import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import 'ui_web_document.dart';
 
-/// Windows activation is deferred by the user; Linux uses source/export.
-bool uiWebPreviewSupported(TargetPlatform platform) => const {
-  TargetPlatform.android,
-  TargetPlatform.iOS,
-  TargetPlatform.macOS,
-}.contains(platform);
+bool uiWebPreviewSupported(TargetPlatform platform) =>
+    platform == TargetPlatform.android;
 
 enum UiWebNativePhase { initializing, ready, failed, closed }
 
@@ -61,11 +56,7 @@ final class UiWebController extends ChangeNotifier {
       if (!uiWebPreviewSupported(defaultTargetPlatform)) {
         throw UnsupportedError('This platform uses source and HTML export');
       }
-      final params = WebViewPlatform.instance is WebKitWebViewPlatform
-          ? WebKitWebViewControllerCreationParams(
-              javaScriptCanOpenWindowsAutomatically: false,
-            )
-          : const PlatformWebViewControllerCreationParams();
+      const params = PlatformWebViewControllerCreationParams();
       final controller = WebViewController.fromPlatformCreationParams(params);
       _controller = controller;
       _created++;
@@ -113,12 +104,7 @@ final class UiWebController extends ChangeNotifier {
         request.onCancel();
       });
       await controller.setNavigationDelegate(navigation);
-      // Mobile views can show the native shell before HTML is ready. The
-      // WebKit plugin implements this through UIView APIs unavailable on
-      // macOS; the loading cover shields that platform until its first paint.
-      if (defaultTargetPlatform != TargetPlatform.macOS) {
-        await controller.setBackgroundColor(const Color(0x00000000));
-      }
+      await controller.setBackgroundColor(const Color(0x00000000));
       await controller.setOnJavaScriptAlertDialog((_) async {});
       await controller.setOnJavaScriptConfirmDialog((_) async => false);
       await controller.setOnJavaScriptTextInputDialog((_) async => '');

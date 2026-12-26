@@ -235,6 +235,9 @@ void main() {
         final heartbeat = File(
           '${Directory.systemTemp.path}/kelivo_backup_timeout_${identityHashCode(token)}.hb',
         );
+        await heartbeat.writeAsString('old', flush: true);
+        final oldStamp = DateTime.utc(2000);
+        await heartbeat.setLastModified(oldStamp);
         addTearDown(() async {
           if (await heartbeat.exists()) await heartbeat.delete();
         });
@@ -251,9 +254,10 @@ void main() {
         );
         expect(token.isCancelled, isTrue);
         expect(heartbeat.existsSync(), isTrue);
-        final stamp = heartbeat.readAsStringSync();
+        final stamp = heartbeat.lastModifiedSync();
+        expect(stamp.isAfter(oldStamp), isTrue);
         await Future<void>.delayed(const Duration(milliseconds: 120));
-        expect(heartbeat.readAsStringSync(), stamp);
+        expect(heartbeat.lastModifiedSync(), stamp);
       },
     );
 
@@ -377,8 +381,9 @@ void main() {
         addTearDown(token.dispose);
         const handle = 0x4444dddd;
 
-        await expectLater(
-          runBackupIsolate<void, _SqliteCloseRaceArgs>(
+        late BackupIsolateTimeoutException timeout;
+        try {
+          await runBackupIsolate<void, _SqliteCloseRaceArgs>(
             body: _nativeSleepThenCloseHandshake,
             payload: _SqliteCloseRaceArgs(
               handle: handle,
@@ -388,15 +393,12 @@ void main() {
             timeout: const Duration(milliseconds: 150),
             killGrace: const Duration(milliseconds: 40),
             isolateExitDeadline: const Duration(milliseconds: 80),
-          ),
-          throwsA(
-            isA<BackupIsolateTimeoutException>().having(
-              (error) => error.isolateExited,
-              'isolateExited',
-              isFalse,
-            ),
-          ),
-        );
+          );
+          fail('Expected the native close handshake to time out.');
+        } on BackupIsolateTimeoutException catch (error) {
+          timeout = error;
+        }
+        expect(timeout.isolateExited, isFalse);
 
         expect(
           closedMarker.existsSync(),
@@ -404,11 +406,7 @@ void main() {
           reason: 'native work should still be blocked when timeout returns',
         );
 
-        final deadline = DateTime.now().add(const Duration(seconds: 5));
-        while (!closedMarker.existsSync() &&
-            DateTime.now().isBefore(deadline)) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
+        await timeout.isolateExit!.timeout(const Duration(seconds: 5));
         expect(resumedMarker.existsSync(), isTrue);
         expect(
           closedMarker.existsSync(),
@@ -633,10 +631,7 @@ void _nativeSleepIgnoringKill(BackupIsolateContext context, int seconds) =>
 void _stuckHeartbeatLoop(BackupIsolateContext context, String path) {
   final file = File(path);
   while (true) {
-    file.writeAsStringSync(
-      DateTime.now().microsecondsSinceEpoch.toString(),
-      flush: true,
-    );
+    file.setLastModifiedSync(DateTime.now());
   }
 }
 

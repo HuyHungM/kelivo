@@ -297,7 +297,7 @@ void main() {
         );
         final files = await oldFile.parent
             .list(recursive: true)
-            .where((e) => e is File && e.path != oldFile.path)
+            .where((e) => e is File && !p.equals(e.path, oldFile.path))
             .cast<File>()
             .toList();
         expect(files, hasLength(1));

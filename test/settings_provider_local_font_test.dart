@@ -2,6 +2,7 @@ import "support/business_test_harness.dart";
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
@@ -78,7 +79,7 @@ void main() {
           isTrue,
         );
         final saved = harness.preferences.getString(key)!;
-        expect(saved, startsWith('${tempDir.path}/fonts/'));
+        expect(p.isWithin(p.join(tempDir.path, 'fonts'), saved), isTrue);
         expect(
           await File('$saved.license.txt').readAsString(),
           'Terminal license',
@@ -145,8 +146,8 @@ void main() {
       final prefs = harness.preferences;
       final storedPath = prefs.getString('display_app_font_local_path_v1');
       expect(storedPath, isNotNull);
-      expect(storedPath, startsWith('${tempDir.path}/fonts/'));
-      expect(await File(storedPath!).exists(), isTrue);
+      expect(p.isWithin(p.join(tempDir.path, 'fonts'), storedPath!), isTrue);
+      expect(await File(storedPath).exists(), isTrue);
       expect(storedPath, isNot(sourceFile.path));
       expect(prefs.getString('display_app_font_local_alias_v1'), isNotEmpty);
     });

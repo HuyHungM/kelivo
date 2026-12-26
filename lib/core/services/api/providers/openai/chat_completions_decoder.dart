@@ -19,6 +19,8 @@ class ChatCompletionsStreamDecoder implements StreamChunkDecoder {
     this.retainAssistantContent = true,
     this.allowReasoningSnapshots = true,
     this.initialUsage,
+    this.toolAliases = const {},
+    this.placeholderTools = const {},
     String sourceId = 'stream',
   }) : _ids = StreamChunkIds(sourceId);
 
@@ -27,7 +29,14 @@ class ChatCompletionsStreamDecoder implements StreamChunkDecoder {
   final bool retainAssistantContent;
   final bool allowReasoningSnapshots;
   final TokenUsage? initialUsage;
+  final Map<String, String> toolAliases;
+  final Set<String> placeholderTools;
   final StreamChunkIds _ids;
+  final Map<int, String> _toolWireNames = <int, String>{};
+
+  bool get _tracksWireNames =>
+      toolAliases.isNotEmpty || placeholderTools.isNotEmpty;
+  Map<int, String> get toolWireNames => Map.unmodifiable(_toolWireNames);
 
   TokenUsage? _round;
 
@@ -123,7 +132,7 @@ class ChatCompletionsStreamDecoder implements StreamChunkDecoder {
     if (data.isEmpty) return const DecodeResult();
     if (data == '[DONE]') {
       _completed = true;
-      return DecodeResult(chunks: _endOpenTools(), completed: true);
+      return DecodeResult(chunks: _closeTools(), completed: true);
     }
 
     late final Map<String, dynamic> obj;
@@ -158,7 +167,7 @@ class ChatCompletionsStreamDecoder implements StreamChunkDecoder {
     if (_closed) return const <StreamChunk>[];
     _closed = true;
     if (_completed) return const <StreamChunk>[];
-    return _endOpenTools();
+    return _closeTools();
   }
 
   void _parseEvent(Map<String, dynamic> obj, List<StreamChunk> chunks) {
@@ -235,7 +244,8 @@ class ChatCompletionsStreamDecoder implements StreamChunkDecoder {
         if (type != 'function') continue;
         final func = t['function'];
         if (func is! Map) continue;
-        final name = (func['name'] ?? '').toString();
+        final wireName = (func['name'] ?? '').toString();
+        final name = toolAliases[wireName] ?? wireName;
         final argsStr = (func['arguments'] ?? '').toString();
         if (name.isEmpty) continue;
         final idx = toolCalls.length;
@@ -246,6 +256,7 @@ class ChatCompletionsStreamDecoder implements StreamChunkDecoder {
           () => <String, dynamic>{'id': '', 'name': '', 'args': ''},
         );
         _assignToolIds(entry, eventId: eventId, vendorId: id);
+        if (_tracksWireNames) _toolWireNames[idx] = wireName;
         entry['name'] = name;
         entry['args'] = argsStr;
         if (extraContent != null) {
@@ -285,7 +296,7 @@ class ChatCompletionsStreamDecoder implements StreamChunkDecoder {
     // Preserve the same order as separate deltas when persisting its parts.
     chunks.addAll(toolChunks);
     if (finishReason == 'tool_calls') {
-      chunks.addAll(_endOpenTools());
+      chunks.addAll(_closeTools());
     }
   }
 
@@ -365,36 +376,70 @@ class ChatCompletionsStreamDecoder implements StreamChunkDecoder {
       );
       final eventId = _toolSeriesId(idx, vendorId: vendorId);
       _assignToolIds(entry, eventId: eventId, vendorId: vendorId);
-      final hadName = (entry['name'] ?? '').toString().isNotEmpty;
-      if (name != null && name.isNotEmpty) entry['name'] = name;
-      if (argsDelta != null && argsDelta.isNotEmpty) {
-        entry['args'] = '${entry['args'] ?? ''}$argsDelta';
-      }
-      final firstExtra = extraContent != null && entry['extra_content'] == null;
-      if (firstExtra) {
-        entry['extra_content'] = extraContent;
-      }
-      final metadata = firstExtra
-          ? _metadataForExtraContent(extraContent)
-          : null;
-      if (_openToolIds.add(eventId) && !_endedToolIds.contains(eventId)) {
-        chunks.add(
-          ToolCallStart(
-            id: eventId,
-            toolName: (entry['name'] ?? name ?? '').toString(),
-            metadata: metadata,
-          ),
+      if (_tracksWireNames) {
+        final wireName = '${entry['wire_name'] ?? ''}${name ?? ''}';
+        entry['wire_name'] = wireName;
+        entry['name'] = toolAliases[wireName] ?? '';
+      } else {
+        final hadName = (entry['name'] ?? '').toString().isNotEmpty;
+        if (name != null && name.isNotEmpty) entry['name'] = name;
+        _emitAccumulatedToolDelta(
+          entry,
+          chunks,
+          eventId: eventId,
+          firstSeen: firstSeen,
+          hadName: hadName,
+          name: name,
+          argsDelta: argsDelta,
+          extraContent: extraContent,
         );
-      } else if (!firstSeen && !hadName && name != null && name.isNotEmpty) {
-        chunks.add(
-          ToolCallDelta(id: eventId, toolNameDelta: name, metadata: metadata),
-        );
-      } else if (metadata != null) {
-        chunks.add(ToolCallDelta(id: eventId, metadata: metadata));
       }
-      if (argsDelta != null && argsDelta.isNotEmpty) {
-        chunks.add(ToolCallDelta(id: eventId, inputDelta: argsDelta));
+      if (_tracksWireNames) {
+        if (argsDelta != null && argsDelta.isNotEmpty) {
+          entry['args'] = '${entry['args'] ?? ''}$argsDelta';
+        }
+        if (extraContent != null && entry['extra_content'] == null) {
+          entry['extra_content'] = extraContent;
+        }
       }
+    }
+  }
+
+  void _emitAccumulatedToolDelta(
+    Map<String, dynamic> entry,
+    List<StreamChunk> chunks, {
+    required String eventId,
+    required bool firstSeen,
+    required bool hadName,
+    required String? name,
+    required String? argsDelta,
+    required dynamic extraContent,
+  }) {
+    if (argsDelta != null && argsDelta.isNotEmpty) {
+      entry['args'] = '${entry['args'] ?? ''}$argsDelta';
+    }
+    final firstExtra = extraContent != null && entry['extra_content'] == null;
+    if (firstExtra) {
+      entry['extra_content'] = extraContent;
+    }
+    final metadata = firstExtra ? _metadataForExtraContent(extraContent) : null;
+    if (_openToolIds.add(eventId) && !_endedToolIds.contains(eventId)) {
+      chunks.add(
+        ToolCallStart(
+          id: eventId,
+          toolName: (entry['name'] ?? name ?? '').toString(),
+          metadata: metadata,
+        ),
+      );
+    } else if (!firstSeen && !hadName && name != null && name.isNotEmpty) {
+      chunks.add(
+        ToolCallDelta(id: eventId, toolNameDelta: name, metadata: metadata),
+      );
+    } else if (metadata != null) {
+      chunks.add(ToolCallDelta(id: eventId, metadata: metadata));
+    }
+    if (argsDelta != null && argsDelta.isNotEmpty) {
+      chunks.add(ToolCallDelta(id: eventId, inputDelta: argsDelta));
     }
   }
 
@@ -420,7 +465,8 @@ class ChatCompletionsStreamDecoder implements StreamChunkDecoder {
       final id = (t['id'] ?? '').toString();
       final func = t['function'];
       if (func is! Map) continue;
-      final name = (func['name'] ?? '').toString();
+      final wireName = (func['name'] ?? '').toString();
+      final name = toolAliases[wireName] ?? wireName;
       final argsStr = (func['arguments'] ?? '').toString();
       if (name.isEmpty) continue;
       final eventId = _toolSeriesId(idx, vendorId: id);
@@ -430,6 +476,7 @@ class ChatCompletionsStreamDecoder implements StreamChunkDecoder {
         () => <String, dynamic>{'id': '', 'name': '', 'args': ''},
       );
       _assignToolIds(entry, eventId: eventId, vendorId: id);
+      if (_tracksWireNames) _toolWireNames[idx] = wireName;
       entry['name'] = name;
       entry['args'] = argsStr;
       if (extraContent != null) {
@@ -495,6 +542,32 @@ class ChatCompletionsStreamDecoder implements StreamChunkDecoder {
       chunks.add(ToolCallDelta(id: id, inputDelta: args));
     }
     chunks.addAll(_endTool(id));
+    return chunks;
+  }
+
+  List<StreamChunk> _closeTools() {
+    if (!_tracksWireNames) return _endOpenTools();
+    final chunks = <StreamChunk>[];
+    for (final entry in toolCalls.entries) {
+      final call = entry.value;
+      final wireName = (call['wire_name'] ?? call['name'] ?? '').toString();
+      final name = toolAliases[wireName] ?? wireName;
+      if (name.isEmpty) continue;
+      final id = (call['series_id'] ?? call['id']).toString();
+      // A second close sees restored names, not new wire identities.
+      if (call.containsKey('wire_name')) _toolWireNames[entry.key] = wireName;
+      call['name'] = name;
+      call.remove('wire_name');
+      chunks.addAll(
+        _emitCompleteToolCall(
+          id,
+          name: name,
+          args: (call['args'] ?? '').toString(),
+          metadata: _metadataForExtraContent(call['extra_content']),
+        ),
+      );
+    }
+    chunks.addAll(_endOpenTools());
     return chunks;
   }
 

@@ -417,7 +417,7 @@ void main() {
   testWidgets('details edit freezes a copy and rejects empty text', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     var op =
         ContextOperation(

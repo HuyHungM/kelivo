@@ -37,42 +37,19 @@ void main() {
   });
 
   group('workspaceEnvEngineIcon', () {
-    test('uses the package icon for alpine and ubuntu', () {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    test('uses the package icon for Android PRoot distributions', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
-      expect(
-        workspaceEnvEngineIcon(
-          state: const EnvironmentState(distro: 'alpine'),
-          status: const RuntimeStatus(
-            ready: true,
-            engine: 'ish',
-            sandboxed: true,
+      for (final distro in ['alpine', 'debian', 'ubuntu']) {
+        expect(
+          workspaceEnvEngineIcon(
+            state: EnvironmentState(distro: distro),
+            status: const RuntimeStatus(ready: true, engine: 'proot'),
           ),
-        ),
-        Lucide.Package,
-      );
-      expect(
-        workspaceEnvEngineIcon(
-          state: const EnvironmentState(distro: 'ubuntu'),
-          status: const RuntimeStatus(
-            ready: true,
-            engine: 'proot',
-            sandboxed: true,
-          ),
-        ),
-        Lucide.Package,
-      );
-    });
-
-    test('uses the terminal icon for desktop native shells', () {
-      expect(
-        workspaceEnvEngineIcon(
-          state: const EnvironmentState(),
-          desktopNative: true,
-        ),
-        Lucide.SquareTerminal,
-      );
+          Lucide.Package,
+        );
+      }
     });
   });
 

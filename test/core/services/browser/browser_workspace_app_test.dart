@@ -24,17 +24,14 @@ void main() {
     'storage callers require native main-frame origin, exact host and port',
     () {
       final app = BrowserWorkspaceApp('notes.app.html');
-      for (final scheme in ['kelivo', 'https']) {
-        expect(
-          app.acceptsCaller(
-            '$scheme://ws-test.kelivo.invalid',
-            true,
-            'ws-test.kelivo.invalid',
-            android: scheme == 'https',
-          ),
+      expect(
+        app.acceptsCaller(
+          'https://ws-test.kelivo.invalid',
           true,
-        );
-      }
+          'ws-test.kelivo.invalid',
+        ),
+        true,
+      );
       for (final origin in [
         null,
         'null',
@@ -46,31 +43,16 @@ void main() {
         'https://ws-test.kelivo.invalid/?x',
       ]) {
         expect(
-          app.acceptsCaller(
-            origin,
-            true,
-            'ws-test.kelivo.invalid',
-            android: true,
-          ),
+          app.acceptsCaller(origin, true, 'ws-test.kelivo.invalid'),
           false,
           reason: origin,
         );
       }
       expect(
         app.acceptsCaller(
-          'kelivo://ws-test.kelivo.invalid',
+          'https://ws-test.kelivo.invalid',
           false,
           'ws-test.kelivo.invalid',
-          android: false,
-        ),
-        false,
-      );
-      expect(
-        app.acceptsCaller(
-          'https://ws-test.kelivo.invalid',
-          true,
-          'ws-test.kelivo.invalid',
-          android: false,
         ),
         false,
       );
@@ -79,7 +61,6 @@ void main() {
           'kelivo://ws-test.kelivo.invalid',
           true,
           'ws-test.kelivo.invalid',
-          android: true,
         ),
         false,
       );
@@ -131,9 +112,7 @@ void main() {
         false,
       );
       expect(
-        await a.read(
-          a.internalUrl('kelivo://workspace/a.app.html', android: false),
-        ),
+        await a.read(a.internalUrl('kelivo://workspace/a.app.html')),
         isNotNull,
       );
       for (final scope in [a, b, normal]) {

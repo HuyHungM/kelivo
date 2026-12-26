@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,9 +19,7 @@ void main() {
     WidgetTester tester,
     Widget body, {
     Size size = const Size(390, 844),
-    bool desktop = false,
     double scale = 1,
-    TargetPlatform? platform,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -31,11 +28,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('en'),
-        theme: ThemeData(
-          platform:
-              platform ??
-              (desktop ? TargetPlatform.macOS : TargetPlatform.android),
-        ),
+        theme: ThemeData(platform: TargetPlatform.android),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) => MediaQuery(
@@ -50,63 +43,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets(
-    'desktop tabs stay compact and expose close on active or hovered tabs',
-    (tester) async {
-      final selections = <String>[];
-      final closed = <String>[];
-      await mount(
-        tester,
-        Column(
-          children: [
-            BrowserTabStrip(
-              tabs: const [
-                BrowserTab(id: 'a', title: 'First'),
-                BrowserTab(id: 'b', title: 'Second'),
-              ],
-              activeId: 'a',
-              onSelect: selections.add,
-              onClose: closed.add,
-            ),
-          ],
-        ),
-        size: const Size(1200, 700),
-        desktop: true,
-      );
-      final first = find.byKey(const ValueKey('browserDesktopTab-a'));
-      final second = find.byKey(const ValueKey('browserDesktopTab-b'));
-      expect(tester.getSize(first).width, lessThanOrEqualTo(220));
-      expect(tester.getSize(second).width, lessThanOrEqualTo(220));
-      expect(tester.getSize(find.byType(BrowserTabStrip)).height, 44);
-      expect(find.byTooltip('Close tab'), findsOneWidget);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: const Offset(1000, 300));
-      await mouse.moveTo(tester.getCenter(second));
-      await tester.pump();
-      expect(find.byTooltip('Close tab'), findsNWidgets(2));
-      final close = find.descendant(
-        of: second,
-        matching: find.byType(BrowserSurfaceIconButton),
-      );
-      expect(tester.widget<BrowserSurfaceIconButton>(close).iconSize, 14);
-      await tester.tap(close);
-      await tester.pumpAndSettle();
-      expect(closed, ['b']);
-      expect(selections, isEmpty);
-      await mouse.moveTo(const Offset(1000, 300));
-      await tester.pump();
-      expect(find.byTooltip('Close tab'), findsOneWidget);
-      await tester.tap(find.text('Second'));
-      expect(selections, ['b']);
-      await mouse.removePointer();
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  for (final (desktop, size, scale) in [
-    (false, const Size(390, 844), 1.0),
-    (true, const Size(1200, 800), 1.0),
-    (false, const Size(320, 800), 3.0),
+  for (final (size, scale) in [
+    (const Size(390, 844), 1.0),
+    (const Size(1200, 800), 1.0),
+    (const Size(320, 800), 3.0),
   ]) {
     testWidgets(
       'tab overview uses page cards at $size with text scale $scale',
@@ -128,7 +68,6 @@ void main() {
               onDone: () => done++,
             ),
             size: size,
-            desktop: desktop,
             scale: scale,
           );
           expect(service.captures, ['a']);
@@ -144,47 +83,37 @@ void main() {
             tester.getRect(title).top,
             greaterThanOrEqualTo(imageBounds.bottom),
           );
-          if (desktop) {
-            expect(imageBounds.width, greaterThan(imageBounds.height));
-          } else {
-            expect(imageBounds.height, greaterThan(imageBounds.width));
-            expect(find.byType(EditableText), findsNothing);
-            expect(
-              tester.getSize(find.byTooltip('Search tabs')),
-              const Size(44, 44),
-            );
-            final pill = find.byKey(const ValueKey('browserTabCountPill'));
-            final add = find.byTooltip('New tab');
-            final doneButton = find.byTooltip('Done');
-            expect(tester.getCenter(pill).dx, closeTo(size.width / 2, .01));
-            expect(
-              tester.getCenter(add).dx + tester.getCenter(doneButton).dx,
-              closeTo(size.width, .01),
-            );
-            expect(tester.getSize(add), const Size(52, 52));
-            expect(tester.getSize(doneButton), const Size(52, 52));
-            final check = tester.widget<Icon>(
-              find.descendant(of: doneButton, matching: find.byType(Icon)),
-            );
-            expect(check.color, Colors.white);
-            expect(
-              find.descendant(of: add, matching: find.byType(BrowserPress)),
-              findsOneWidget,
-            );
-          }
+          expect(imageBounds.height, greaterThan(imageBounds.width));
+          expect(find.byType(EditableText), findsNothing);
+          expect(
+            tester.getSize(find.byTooltip('Search tabs')),
+            const Size(44, 44),
+          );
+          final pill = find.byKey(const ValueKey('browserTabCountPill'));
+          final add = find.byTooltip('New tab');
+          final doneButton = find.byTooltip('Done');
+          expect(tester.getCenter(pill).dx, closeTo(size.width / 2, .01));
+          expect(
+            tester.getCenter(add).dx + tester.getCenter(doneButton).dx,
+            closeTo(size.width, .01),
+          );
+          expect(tester.getSize(add), const Size(52, 52));
+          expect(tester.getSize(doneButton), const Size(52, 52));
+          final check = tester.widget<Icon>(
+            find.descendant(of: doneButton, matching: find.byType(Icon)),
+          );
+          expect(check.color, Colors.white);
+          expect(
+            find.descendant(of: add, matching: find.byType(BrowserPress)),
+            findsOneWidget,
+          );
           expect(find.byType(GridView), findsOneWidget);
           final close = find.descendant(
             of: card,
             matching: find.byType(BrowserSurfaceIconButton),
           );
-          expect(
-            tester.widget<BrowserSurfaceIconButton>(close).size,
-            desktop ? 26 : 30,
-          );
-          expect(
-            tester.widget<BrowserSurfaceIconButton>(close).iconSize,
-            desktop ? 14 : 18,
-          );
+          expect(tester.widget<BrowserSurfaceIconButton>(close).size, 30);
+          expect(tester.widget<BrowserSurfaceIconButton>(close).iconSize, 18);
           await tester.tap(
             find.descendant(of: card, matching: find.byTooltip('Close tab')),
           );
@@ -193,21 +122,9 @@ void main() {
           expect(selected, isEmpty);
           await tester.tap(find.byTooltip('New tab'));
           expect(created, 1);
-          if (desktop) {
-            final newCard = find.byKey(const ValueKey('browserNewTabCard'));
-            expect(newCard, findsOneWidget);
-            expect(tester.getSize(newCard), tester.getSize(card));
-            expect(find.byTooltip('Done'), findsNothing);
-            expect(find.text('2 tabs'), findsNothing);
-            expect(done, 0);
-          } else {
-            expect(
-              find.byKey(const ValueKey('browserNewTabCard')),
-              findsNothing,
-            );
-            await tester.tap(find.byTooltip('Done'));
-            expect(done, 1);
-          }
+          expect(find.byKey(const ValueKey('browserNewTabCard')), findsNothing);
+          await tester.tap(find.byTooltip('Done'));
+          expect(done, 1);
           service.refresh();
           await tester.pumpAndSettle();
           expect(service.captures, ['a']);
@@ -220,58 +137,6 @@ void main() {
       },
     );
   }
-
-  testWidgets(
-    'desktop new-tab card follows the grid and remains available with no search matches',
-    (tester) async {
-      final service = _PreviewService();
-      await service.initialize();
-      var created = 0;
-      try {
-        await mount(
-          tester,
-          BrowserTabOverview(
-            service: service,
-            onSelect: (_) {},
-            onClose: (_) {},
-            onNew: () => created++,
-          ),
-          size: const Size(1200, 800),
-          desktop: true,
-        );
-        final newCard = find.byKey(const ValueKey('browserNewTabCard'));
-        final lastTab = find.byKey(const ValueKey('browserTabCard-b'));
-        expect(
-          tester.getRect(newCard).left,
-          greaterThan(tester.getRect(lastTab).right),
-        );
-        expect(tester.getRect(newCard).top, tester.getRect(lastTab).top);
-        final field = find.byType(EditableText);
-        expect(tester.getRect(field).left, greaterThan(800));
-        await tester.enterText(field, 'second.example');
-        await tester.pumpAndSettle();
-        expect(lastTab, findsOneWidget);
-        expect(newCard, findsNothing);
-        await tester.enterText(field, 'not-a-matching-tab');
-        await tester.pumpAndSettle();
-        expect(lastTab, findsNothing);
-        expect(newCard, findsOneWidget);
-        await tester.tap(newCard);
-        expect(created, 1);
-        await tester.enterText(field, '');
-        await tester.pumpAndSettle();
-        expect(lastTab, findsOneWidget);
-        expect(newCard, findsOneWidget);
-        expect(service.captures, ['a']);
-        expect(find.byTooltip('Done'), findsNothing);
-        expect(tester.takeException(), isNull);
-      } finally {
-        await tester.pumpWidget(const SizedBox.shrink());
-        service.dispose();
-        await tester.pumpAndSettle();
-      }
-    },
-  );
 
   testWidgets(
     'overview searches title or URL without recapturing its native page',
@@ -409,11 +274,11 @@ void main() {
     },
   );
 
-  for (final (desktop, size, scale) in [
-    (false, const Size(390, 844), 1.0),
-    (true, const Size(1200, 800), 1.0),
-    (true, const Size(360, 800), 1.0),
-    (false, const Size(320, 844), 3.0),
+  for (final (size, scale) in [
+    (const Size(390, 844), 1.0),
+    (const Size(1200, 800), 1.0),
+    (const Size(360, 800), 1.0),
+    (const Size(320, 844), 3.0),
   ]) {
     testWidgets('scope selector keeps chat tabs separate at $size / $scale', (
       tester,
@@ -431,7 +296,6 @@ void main() {
             onClose: (_) {},
             onNew: () {},
           ),
-          desktop: desktop,
           size: size,
           scale: scale,
         );
@@ -442,23 +306,18 @@ void main() {
         if (scale == 1) {
           expect(tester.getSize(scope).width, lessThan(180));
         }
-        if (desktop) {
-          final search = find.byType(BrowserSurfaceField);
-          final button = find.ancestor(
-            of: scope,
-            matching: find.byType(BrowserTextButton),
-          );
-          expect(tester.getSize(button).height, lessThanOrEqualTo(32));
-          expect(
-            tester.getCenter(scope).dy,
-            closeTo(tester.getCenter(search).dy, 1),
-          );
-        }
         await tester.tap(scope);
         await tester.pumpAndSettle();
         await tester.tap(find.text('All tabs'));
         await tester.pumpAndSettle();
         expect(find.text('This chat · 1'), findsOneWidget);
+        if (size.width == 1200) {
+          await tester.drag(
+            find.byKey(const ValueKey('browserTabGrid')),
+            const Offset(0, -500),
+          );
+          await tester.pumpAndSettle();
+        }
         expect(find.byKey(const ValueKey('browserTabCard-b')), findsOneWidget);
         expect(find.text('Research · 1'), findsOneWidget);
         expect(service.liveViewCount, 0);
@@ -477,119 +336,105 @@ void main() {
     });
   }
 
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
-    for (final style in BrowserSurfaceStyle.values) {
-      testWidgets(
-        'scope menu morphs back into its own label on $platform / $style',
-        (tester) async {
-          final service = _PreviewService(
-            owners: {'a': 'chat-a', 'b': 'chat-b'},
+  for (final style in BrowserSurfaceStyle.values) {
+    testWidgets(
+      'scope menu morphs back into its own label on Android / $style',
+      (tester) async {
+        final service = _PreviewService(owners: {'a': 'chat-a', 'b': 'chat-b'});
+        await service.initialize();
+        try {
+          await mount(
+            tester,
+            BrowserGlassScope(
+              style: style,
+              child: BrowserTabOverview(
+                service: service,
+                conversationId: 'chat-a',
+                onSelect: (_) {},
+                onClose: (_) {},
+                onNew: () {},
+              ),
+            ),
           );
-          await service.initialize();
-          try {
-            await mount(
-              tester,
-              BrowserGlassScope(
-                style: style,
-                child: BrowserTabOverview(
-                  service: service,
-                  conversationId: 'chat-a',
-                  onSelect: (_) {},
-                  onClose: (_) {},
-                  onNew: () {},
-                ),
-              ),
-              platform: platform,
-            );
-            final scope = find.byKey(const ValueKey('browserTabScope'));
-            final button = find.ancestor(
-              of: scope,
-              matching: find.byType(BrowserTextButton),
-            );
-            final before = tester.getRect(button);
-            final sourceGlass = find.descendant(
-              of: button,
-              matching: find.byType(BrowserGlass),
-            );
-            final preparedSource = tester.element(sourceGlass);
-            await tester.tap(scope);
+          final scope = find.byKey(const ValueKey('browserTabScope'));
+          final button = find.ancestor(
+            of: scope,
+            matching: find.byType(BrowserTextButton),
+          );
+          final before = tester.getRect(button);
+          final sourceGlass = find.descendant(
+            of: button,
+            matching: find.byType(BrowserGlass),
+          );
+          final preparedSource = tester.element(sourceGlass);
+          await tester.tap(scope);
+          await tester.pump();
+          final menu = find.byKey(const ValueKey('browserMenuSurface'));
+          expect(tester.getRect(menu), before);
+          expect(tester.widget<BrowserGlass>(menu).opacity, 0);
+          expect(tester.widget<BrowserGlass>(sourceGlass).opacity, 1);
+          for (var frame = 0; frame < 6; frame++) {
             await tester.pump();
-            final menu = find.byKey(const ValueKey('browserMenuSurface'));
-            expect(tester.getRect(menu), before);
-            expect(tester.widget<BrowserGlass>(menu).opacity, 0);
-            expect(tester.widget<BrowserGlass>(sourceGlass).opacity, 1);
-            for (var frame = 0; frame < 6; frame++) {
-              await tester.pump();
-            }
-            expect(tester.widget<BrowserGlass>(menu).opacity, 1);
-            expect(tester.widget<BrowserGlass>(sourceGlass).opacity, 0);
-            await tester.pump(const Duration(milliseconds: 70));
-            final opening = tester.getSize(menu);
-            expect(opening.width, greaterThan(before.width));
-            await tester.pumpAndSettle();
-            final expanded = tester.getRect(menu);
-            expect(expanded.width, greaterThan(opening.width));
-            expect(expanded.height, greaterThan(before.height));
-            await tester.tapAt(const Offset(350, 400));
-            await tester.pump();
-            var previousWidth = expanded.width;
-            for (var frame = 0; frame < 14; frame++) {
-              await tester.pump(const Duration(milliseconds: 16));
-              expect(tester.getRect(button), before);
-              final width = tester.getSize(menu).width;
-              expect(width, lessThan(previousWidth));
-              previousWidth = width;
-              expect(find.byIcon(LucideIcons.ellipsis), findsNothing);
-              expect(tester.widget<BrowserGlass>(sourceGlass).opacity, 0);
-            }
-            await tester.pump(const Duration(milliseconds: 25));
-            final ending = tester.getRect(menu);
-            expect(ending.left, closeTo(before.left, .8));
-            expect(ending.top, closeTo(before.top, .8));
-            expect(ending.width, closeTo(before.width, .8));
-            expect(ending.height, closeTo(before.height, .8));
-            final label = find.byKey(const ValueKey('browserTabScopeSource'));
-            expect(
-              find.descendant(of: label, matching: find.text('This chat')),
-              findsOneWidget,
-            );
-            final originalText = tester.widget<RichText>(
-              find.descendant(
-                of: find.descendant(
-                  of: scope,
-                  matching: find.text('This chat'),
-                ),
-                matching: find.byType(RichText),
-              ),
-            );
-            final returningText = tester.widget<RichText>(
-              find.descendant(
-                of: find.descendant(
-                  of: label,
-                  matching: find.text('This chat'),
-                ),
-                matching: find.byType(RichText),
-              ),
-            );
-            expect(returningText.text.style, originalText.text.style);
-            await tester.pumpAndSettle();
-            expect(menu, findsNothing);
-            expect(tester.widget<BrowserGlass>(sourceGlass).opacity, 1);
-            expect(tester.element(sourceGlass), same(preparedSource));
-            expect(find.text('This chat'), findsOneWidget);
-            expect(
-              find.byKey(const ValueKey('browserTabCard-b')),
-              findsNothing,
-            );
-            expect(tester.takeException(), isNull);
-          } finally {
-            await tester.pumpWidget(const SizedBox.shrink());
-            service.dispose();
-            await tester.pumpAndSettle();
           }
-        },
-      );
-    }
+          expect(tester.widget<BrowserGlass>(menu).opacity, 1);
+          expect(tester.widget<BrowserGlass>(sourceGlass).opacity, 0);
+          await tester.pump(const Duration(milliseconds: 70));
+          final opening = tester.getSize(menu);
+          expect(opening.width, greaterThan(before.width));
+          await tester.pumpAndSettle();
+          final expanded = tester.getRect(menu);
+          expect(expanded.width, greaterThan(opening.width));
+          expect(expanded.height, greaterThan(before.height));
+          await tester.tapAt(const Offset(350, 400));
+          await tester.pump();
+          var previousWidth = expanded.width;
+          for (var frame = 0; frame < 14; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(tester.getRect(button), before);
+            final width = tester.getSize(menu).width;
+            expect(width, lessThan(previousWidth));
+            previousWidth = width;
+            expect(find.byIcon(LucideIcons.ellipsis), findsNothing);
+            expect(tester.widget<BrowserGlass>(sourceGlass).opacity, 0);
+          }
+          await tester.pump(const Duration(milliseconds: 25));
+          final ending = tester.getRect(menu);
+          expect(ending.left, closeTo(before.left, .8));
+          expect(ending.top, closeTo(before.top, .8));
+          expect(ending.width, closeTo(before.width, .8));
+          expect(ending.height, closeTo(before.height, .8));
+          final label = find.byKey(const ValueKey('browserTabScopeSource'));
+          expect(
+            find.descendant(of: label, matching: find.text('This chat')),
+            findsOneWidget,
+          );
+          final originalText = tester.widget<RichText>(
+            find.descendant(
+              of: find.descendant(of: scope, matching: find.text('This chat')),
+              matching: find.byType(RichText),
+            ),
+          );
+          final returningText = tester.widget<RichText>(
+            find.descendant(
+              of: find.descendant(of: label, matching: find.text('This chat')),
+              matching: find.byType(RichText),
+            ),
+          );
+          expect(returningText.text.style, originalText.text.style);
+          await tester.pumpAndSettle();
+          expect(menu, findsNothing);
+          expect(tester.widget<BrowserGlass>(sourceGlass).opacity, 1);
+          expect(tester.element(sourceGlass), same(preparedSource));
+          expect(find.text('This chat'), findsOneWidget);
+          expect(find.byKey(const ValueKey('browserTabCard-b')), findsNothing);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          service.dispose();
+          await tester.pumpAndSettle();
+        }
+      },
+    );
   }
 
   testWidgets('scope morph preserves a wide source at large text sizes', (
@@ -609,7 +454,6 @@ void main() {
         ),
         size: const Size(1024, 844),
         scale: 3,
-        platform: TargetPlatform.iOS,
       );
       final scope = find.byKey(const ValueKey('browserTabScope'));
       final button = find.ancestor(
@@ -652,7 +496,6 @@ void main() {
           onClose: (_) {},
           onNew: () {},
         ),
-        platform: TargetPlatform.iOS,
       );
       final scope = find.byKey(const ValueKey('browserTabScope'));
       final button = find.ancestor(

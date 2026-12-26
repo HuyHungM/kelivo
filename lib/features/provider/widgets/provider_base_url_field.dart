@@ -16,7 +16,6 @@ class ProviderBaseUrlField extends StatefulWidget {
     required this.onCommit,
     this.restoreDefault = false,
     this.enabled = true,
-    this.desktop = false,
     this.hintKey,
     this.focusNode,
     this.label,
@@ -28,7 +27,6 @@ class ProviderBaseUrlField extends StatefulWidget {
   final ValueChanged<NormalizeResult> onCommit;
   final bool restoreDefault;
   final bool enabled;
-  final bool desktop;
   final GlobalKey? hintKey;
   final FocusNode? focusNode;
   final String? label;
@@ -117,7 +115,6 @@ class ProviderBaseUrlFieldState extends State<ProviderBaseUrlField> {
           focusNode: _focus,
           hint: l10n.providerDetailPageBaseUrlExample(widget.defaultBaseUrl),
           enabled: widget.enabled,
-          desktop: widget.desktop,
           keyboardType: TextInputType.url,
           trailing: widget.restoreDefault
               ? TrailingKind.reset

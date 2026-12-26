@@ -88,7 +88,6 @@ class VoiceServiceSectionHeader extends StatelessWidget {
     required this.title,
     required this.addTooltip,
     required this.onAdd,
-    this.desktop = false,
     this.first = false,
     this.leadingAction,
   });
@@ -96,7 +95,6 @@ class VoiceServiceSectionHeader extends StatelessWidget {
   final String title;
   final String addTooltip;
   final VoidCallback onAdd;
-  final bool desktop;
   final bool first;
   final Widget? leadingAction;
 
@@ -111,11 +109,9 @@ class VoiceServiceSectionHeader extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: desktop ? 14 : 13,
-              fontWeight: desktop
-                  ? AppFontWeights.regular
-                  : AppFontWeights.semibold,
-              color: cs.onSurface.withValues(alpha: desktop ? 0.9 : 0.8),
+              fontSize: 13,
+              fontWeight: AppFontWeights.semibold,
+              color: cs.onSurface.withValues(alpha: 0.8),
             ),
           ),
         ),
@@ -131,7 +127,6 @@ class VoiceServiceSectionHeader extends StatelessWidget {
       ],
     );
 
-    if (desktop) return SizedBox(height: 36, child: content);
     return Padding(
       padding: EdgeInsets.fromLTRB(12, first ? 6 : 18, 6, 6),
       child: content,

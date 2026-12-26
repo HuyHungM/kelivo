@@ -393,53 +393,54 @@ description: No instructions
     );
   });
 
-  testWidgets('desktop detail header has switch and more, no footer actions', (
-    tester,
-  ) async {
-    final skill = createTempSkill(
-      id: 'desk-skill',
-      name: 'Desk Skill',
-      description: 'Footer',
-      parent: tempDir,
-    );
-    skills = FakeSkillsService(skills: [skill], skillsDirectory: tempDir);
+  testWidgets(
+    'wide mobile detail header has switch and more, no footer actions',
+    (tester) async {
+      final skill = createTempSkill(
+        id: 'desk-skill',
+        name: 'Desk Skill',
+        description: 'Footer',
+        parent: tempDir,
+      );
+      skills = FakeSkillsService(skills: [skill], skillsDirectory: tempDir);
 
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider(
-            create: (_) => SettingsProvider(createBusinessTestPreferences()),
-          ),
-          ChangeNotifierProvider<SkillsService>.value(value: skills),
-        ],
-        child: MaterialApp(
-          locale: const Locale('en'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const Scaffold(
-            body: SizedBox(
-              width: 720,
-              height: 640,
-              child: SkillDetailView(skillId: 'desk-skill', dialog: true),
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(
+              create: (_) => SettingsProvider(createBusinessTestPreferences()),
+            ),
+            ChangeNotifierProvider<SkillsService>.value(value: skills),
+          ],
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(
+              body: SizedBox(
+                width: 720,
+                height: 640,
+                child: SkillDetailView(skillId: 'desk-skill'),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
 
-    expect(find.byType(IosSwitch), findsOneWidget);
-    expect(find.byKey(SkillsKeys.more), findsOneWidget);
-    expect(find.byKey(SkillsKeys.actions), findsNothing);
-    expect(find.byKey(SkillsKeys.browse), findsNothing);
-    expect(find.byKey(SkillsKeys.delete), findsNothing);
-  });
+      expect(find.byType(IosSwitch), findsOneWidget);
+      expect(find.byKey(SkillsKeys.more), findsOneWidget);
+      expect(find.byKey(SkillsKeys.actions), findsNothing);
+      expect(find.byKey(SkillsKeys.browse), findsNothing);
+      expect(find.byKey(SkillsKeys.delete), findsNothing);
+    },
+  );
 
   testWidgets('GitHub import sheet height tracks content and viewInsets', (
     tester,

@@ -1,10 +1,8 @@
 import 'package:flutter/cupertino.dart' show CupertinoRouteTransitionMixin;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/providers/assistant_provider.dart';
-import '../../../desktop/conversation_search_dialog.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_tactile.dart';
@@ -15,14 +13,8 @@ import '../controllers/conversation_search_controller.dart';
 import '../widgets/conversation_search_capsule.dart';
 import '../widgets/conversation_search_list.dart';
 
-/// Opens topic and message search: a centred panel on desktop, a page
-/// elsewhere. Completes with the chosen result, or null when dismissed.
+/// Opens topic and message search, completing with the chosen result or null.
 Future<ConversationSearchTarget?> showConversationSearch(BuildContext context) {
-  final desktop =
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-  if (desktop) return showConversationSearchDialog(context);
   return Navigator.of(context).push(_ConversationSearchRoute(context));
 }
 

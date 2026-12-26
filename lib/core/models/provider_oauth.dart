@@ -1,6 +1,57 @@
 import 'dart:convert';
 
-enum OAuthProvider { chatgpt, grok, kimi, claude }
+enum OAuthProvider { chatgpt, grok, kimi, claude, nous }
+
+const openCodeZenProviderId = 'OpenCode Zen';
+bool isOpenCodeZenId(String? id) =>
+    id?.toLowerCase() == openCodeZenProviderId.toLowerCase();
+
+const nousProviderId = 'Nous Research';
+
+bool providerAuthConflict(String? id, String? oauth, {String? storageKey}) {
+  // Account lookups use exact map keys, even for case-insensitive built-ins.
+  final alias = storageKey != null && storageKey != id;
+  for (final value in [id, if (alias) storageKey]) {
+    if (isOpenCodeZenId(value) || value?.toLowerCase() == 'opencode free') {
+      return alias || oauth != null;
+    }
+    if (value?.toLowerCase() == nousProviderId.toLowerCase()) {
+      return alias || oauth != OAuthProvider.nous.name;
+    }
+  }
+  return alias && oauth != null;
+}
+
+Uri? parseNousHttpsUri(String? value) {
+  if (value == null || value.contains(RegExp(r'[\s\\]'))) return null;
+  final uri = Uri.tryParse(value);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      // Uri drops an empty user-info field when parsing https://@host.
+      value.startsWith('@', 'https://'.length) ||
+      uri.port < 1 ||
+      uri.port > 65535) {
+    return null;
+  }
+  return uri;
+}
+
+String normalizeNousInferenceBaseUrl(Object? value) {
+  if (value is! String) return OAuthProvider.nous.baseUrl;
+  final uri = parseNousHttpsUri(value);
+  if (uri == null ||
+      uri.hasQuery ||
+      uri.hasFragment ||
+      !const {
+        'inference-api.nousresearch.com',
+        'welcome-api.nousresearch.com',
+      }.contains(uri.host)) {
+    return OAuthProvider.nous.baseUrl;
+  }
+  return value.replaceFirst(RegExp(r'/+$'), '');
+}
 
 const grokComposerFastModelId = 'grok-composer-2.5-fast';
 const grokMediaBaseUrl = 'https://cli-chat-proxy.grok.com/v1';
@@ -12,6 +63,7 @@ extension OAuthProviderInfo on OAuthProvider {
     OAuthProvider.grok => 'Grok',
     OAuthProvider.kimi => 'Kimi Code',
     OAuthProvider.claude => 'Claude',
+    OAuthProvider.nous => nousProviderId,
   };
 
   String get baseUrl => switch (this) {
@@ -19,6 +71,7 @@ extension OAuthProviderInfo on OAuthProvider {
     OAuthProvider.grok => 'https://api.x.ai/v1',
     OAuthProvider.kimi => 'https://api.kimi.com/coding/v1',
     OAuthProvider.claude => 'https://api.anthropic.com/v1',
+    OAuthProvider.nous => 'https://inference-api.nousresearch.com/v1',
   };
 
   String get clientId => switch (this) {
@@ -26,6 +79,7 @@ extension OAuthProviderInfo on OAuthProvider {
     OAuthProvider.grok => 'b1a00492-073a-47ea-816f-4c329264a828',
     OAuthProvider.kimi => '17e5f671-d194-4dfb-9706-5516cb48c098',
     OAuthProvider.claude => '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
+    OAuthProvider.nous => 'hermes-cli',
   };
 
   String get tokenEndpoint => switch (this) {
@@ -33,6 +87,7 @@ extension OAuthProviderInfo on OAuthProvider {
     OAuthProvider.grok => 'https://auth.x.ai/oauth2/token',
     OAuthProvider.kimi => 'https://auth.kimi.com/api/oauth/token',
     OAuthProvider.claude => 'https://api.anthropic.com/v1/oauth/token',
+    OAuthProvider.nous => 'https://portal.nousresearch.com/api/oauth/token',
   };
 
   String get scope => switch (this) {
@@ -43,6 +98,7 @@ extension OAuthProviderInfo on OAuthProvider {
     OAuthProvider.kimi => '',
     OAuthProvider.claude =>
       'org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload',
+    OAuthProvider.nous => 'inference:invoke',
   };
 
   String get icon => switch (this) {
@@ -50,6 +106,7 @@ extension OAuthProviderInfo on OAuthProvider {
     OAuthProvider.grok => 'assets/icons/grok.svg',
     OAuthProvider.kimi => 'assets/icons/kimi-color.svg',
     OAuthProvider.claude => 'assets/icons/claude-color.svg',
+    OAuthProvider.nous => 'assets/icons/nous.svg',
   };
 
   bool get usesResponsesApi =>

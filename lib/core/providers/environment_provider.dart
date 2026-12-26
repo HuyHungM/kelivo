@@ -25,6 +25,19 @@ class EnvironmentProvider extends ChangeNotifier {
 
   final BusinessPreferences preferences;
   final SettingsProvider? proxySettings;
+  bool _disposed = false;
+  bool get isDisposed => _disposed;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
   List<EnvironmentVariable> _variables = [];
   bool _privacyMode = true;
   Future<void> _variablesWrite = Future<void>.value();
@@ -54,7 +67,7 @@ class EnvironmentProvider extends ChangeNotifier {
     final operation = _variablesWrite.then((_) async {
       await loaded;
       await write();
-      notifyListeners();
+      _notify();
     });
     _variablesWrite = operation.catchError((Object _) {});
     return operation;
@@ -159,21 +172,7 @@ class EnvironmentProvider extends ChangeNotifier {
     _downloadSource = source;
     _downloadUrl = customUrl.trim();
     _localArchivePath = localArchivePath;
-    notifyListeners();
-  }
-
-  String _nativeShellPath = '';
-  String get nativeShellPath => _nativeShellPath;
-
-  Future<void> setNativeShellPath(String value) async {
-    await loaded;
-    final path = value.trim();
-    if (path.contains('\u0000') || path.contains('\n') || path.contains('\r')) {
-      throw const FormatException('Invalid shell path');
-    }
-    await preferences.setString(nativeShellPathKey, path);
-    _nativeShellPath = path;
-    notifyListeners();
+    _notify();
   }
 
   Future<void> setProotOptions({
@@ -198,7 +197,7 @@ class EnvironmentProvider extends ChangeNotifier {
     );
     _prootShell = path;
     _prootArguments = args;
-    notifyListeners();
+    _notify();
   }
 
   Future<void> setDownloadSource(
@@ -240,7 +239,6 @@ class EnvironmentProvider extends ChangeNotifier {
     if (!preferences.isLoaded) {
       await preferences.load();
     }
-    _nativeShellPath = preferences.getString(nativeShellPathKey) ?? '';
     _privacyMode = preferences.getBool(privacyModeKey) ?? true;
     final rawVariables = preferences.getString(variablesKey);
     if (rawVariables != null && rawVariables.isNotEmpty) {
@@ -306,12 +304,12 @@ class EnvironmentProvider extends ChangeNotifier {
         debugPrint('Failed to load environment disk usage: $e');
       }
     }
-    notifyListeners();
+    _notify();
   }
 
   Future<void> setState(EnvironmentState state) async {
     _state = state;
-    notifyListeners();
+    _notify();
     await preferences.setString(stateKey, jsonEncode(state.toJson()));
   }
 
@@ -323,7 +321,7 @@ class EnvironmentProvider extends ChangeNotifier {
     _cachedDiskBytes = bytes;
     _cachedDiskAt = DateTime.now().toUtc();
     _cachedDiskRoot = root;
-    notifyListeners();
+    _notify();
     await preferences.setString(
       diskUsageKey,
       jsonEncode(<String, dynamic>{
@@ -338,7 +336,7 @@ class EnvironmentProvider extends ChangeNotifier {
     _cachedDiskBytes = null;
     _cachedDiskAt = null;
     _cachedDiskRoot = null;
-    notifyListeners();
+    _notify();
     await preferences.setString(diskUsageKey, '');
   }
 
@@ -348,7 +346,7 @@ class EnvironmentProvider extends ChangeNotifier {
   ) async {
     _mirrors = Map<MirrorCategory, MirrorSelection>.of(_mirrors)
       ..[category] = selection;
-    notifyListeners();
+    _notify();
     await preferences.setString(
       mirrorsKey,
       jsonEncode(_encodeMirrors(_mirrors)),

@@ -18,8 +18,7 @@ import 'package:Kelivo/features/browser/pages/browser_page.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 
 // Run using flutter drive and --keep-app-running. Data is entirely temporary.
-// The second case uses the pre-iOS26 inset-layout path with the same real WK
-// renderer; it is geometry coverage, not execution on an actual iOS18 runtime.
+// Both cases use the real Android renderer with alternate viewport inset layouts.
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized()
     ..framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
@@ -28,9 +27,7 @@ void main() {
     (tester) async {
       final results = <Map<String, Object?>>[];
       for (final underlap in [true, false]) {
-        debugDefaultTargetPlatformOverride = underlap
-            ? TargetPlatform.iOS
-            : TargetPlatform.android;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
         final directory = await Directory.systemTemp.createTemp(
           'browser-thumbnail-',
         );

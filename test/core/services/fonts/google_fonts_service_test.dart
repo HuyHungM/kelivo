@@ -82,7 +82,7 @@ void main() {
       final second = GoogleFontsService(client: client, cacheDirectory: dir);
       expect((await second.loadCatalog()).single.family, 'Abel');
       expect(requests, 1);
-      expect(await dir.list().map((f) => f.path.split('/').last).toList(), [
+      expect(await dir.list().map((f) => f.uri.pathSegments.last).toList(), [
         'catalog.json',
       ]);
       client.close();

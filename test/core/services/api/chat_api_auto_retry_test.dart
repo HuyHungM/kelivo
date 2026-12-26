@@ -7,7 +7,18 @@ import 'package:Kelivo/core/services/api/chat_api_service.dart';
 import 'package:Kelivo/core/services/network/provider_http_exception.dart';
 import 'package:Kelivo/core/services/api/stream/stream_chunk.dart';
 import 'package:Kelivo/core/services/api/stream/stream_chunk_handler.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../support/opencode_native_loopback.dart';
+
+const _nativeSession = 'ses_0123456789abABCDEFGHIJKLMN';
+const _sessionAliases = [
+  'x-opencode-session',
+  'x-opencode-session-id',
+  'x-session-affinity',
+  'x-session-id',
+];
 
 ProviderConfig _openAIConfig(
   String baseUrl, {
@@ -61,7 +72,45 @@ Future<HttpServer> _dropConnectionServer(void Function() onRequest) async {
   return server;
 }
 
+// Preserve the official OpenCode URL until the transport opens a loopback socket.
+class _Loopback extends HttpOverrides {
+  _Loopback(this.port) {
+    mockOpenCodeNativeLoopback(port);
+  }
+  final int port;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => _LocalClient(
+    super.createHttpClient(context)..findProxy = (_) => 'DIRECT',
+    port,
+  );
+}
+
+class _LocalClient implements HttpClient {
+  _LocalClient(this.inner, this.port);
+  final HttpClient inner;
+  final int port;
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) => inner.openUrl(
+    method,
+    url.replace(scheme: 'http', host: '127.0.0.1', port: port),
+  );
+
+  @override
+  set connectionTimeout(Duration? value) => inner.connectionTimeout = value;
+  @override
+  set idleTimeout(Duration value) => inner.idleTimeout = value;
+  @override
+  void close({bool force = false}) => inner.close(force: force);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.linux);
+  tearDown(() => debugDefaultTargetPlatformOverride = null);
+
   for (final noRetry in [false, true]) {
     test('truncated HTTP error retains no-retry verdict: $noRetry', () async {
       var requests = 0;
@@ -505,6 +554,260 @@ void main() {
       expect(requests, 1);
     },
   );
+
+  test(
+    'OpenCode overload replay dispatches real attempts without generic retry UI',
+    () async {
+      var requests = 0;
+      var dispatches = 0;
+      final receivedSessions = <Map<String, String?>>[];
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        requests++;
+        receivedSessions.add({
+          for (final name in _sessionAliases) name: request.headers.value(name),
+        });
+        await request.drain<void>();
+        if (requests == 1) {
+          request.response.statusCode = HttpStatus.tooManyRequests;
+          request.response.write('The inference service is overloaded.');
+          await request.response.close();
+          return;
+        }
+        request.response.headers.contentType = ContentType(
+          'text',
+          'event-stream',
+        );
+        request.response.write(
+          'data: ${jsonEncode({
+            'choices': [
+              {
+                'delta': {'content': 'ok'},
+                'finish_reason': 'stop',
+              },
+            ],
+          })}\n\n',
+        );
+        request.response.write('data: [DONE]\n\n');
+        await request.response.close();
+      });
+
+      final chunks = await HttpOverrides.runZoned(
+        () => ChatApiService.sendMessageStream(
+          config: ProviderConfig.defaultsFor('OpenCode Free'),
+          modelId: 'big-pickle',
+          messages: const [
+            {'role': 'user', 'content': 'Hi'},
+          ],
+          retryOverride: _retryTwice(),
+          onRequestDispatched: () => dispatches++,
+        ).toList(),
+        createHttpClient: _Loopback(server.port).createHttpClient,
+      );
+
+      expect(requests, 2);
+      expect(dispatches, 2);
+      expect(receivedSessions, hasLength(2));
+      final session = receivedSessions.first['x-opencode-session'];
+      expect(session, matches(r'^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$'));
+      for (final headers in receivedSessions) {
+        for (final name in _sessionAliases) {
+          expect(headers[name], session);
+        }
+      }
+      expect(chunks.whereType<RetryPending>(), isEmpty);
+      expect(chunks.whereType<RetryAttemptStart>(), isEmpty);
+      expect(
+        chunks.whereType<TextDelta>().map((chunk) => chunk.text).join(),
+        'ok',
+      );
+    },
+  );
+
+  test('OpenCode native session hint emits all canonical aliases', () async {
+    Map<String, String?>? received;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      received = {
+        for (final name in _sessionAliases) name: request.headers.value(name),
+      };
+      await request.drain<void>();
+      request.response.headers.contentType = ContentType(
+        'text',
+        'event-stream',
+      );
+      request.response.write(
+        'data: ${jsonEncode({
+          'choices': [
+            {
+              'delta': {'content': 'ok'},
+              'finish_reason': 'stop',
+            },
+          ],
+        })}\n\ndata: [DONE]\n\n',
+      );
+      await request.response.close();
+    });
+
+    await HttpOverrides.runZoned(
+      () => ChatApiService.sendMessageStream(
+        config: ProviderConfig.defaultsFor('OpenCode Free'),
+        modelId: 'big-pickle',
+        messages: const [
+          {'role': 'user', 'content': 'Hi'},
+        ],
+        extraHeaders: const {'X-Session-Id': ' $_nativeSession '},
+      ).toList(),
+      createHttpClient: _Loopback(server.port).createHttpClient,
+    );
+
+    expect(received, {
+      for (final name in _sessionAliases) name: _nativeSession,
+    });
+  });
+
+  test('OpenCode exhaustion has no ninth or generic outer attempt', () async {
+    var requests = 0;
+    var dispatches = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      requests++;
+      await request.drain<void>();
+      request.response.statusCode = HttpStatus.tooManyRequests;
+      request.response.write('The inference service is overloaded.');
+      await request.response.close();
+    });
+
+    await expectLater(
+      HttpOverrides.runZoned(
+        () => ChatApiService.sendMessageStream(
+          config: ProviderConfig.defaultsFor('OpenCode Free'),
+          modelId: 'big-pickle',
+          messages: const [
+            {'role': 'user', 'content': 'Hi'},
+          ],
+          retryOverride: _retryTwice(),
+          onRequestDispatched: () => dispatches++,
+        ).toList(),
+        createHttpClient: _Loopback(server.port).createHttpClient,
+      ),
+      throwsA(
+        isA<ProviderHttpException>().having(
+          (error) => error.statusCode,
+          'status',
+          HttpStatus.tooManyRequests,
+        ),
+      ),
+    );
+    expect(requests, 8);
+    expect(dispatches, 8);
+  });
+
+  test('OpenCode quota rejection has no generic outer attempt', () async {
+    var requests = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      requests++;
+      await request.drain<void>();
+      request.response.statusCode = HttpStatus.tooManyRequests;
+      request.response.write('FreeUsageLimitError: quota exhausted');
+      await request.response.close();
+    });
+
+    await expectLater(
+      HttpOverrides.runZoned(
+        () => ChatApiService.sendMessageStream(
+          config: ProviderConfig.defaultsFor('OpenCode Free'),
+          modelId: 'big-pickle',
+          messages: const [
+            {'role': 'user', 'content': 'Hi'},
+          ],
+          retryOverride: _retryTwice(),
+        ).toList(),
+        createHttpClient: _Loopback(server.port).createHttpClient,
+      ),
+      throwsA(
+        isA<ProviderHttpException>().having(
+          (error) => error.statusCode,
+          'status',
+          HttpStatus.tooManyRequests,
+        ),
+      ),
+    );
+    expect(requests, 1);
+  });
+
+  test('OpenCode network failure has no generic outer attempt', () async {
+    var requests = 0;
+    final server = await _dropConnectionServer(() => requests++);
+    addTearDown(() => server.close(force: true));
+
+    await expectLater(
+      HttpOverrides.runZoned(
+        () => ChatApiService.sendMessageStream(
+          config: ProviderConfig.defaultsFor('OpenCode Free'),
+          modelId: 'big-pickle',
+          messages: const [
+            {'role': 'user', 'content': 'Hi'},
+          ],
+          retryOverride: _retryTwice(),
+        ).toList(),
+        createHttpClient: _Loopback(server.port).createHttpClient,
+      ),
+      throwsA(anything),
+    );
+    expect(requests, 1);
+  });
+
+  test('OpenCode truncated error body has no generic outer attempt', () async {
+    var requests = 0;
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final sockets = <Socket>[];
+    addTearDown(() async {
+      for (final socket in sockets) {
+        socket.destroy();
+      }
+      await server.close();
+    });
+    server.listen((socket) {
+      sockets.add(socket);
+      var replied = false;
+      final incoming = StringBuffer();
+      socket.listen((bytes) async {
+        incoming.write(utf8.decode(bytes));
+        if (replied || !incoming.toString().contains('\r\n\r\n')) return;
+        replied = true;
+        requests++;
+        socket.write(
+          'HTTP/1.1 429 Too Many Requests\r\n'
+          'Content-Length: 100\r\n'
+          'Connection: close\r\n\r\ninconclusive',
+        );
+        await socket.flush();
+        socket.destroy();
+      });
+    });
+
+    await expectLater(
+      HttpOverrides.runZoned(
+        () => ChatApiService.sendMessageStream(
+          config: ProviderConfig.defaultsFor('OpenCode Free'),
+          modelId: 'big-pickle',
+          messages: const [
+            {'role': 'user', 'content': 'Hi'},
+          ],
+          retryOverride: _retryTwice(),
+        ).toList(),
+        createHttpClient: _Loopback(server.port).createHttpClient,
+      ),
+      throwsA(isA<ProviderHttpException>()),
+    );
+    expect(requests, 1);
+  });
 
   test(
     'OpenAI-compatible image-output chat does not retry status-less disconnects',

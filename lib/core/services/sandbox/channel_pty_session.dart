@@ -54,13 +54,15 @@ class ChannelPtySession implements PtySession {
         if (!_exit.isCompleted) {
           _exit.complete(code);
         }
-        unawaited(_detach());
+        unawaited(detach());
     }
   }
 
-  Future<void> _detach() async {
-    await _subscription.cancel();
-    if (!_output.isClosed) {
+  /// Release the local listener after a failed open or a confirmed exit.
+  Future<void> detach() async {
+    try {
+      await _subscription.cancel();
+    } finally {
       await _output.close();
     }
   }

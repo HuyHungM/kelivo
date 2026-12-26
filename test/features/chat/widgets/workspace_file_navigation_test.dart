@@ -112,35 +112,31 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets(
-    'file chips open the file preview',
-    (tester) async {
-      await tester.pumpWidget(
-        harness(
-          const WorkspaceFileChip(
-            path: '/workspace/note.txt',
-            link: 'kelivo://workspace/note.txt',
-            conversationId: 'c1',
-          ),
+  testWidgets('file chips open the file preview', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        const WorkspaceFileChip(
+          path: '/workspace/note.txt',
+          link: 'kelivo://workspace/note.txt',
+          conversationId: 'c1',
         ),
-      );
-      await tester.tap(find.text('note.txt'));
-      await settle(tester);
-      expect(find.byType(FilePreviewFrame), findsOneWidget);
-      expect(
+      ),
+    );
+    await tester.tap(find.text('note.txt'));
+    await settle(tester);
+    expect(find.byType(FilePreviewFrame), findsOneWidget);
+    expect(
+      p.equals(
         tester
             .widget<FilePreviewFrame>(find.byType(FilePreviewFrame))
             .file
             .path,
         p.join(root.path, 'note.txt'),
-      );
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.macOS,
-    }),
-  );
+      ),
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets(
     'directory chips and markdown links open a read-only file browser',
@@ -170,20 +166,20 @@ void main() {
         expect(find.byType(FileBrowser), findsOneWidget);
         final browser = tester.widget<FileBrowser>(find.byType(FileBrowser));
         expect(browser.readOnly, isTrue);
-        expect(browser.root.path, p.join(root.path, 'folder'));
+        expect(
+          p.equals(browser.root.path, p.join(root.path, 'folder')),
+          isTrue,
+        );
         expect(
           browser.modelPathOf(p.join(root.path, 'folder', 'child.txt')),
-          p.join(root.path, 'folder', 'child.txt'),
+          '/workspace/folder/child.txt',
         );
         expect(find.text('child.txt'), findsOneWidget);
         Navigator.of(tester.element(find.byType(FileBrowser))).pop();
         await settle(tester);
       }
     },
-    variant: TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.macOS,
-    }),
+    variant: TargetPlatformVariant({TargetPlatform.android}),
   );
 
   testWidgets(
@@ -219,13 +215,10 @@ void main() {
       await settle(tester);
 
       final browser = tester.widget<FileBrowser>(find.byType(FileBrowser));
-      expect(browser.root.path, p.join(root.path, 'folder'));
+      expect(p.equals(browser.root.path, p.join(root.path, 'folder')), isTrue);
       expect(browser.rootLabel, folderPath);
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.macOS,
-    }),
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
   );
 
   testWidgets('shell images use the bounded shared thumbnail loader', (
@@ -266,11 +259,14 @@ void main() {
     await settle(tester);
     expect(find.byType(WorkspaceFileThumbnail), findsOneWidget);
     expect(
-      tester
-          .widget<WorkspaceFileThumbnail>(find.byType(WorkspaceFileThumbnail))
-          .entry
-          .hostPath,
-      imageFile.path,
+      p.equals(
+        tester
+            .widget<WorkspaceFileThumbnail>(find.byType(WorkspaceFileThumbnail))
+            .entry
+            .hostPath,
+        imageFile.path,
+      ),
+      isTrue,
     );
     expect(tester.takeException(), isNull);
   });

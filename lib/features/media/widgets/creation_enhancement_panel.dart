@@ -13,7 +13,6 @@ import '../../../theme/app_font_weights.dart';
 class CreationEnhancementPanel extends StatefulWidget {
   const CreationEnhancementPanel({
     super.key,
-    required this.desktop,
     required this.original,
     required this.modelName,
     required this.spans,
@@ -22,7 +21,6 @@ class CreationEnhancementPanel extends StatefulWidget {
     required this.onApply,
   });
 
-  final bool desktop;
   final String original, modelName;
   final List<CreationPromptSpan>? spans;
   final VoidCallback onClose, onAgain, onApply;
@@ -108,7 +106,7 @@ class _CreationEnhancementPanelState extends State<CreationEnhancementPanel> {
               ),
               IosIconButton(
                 icon: Lucide.X,
-                minSize: widget.desktop ? 32 : 44,
+                minSize: 44,
                 visualSize: 28,
                 padding: EdgeInsets.zero,
                 size: 14,

@@ -1,7 +1,33 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 import 'package:Kelivo/core/services/sandbox/workspace_channel.dart';
+
+class _WorkspacePaths extends PathProviderPlatform {
+  _WorkspacePaths(this.root);
+  final Directory root;
+
+  @override
+  Future<String> getApplicationDocumentsPath() async => root.path;
+}
+
+Future<Directory> useAndroidWorkspaceDirectory() async {
+  final root = await Directory.systemTemp.createTemp('kelivo_bootstrap_');
+  final paths = PathProviderPlatform.instance;
+  final platform = debugDefaultTargetPlatformOverride;
+  addTearDown(() async {
+    debugDefaultTargetPlatformOverride = platform;
+    PathProviderPlatform.instance = paths;
+    await root.delete(recursive: true);
+  });
+  debugDefaultTargetPlatformOverride = TargetPlatform.android;
+  PathProviderPlatform.instance = _WorkspacePaths(root);
+  return root;
+}
 
 /// Fake messenger + [WorkspaceChannel] for sandbox unit tests.
 class SandboxChannelHarness {
@@ -69,22 +95,15 @@ class SandboxChannelHarness {
       case 'probe':
         return probeResult;
       case 'exec':
-      case 'beginBackgroundTask':
-      case 'endBackgroundTask':
       case 'ptyWrite':
       case 'ptyResize':
       case 'ptyClose':
-      case 'boot':
       case 'keepScreenOn':
         return null;
       case 'cancel':
         return true;
       case 'ptyOpen':
         return <String, Object?>{'pid': 42};
-      case 'installRootfs':
-        return <String, Object?>{'ok': true};
-      case 'resetRootfs':
-        return <String, Object?>{'ok': true, 'needsRestart': false};
       default:
         return null;
     }

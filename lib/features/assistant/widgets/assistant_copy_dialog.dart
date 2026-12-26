@@ -12,7 +12,6 @@ import '../../../core/providers/world_book_provider.dart';
 import '../../../core/services/assistant_copy_service.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/ios_checkbox.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/ios_tile_button.dart';
@@ -20,7 +19,6 @@ import '../../../shared/widgets/section_card.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../../theme/app_font_weights.dart';
 import '../../../theme/app_semantic_colors.dart';
-import '../../../utils/platform_utils.dart';
 import '../../settings/widgets/memory_ui.dart' show memoryTypeLabel;
 
 /// Every assistant-copy entry point uses this flow and refreshes the same
@@ -83,28 +81,11 @@ Future<String?> showAssistantCopyDialog(
   required Future<AssistantCopyMemories> Function() loadMemories,
   required Future<String> Function(AssistantCopyOptions) onCopy,
 }) {
-  final desktop =
-      PlatformUtils.isDesktopTarget || ResponsiveHelper.isDesktop(context);
   Widget panel() => _AssistantCopyPanel(
     assistantName: assistantName,
     loadMemories: loadMemories,
     onCopy: onCopy,
   );
-  if (desktop) {
-    return showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => Dialog(
-        backgroundColor: ctx.overlaySurface,
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          width: 560,
-          height: MediaQuery.sizeOf(ctx).height * 0.85,
-          child: panel(),
-        ),
-      ),
-    );
-  }
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:Kelivo/core/database/business_preferences.dart';
+import 'package:Kelivo/core/models/backup.dart';
 import 'package:Kelivo/core/models/backup_encryption_algorithm.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/backup/backup_cancel_token.dart';
@@ -214,7 +216,6 @@ void main() {
       );
       expect(vault.value, isNull);
       await first.rememberBackupPassword(_password);
-      expect(vault.lastNewConsent, true);
       final next = SettingsProvider(
         BusinessPreferences(db.repository),
         backupPasswordStore: vault,
@@ -236,14 +237,10 @@ void main() {
 
       await next.setBackupEncryptionPassword('changed');
       expect(vault.value, 'changed');
-      expect(vault.lastNewConsent, false);
       vault.readable = false;
       await next.rememberBackupPassword('changed');
-      expect(vault.lastNewConsent, false);
       vault.readable = true;
-      vault.cancelAuthorization = true; // Reading works, rewriting would fail.
       await next.setAutomaticBackup(true, password: 'changed');
-      vault.cancelAuthorization = false;
       await next.setAutomaticBackup(false);
       expect(next.backupPasswordRemembered, true);
       expect(vault.value, 'changed');
@@ -262,6 +259,65 @@ void main() {
       expect(vault.value, isNull);
     },
   );
+
+  test('in-flight WebDAV edit survives settings teardown', () async {
+    final db = await createBusinessTestHarness();
+    final settings = SettingsProvider(db.preferences);
+    await settings.loaded;
+    final release = Completer<void>();
+    final first = db.preferences.runExclusiveMutation(() => release.future);
+    final edit = settings.updateWebDavConfig(
+      (config) => config.copyWith(url: 'https://dav.example'),
+    );
+    expect(settings.savingWebDavConfig, isTrue);
+    settings.dispose();
+    release.complete();
+    await first;
+    await edit;
+    expect(settings.savingWebDavConfig, isFalse);
+    final reread = SettingsProvider(db.preferences);
+    addTearDown(reread.dispose);
+    await reread.loaded;
+    expect(reread.webDavConfig.url, 'https://dav.example');
+  });
+
+  test(
+    'failed WebDAV persistence keeps its sanitized error after disposal',
+    () async {
+      final db = await createBusinessTestHarness();
+      final settings = SettingsProvider(db.preferences);
+      await settings.loaded;
+      final release = Completer<void>();
+      final first = db.preferences.runExclusiveMutation(() => release.future);
+      final edit = settings.updateWebDavConfig(
+        (config) => config.copyWith(url: 'https://dav.example'),
+      );
+      settings.dispose();
+      await db.close();
+      release.complete();
+      await first;
+      await expectLater(edit, throwsA(isA<BackupSettingsSaveException>()));
+      expect(settings.savingWebDavConfig, isFalse);
+    },
+  );
+
+  test('automatic backup edit accepted before disposal completes', () async {
+    final db = await createBusinessTestHarness();
+    final settings = SettingsProvider(db.preferences);
+    await settings.loaded;
+    final release = Completer<void>();
+    final first = db.preferences.runExclusiveMutation(() => release.future);
+    final save = settings.setAutomaticBackup(true);
+    await Future<void>.value();
+    settings.dispose();
+    release.complete();
+    await first;
+    await save;
+    expect(
+      db.preferences.getBool(SettingsProvider.autoBackupEnabledKey),
+      isTrue,
+    );
+  });
 
   test(
     'forget takes effect while the keychain is offline and cleanup retries after restart',

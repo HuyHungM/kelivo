@@ -53,7 +53,7 @@ void main() {
     };
     final restored = decodeSidebarEntries(
       encodeSidebarEntries(entries),
-      defaultDesktopSidebarEntries,
+      entries,
     );
     expect(restored.keys, orderedEquals(entries.keys));
     expect(sidebarEntriesWithVisibility(restored, SidebarVisibility.more), [

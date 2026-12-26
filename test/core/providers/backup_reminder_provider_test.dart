@@ -1,3 +1,4 @@
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:Kelivo/core/providers/backup_reminder_provider.dart';
@@ -29,6 +30,37 @@ void main() {
   tearDown(() => harness.dispose());
 
   group('BackupReminderProvider', () {
+    test('disposal while loading cannot create a reminder timer', () {
+      fakeAsync((async) {
+        final provider = BackupReminderProvider(
+          preferences: session.preferences,
+          autoLoad: false,
+        );
+        Object? failure;
+        var done = false;
+        provider.load().then<void>((_) {
+          done = true;
+        }, onError: (Object error) => failure = error);
+        provider.dispose();
+        async.flushMicrotasks();
+        expect(async.periodicTimerCount, 0);
+        expect(failure, isNull);
+        expect(done, isTrue);
+      });
+    });
+
+    test('an active provider starts and stops a single reminder timer', () {
+      fakeAsync((async) {
+        final provider = BackupReminderProvider(
+          preferences: session.preferences,
+        );
+        async.flushMicrotasks();
+        expect(async.periodicTimerCount, 1);
+        provider.dispose();
+        expect(async.periodicTimerCount, 0);
+      });
+    });
+
     test('defaults to disabled with no due reminder', () async {
       final provider = await _loadProvider(session);
 

@@ -108,7 +108,7 @@ const _transparentPngBytes = <int>[
 
 const _openViewerKey = ValueKey('open-image-viewer');
 const _mobileSize = Size(390, 844);
-const _desktopSize = Size(1024, 720);
+const _wideSize = Size(1024, 720);
 
 void _setTestViewSize(WidgetTester tester, Size size) {
   tester.view.physicalSize = size;
@@ -225,11 +225,7 @@ void main() {
     late Directory temporaryDirectory;
     late PathProviderPlatform previousPaths;
     const channel = MethodChannel('image_gallery_saver_plus');
-    const nativeChannel = MethodChannel('app.file_save');
-    final platforms = TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.iOS,
-    });
+    final platforms = TargetPlatformVariant({TargetPlatform.android});
 
     setUp(() {
       temporaryDirectory = Directory.systemTemp.createTempSync(
@@ -245,8 +241,6 @@ void main() {
       PathProviderPlatform.instance = previousPaths;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null);
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(nativeChannel, null);
       temporaryDirectory.deleteSync(recursive: true);
     });
 
@@ -258,7 +252,6 @@ void main() {
             : 'preserves the original $sourceType $format';
         testWidgets(description, (tester) async {
           _setTestViewSize(tester, _mobileSize);
-          final platform = defaultTargetPlatform;
           final original = format == 'gif'
               ? base64Decode(_animatedGifBase64)
               : image_lib.encodePng(
@@ -279,36 +272,22 @@ void main() {
           File? savedFile;
           Uint8List? savedBytes;
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-              .setMockMethodCallHandler(
-                platform == TargetPlatform.iOS ? nativeChannel : channel,
-                (call) async {
-                  calls.add(call);
-                  final pathKey = platform == TargetPlatform.iOS
-                      ? 'sourcePath'
-                      : 'file';
-                  final path = call.arguments[pathKey] as String?;
-                  if (path != null) {
-                    savedFile = File(path);
-                    savedBytes = savedFile!.readAsBytesSync();
-                  }
-                  saved.complete();
-                  if (platform == TargetPlatform.iOS) {
-                    if (saveFails) {
-                      throw PlatformException(code: 'photo_permission_denied');
-                    }
-                    return true;
-                  }
-                  return {
-                    'isSuccess': !saveFails,
-                    'filePath': saveFails
-                        ? null
-                        : 'content://media/external/images/media/42',
-                    'errorMessage': saveFails
-                        ? 'saveFileToGallery failed'
-                        : null,
-                  };
-                },
-              );
+              .setMockMethodCallHandler(channel, (call) async {
+                calls.add(call);
+                final path = call.arguments['file'] as String?;
+                if (path != null) {
+                  savedFile = File(path);
+                  savedBytes = savedFile!.readAsBytesSync();
+                }
+                saved.complete();
+                return {
+                  'isSuccess': !saveFails,
+                  'filePath': saveFails
+                      ? null
+                      : 'content://media/external/images/media/42',
+                  'errorMessage': saveFails ? 'saveFileToGallery failed' : null,
+                };
+              });
 
           // A smaller display preview must never replace the original export.
           await tester.pumpWidget(
@@ -352,12 +331,7 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(calls, hasLength(1));
-          expect(
-            calls.single.method,
-            platform == TargetPlatform.iOS
-                ? 'saveImageToGallery'
-                : 'saveFileToGallery',
-          );
+          expect(calls.single.method, 'saveFileToGallery');
           expect(savedFile!.path, endsWith('.$format'));
           expect(savedBytes, orderedEquals(original));
           if (format == 'gif') {
@@ -372,12 +346,7 @@ void main() {
               AppSnackBarManager().activeToasts.first.notification;
           if (saveFails) {
             expect(notification.type, NotificationType.error);
-            expect(
-              notification.message,
-              platform == TargetPlatform.iOS
-                  ? contains('photo_permission_denied')
-                  : startsWith('Save failed:'),
-            );
+            expect(notification.message, startsWith('Save failed:'));
           } else {
             expect(notification.type, NotificationType.success);
             expect(notification.message, 'Saved to gallery');
@@ -449,7 +418,7 @@ void main() {
   testWidgets(
     'ImageViewerPage compact tap hides controls and keeps preview open',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       _setTestViewSize(tester, _mobileSize);
       try {
         await _pumpViewerRoute(tester, images: const [_transparentPngDataUrl]);
@@ -479,7 +448,7 @@ void main() {
   testWidgets('ImageViewerPage compact image uses the full viewport width', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     _setTestViewSize(tester, _mobileSize);
     try {
       await tester.pumpWidget(
@@ -499,7 +468,7 @@ void main() {
   testWidgets('ImageViewerPage hero frame matches the displayed image bounds', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     _setTestViewSize(tester, _mobileSize);
     try {
       await tester.pumpWidget(
@@ -523,7 +492,7 @@ void main() {
   testWidgets('ImageViewerPage compact zoom keeps pan inside the viewer', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     _setTestViewSize(tester, _mobileSize);
     try {
       const secondImage =
@@ -588,7 +557,7 @@ void main() {
   testWidgets(
     'ImageViewerPage compact double tap zooms without closing preview',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       _setTestViewSize(tester, _mobileSize);
       try {
         const secondImage =
@@ -624,49 +593,6 @@ void main() {
     },
   );
 
-  testWidgets('ImageViewerPage desktop background tap closes preview', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    _setTestViewSize(tester, _desktopSize);
-    try {
-      await _pumpViewerRoute(
-        tester,
-        images: const [_transparentPngDataUrl],
-        size: _desktopSize,
-      );
-
-      await tester.tapAt(const Offset(110, 120));
-      await tester.pump(kDoubleTapTimeout);
-      await tester.pumpAndSettle();
-
-      expect(find.byType(ImageViewerPage), findsNothing);
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
-
-  testWidgets('ImageViewerPage desktop image tap keeps preview open', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    _setTestViewSize(tester, _desktopSize);
-    try {
-      await _pumpViewerRoute(
-        tester,
-        images: const [_transparentPngDataUrl],
-        size: _desktopSize,
-      );
-
-      await tester.tapAt(_desktopSize.center(Offset.zero));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(ImageViewerPage), findsOneWidget);
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
-
   testWidgets(
     'ImageViewerPage wide layout exposes exports and filmstrip only',
     (tester) async {
@@ -678,7 +604,7 @@ void main() {
       await tester.pumpWidget(
         _viewerApp(
           images: const [_transparentPngDataUrl, secondImage],
-          size: _desktopSize,
+          size: _wideSize,
         ),
       );
       await tester.pump();
@@ -705,7 +631,7 @@ void main() {
     await tester.pumpWidget(
       _viewerApp(
         images: const [_transparentPngDataUrl, secondImage],
-        size: _desktopSize,
+        size: _wideSize,
       ),
     );
     await tester.pump();
@@ -762,12 +688,9 @@ void main() {
     final first =
         tester.widget<Image>(find.byType(Image)).image as SafeResizeImage;
 
-    tester.view.physicalSize = Size(
-      _desktopSize.width * 2,
-      _desktopSize.height * 2,
-    );
+    tester.view.physicalSize = Size(_wideSize.width * 2, _wideSize.height * 2);
     await tester.pumpWidget(
-      _viewerApp(images: const [_transparentPngDataUrl], size: _desktopSize),
+      _viewerApp(images: const [_transparentPngDataUrl], size: _wideSize),
     );
     await tester.pump();
 
@@ -1010,11 +933,7 @@ void main() {
       };
 
       await tester.pumpWidget(
-        _viewerApp(
-          images: images,
-          imageProviders: providers,
-          size: _desktopSize,
-        ),
+        _viewerApp(images: images, imageProviders: providers, size: _wideSize),
       );
       await tester.pump();
       await tester.pumpAndSettle();
@@ -1034,7 +953,7 @@ void main() {
   );
 
   testWidgets(
-    'continuous desktop resize does not reload the image dozens of times',
+    'continuous wide Android resize does not reload the image dozens of times',
     (tester) async {
       final counts = _LiveImageCounts();
       const url = 'https://cdn.example.com/no-ext';

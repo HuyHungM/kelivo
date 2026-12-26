@@ -319,25 +319,46 @@ void main() {
     });
 
     test(
-      'reacquires after an engine restart left the lock descriptor open',
+      Platform.isWindows
+          ? 'reacquires after a process exited with a locked descriptor and owner marker'
+          : 'reacquires after an engine restart left the lock descriptor open',
       () async {
         final leaseDirectory = Directory(
           p.join(appData.path, RestoreBusinessLease.leaseDirectoryName),
         );
         await leaseDirectory.create(recursive: true);
         final appDataPath = appData.path;
-        // A hot restart, and an Android activity recreation, run main() again
-        // inside the surviving process: the previous root isolate is gone but
-        // its lock descriptor and its owner marker are both left behind.
-        final acquired = await Isolate.run(() async {
-          final previous = await RestoreBusinessLease.acquire(
-            appDataDirectory: Directory(appDataPath),
-          );
-          return previous.processId;
-        });
-        expect(acquired, pid);
-        final leftoverOwner = File(p.join(leaseDirectory.path, 'owner_$pid'));
+        final int acquired;
+        if (Platform.isWindows) {
+          final helper = File(p.join(root.path, 'abandon.dart'));
+          await helper.writeAsString(_helperSource, flush: true);
+          final result = await Process.run('dart', [
+            '--packages=${p.absolute('.dart_tool', 'package_config.json')}',
+            helper.path,
+            appDataPath,
+          ]).timeout(const Duration(seconds: 15));
+          expect(result.exitCode, 0, reason: result.stderr.toString());
+          acquired = int.parse(result.stdout.toString().trim());
+          expect(acquired, isNot(pid));
+        } else {
+          // Android activity recreation runs main() again in the surviving
+          // process after the previous root isolate has gone away.
+          acquired = await Isolate.run(() async {
+            final previous = await RestoreBusinessLease.acquire(
+              appDataDirectory: Directory(appDataPath),
+            );
+            return previous.processId;
+          });
+          expect(acquired, pid);
+        }
+        final leftoverOwner = File(
+          p.join(leaseDirectory.path, 'owner_$acquired'),
+        );
         expect(await leftoverOwner.exists(), isTrue);
+        final previousInstance = jsonDecode(
+          await leftoverOwner.readAsString(),
+        )['instanceId'];
+        expect(previousInstance, isNotEmpty);
 
         final lease = await RestoreBusinessLease.acquire(
           appDataDirectory: appData,
@@ -345,6 +366,13 @@ void main() {
         addTearDown(lease.close);
         expect(lease.isClosed, isFalse);
         expect(lease.processId, pid);
+        expect(lease.instanceId, isNot(previousInstance));
+        final currentOwner = File(p.join(leaseDirectory.path, 'owner_$pid'));
+        expect(
+          jsonDecode(await currentOwner.readAsString())['instanceId'],
+          lease.instanceId,
+        );
+        if (acquired != pid) expect(await leftoverOwner.exists(), isFalse);
       },
     );
 
@@ -516,6 +544,11 @@ Future<void> main(List<String> arguments) async {
   final lease = await RestoreBusinessLease.acquire(
     appDataDirectory: Directory(arguments[0]),
   );
+  if (arguments.length == 1) {
+    stdout.writeln(lease.processId);
+    await stdout.flush();
+    exit(0);
+  }
   stdout.writeln('ready');
   await stdout.flush();
   final releaseFile = File(arguments[1]);

@@ -242,7 +242,13 @@ class ModelListMetadataCache extends ChangeNotifier {
     final oauth = cfg.oauthProvider;
     final vertex = oauth == null && cfg.vertexAI == true;
     final identity = oauth != null
-        ? [oauth.name, oauth.baseUrl, cfg.oauthCredentials?.sessionId]
+        ? [
+            oauth.name,
+            oauth == OAuthProvider.nous
+                ? normalizeNousInferenceBaseUrl(cfg.baseUrl)
+                : oauth.baseUrl,
+            cfg.oauthCredentials?.sessionId,
+          ]
         : [
             ProviderConfig.classify(
               cfg.id,

@@ -57,7 +57,6 @@ Future<void> showModelFetchSheet(
       child: ModelFetchPicker(
         providerKey: providerKey,
         providerDisplayName: providerDisplayName,
-        desktop: false,
       ),
     ),
   ),
@@ -148,11 +147,9 @@ class ModelFetchPicker extends StatefulWidget {
     super.key,
     required this.providerKey,
     required this.providerDisplayName,
-    required this.desktop,
     this.fetch = ProviderManager.listModels,
   });
   final String providerKey, providerDisplayName;
-  final bool desktop;
   final Future<List<ModelSpec>> Function(ProviderConfig) fetch;
 
   @override
@@ -161,7 +158,7 @@ class ModelFetchPicker extends StatefulWidget {
 
 class _ModelFetchPickerState extends State<ModelFetchPicker> {
   final _search = TextEditingController();
-  late final _focus = FocusNode(onKeyEvent: _key);
+  late final _focus = FocusNode();
   final _list = GlobalKey<_FetchListState>();
   List<ModelSpec> _items = const [];
   List<ModelSpec>? _groupedItems;
@@ -309,65 +306,6 @@ class _ModelFetchPickerState extends State<ModelFetchPicker> {
     });
   }
 
-  KeyEventResult _key(FocusNode _, KeyEvent e) {
-    if (!widget.desktop ||
-        e is KeyUpEvent ||
-        !_search.value.composing.isCollapsed ||
-        HardwareKeyboard.instance.isMetaPressed ||
-        HardwareKeyboard.instance.isAltPressed ||
-        HardwareKeyboard.instance.isControlPressed) {
-      return KeyEventResult.ignored;
-    }
-    final k = e.logicalKey, list = _list.currentState;
-    if (HardwareKeyboard.instance.isShiftPressed &&
-        k != LogicalKeyboardKey.tab) {
-      return KeyEventResult.ignored;
-    }
-    if (k == LogicalKeyboardKey.escape) {
-      if (e is KeyRepeatEvent) return KeyEventResult.handled;
-      if (_search.text.isNotEmpty) {
-        _changeFilter(_filter, clear: true);
-      } else {
-        Navigator.of(context).maybePop();
-      }
-      return KeyEventResult.handled;
-    }
-    if (!_focus.hasPrimaryFocus) return KeyEventResult.ignored;
-    if (k == LogicalKeyboardKey.arrowDown || k == LogicalKeyboardKey.arrowUp) {
-      if (list == null) return KeyEventResult.ignored;
-      list.move(k == LogicalKeyboardKey.arrowDown ? 1 : -1);
-    } else if (k == LogicalKeyboardKey.enter ||
-        k == LogicalKeyboardKey.numpadEnter ||
-        k == LogicalKeyboardKey.space && list?.navigating == true) {
-      if (e is KeyRepeatEvent) return KeyEventResult.handled;
-      if (list != null) {
-        list.toggleActive();
-      } else if (!_loading) {
-        if (_error == null && _filtering) {
-          _changeFilter(_FetchFilter.all, clear: true);
-        } else {
-          _load();
-        }
-      }
-    } else if (k == LogicalKeyboardKey.tab) {
-      if (_loading ||
-          _error != null ||
-          _items.isEmpty ||
-          list?.navigating == true) {
-        return KeyEventResult.ignored;
-      }
-      final filters = _FetchFilter.values;
-      final next =
-          _filter.index + (HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
-      // At either end, let normal traversal reach the other dialog actions.
-      if (next < 0 || next >= filters.length) return KeyEventResult.ignored;
-      _changeFilter(filters[next]);
-    } else {
-      return KeyEventResult.ignored;
-    }
-    return KeyEventResult.handled;
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
@@ -413,7 +351,6 @@ class _ModelFetchPickerState extends State<ModelFetchPicker> {
       _matchInputs = inputs;
     }
     final matches = _matches;
-    final desktop = widget.desktop;
     final allFolded =
         matches.groups.isNotEmpty && _folds.containsAll(matches.groups.keys);
     final panel = LayoutBuilder(
@@ -421,36 +358,30 @@ class _ModelFetchPickerState extends State<ModelFetchPicker> {
         final ready = !_loading && _error == null;
         return Column(
           children: [
-            if (!desktop)
-              SizedBox(
-                height: 18,
-                child: Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: context._strongFill,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+            SizedBox(
+              height: 18,
+              child: Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: context._strongFill,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
+            ),
             ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: math.max(
-                  0,
-                  (bounds.maxHeight - (desktop ? 0 : 18)) * .60,
-                ),
+                maxHeight: math.max(0, (bounds.maxHeight - 18) * .60),
               ),
               child: SingleChildScrollView(
                 primary: false,
                 child: _FetchControls(
-                  desktop: desktop,
                   providerKey: widget.providerKey,
                   providerName: cfg.name.isEmpty
                       ? widget.providerDisplayName
                       : cfg.name,
-                  endpoint: ProviderManager.modelListPath(cfg),
                   search: _search,
                   focus: _focus,
                   filter: _filter,
@@ -482,7 +413,6 @@ class _ModelFetchPickerState extends State<ModelFetchPicker> {
                 ),
                 _ => _FetchList(
                   key: _list,
-                  desktop: desktop,
                   groups: matches.groups,
                   addedByGroup: matches.addedByGroup,
                   added: matches.added,
@@ -500,7 +430,6 @@ class _ModelFetchPickerState extends State<ModelFetchPicker> {
                 child: SingleChildScrollView(
                   primary: false,
                   child: _FetchFooter(
-                    desktop: desktop,
                     filter: _filter,
                     filtering: _filtering,
                     total: matches.total,
@@ -514,9 +443,7 @@ class _ModelFetchPickerState extends State<ModelFetchPicker> {
         );
       },
     );
-    final radius = desktop
-        ? BorderRadius.circular(18)
-        : const BorderRadius.vertical(top: Radius.circular(24));
+    const radius = BorderRadius.vertical(top: Radius.circular(24));
     final dark = Theme.of(context).brightness == Brightness.dark;
     final surface = context.overlaySurface;
     final neutral = ThemePalettes.defaultPalette;
@@ -532,18 +459,10 @@ class _ModelFetchPickerState extends State<ModelFetchPicker> {
         borderRadius: radius,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(
-              alpha: desktop ? (dark ? .62 : .20) : (dark ? .55 : .12),
-            ),
-            blurRadius: desktop ? (dark ? 80 : 72) : (dark ? 40 : 36),
-            offset: Offset(0, desktop ? (dark ? 28 : 24) : (dark ? -12 : -10)),
+            color: Colors.black.withValues(alpha: (dark ? .55 : .12)),
+            blurRadius: (dark ? 40 : 36),
+            offset: Offset(0, (dark ? -12 : -10)),
           ),
-          if (desktop && !dark)
-            const BoxShadow(
-              color: Color(0x0f000000),
-              blurRadius: 8,
-              offset: Offset(0, 2),
-            ),
         ],
       ),
       child: Material(
@@ -553,20 +472,7 @@ class _ModelFetchPickerState extends State<ModelFetchPicker> {
         textStyle: Theme.of(
           context,
         ).textTheme.bodyMedium?.copyWith(letterSpacing: 0),
-        child: SafeArea(
-          top: false,
-          bottom: !desktop,
-          child: desktop
-              ? TextFieldTapRegion(
-                  child: Focus(
-                    onKeyEvent: (node, e) => _focus.hasPrimaryFocus
-                        ? KeyEventResult.ignored
-                        : _key(node, e),
-                    child: panel,
-                  ),
-                )
-              : panel,
-        ),
+        child: SafeArea(top: false, child: panel),
       ),
     );
   }

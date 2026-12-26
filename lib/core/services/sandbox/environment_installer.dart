@@ -178,9 +178,22 @@ class EnvironmentInstaller implements EnvironmentManager {
       _previousState = null;
       try {
         await channel.setEnvironmentBusy(false);
+      } catch (_) {
+        FlutterLogger.log(
+          'Failed to clear environment busy state',
+          tag: 'Environment',
+        );
+      }
+      try {
         await channel.keepScreenOn(false);
-      } catch (_) {}
-      _installing = false;
+      } catch (_) {
+        FlutterLogger.log(
+          'Failed to release the screen lock',
+          tag: 'Environment',
+        );
+      } finally {
+        _installing = false;
+      }
     }
   }
 
@@ -371,6 +384,7 @@ class EnvironmentInstaller implements EnvironmentManager {
       ),
     );
     final space = await _safeFreeSpace(_requireEnvDir().path);
+    await _throwIfCancelled();
     if (space.freeBytes < _minFreeBytes) {
       await _fail(EnvironmentError.insufficientDisk);
       return;
@@ -406,6 +420,7 @@ class EnvironmentInstaller implements EnvironmentManager {
         await _fail(EnvironmentError.network);
         return;
       }
+      await _throwIfCancelled();
       final origin = File('${archive.path}.url');
       if (await archive.exists() &&
           (!await origin.exists() ||
@@ -585,7 +600,10 @@ class EnvironmentInstaller implements EnvironmentManager {
   Future<Uri> _pickDownloadUri(RootfsSource source, String arch) async {
     final official = source.officialTarballUri(arch);
     try {
-      final probes = await speedTest.probe(source.tarballCandidates(arch));
+      final probes = await speedTest.probe(
+        source.tarballCandidates(arch),
+        cancel: _abortDownload?.future,
+      );
       return MirrorSpeedTest.pickFastest(probes, official: official);
     } catch (_) {
       return official;

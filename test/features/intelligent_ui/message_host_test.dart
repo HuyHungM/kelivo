@@ -78,11 +78,11 @@ ChatMessage message(
   return m;
 }
 
-void desktopTest(String description, WidgetTesterCallback callback) =>
+void mobileTest(String description, WidgetTesterCallback callback) =>
     testWidgets(
       description,
       callback,
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
 void main() {
@@ -137,7 +137,7 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
-  desktopTest(
+  mobileTest(
     'Web cards require original assistant authority and never load inline',
     (tester) async {
       const web = '```kelivo-web\n$genUiWebGallerySource```';
@@ -181,7 +181,7 @@ void main() {
       expect(UiWebController.createdNativeViews, before);
     },
   );
-  desktopTest(
+  mobileTest(
     'three Web and three native blocks remain visible with independent limits',
     (tester) async {
       tester.view.physicalSize = const Size(900, 2800);
@@ -211,7 +211,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'a cached closed Web fence waits for actual generation completion',
     (tester) async {
       const web = '```kelivo-web\n$genUiWebGallerySource```';
@@ -327,7 +327,7 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     );
   }
-  desktopTest(
+  mobileTest(
     'repository replacement rebinds a cached native block with the same child',
     (tester) async {
       driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -446,7 +446,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'trusted assistant works inside actual list; field pointer retains keyboard focus',
     (tester) async {
       await tester.pumpWidget(_MessageListHarness(messages: [message(fence)]));
@@ -479,7 +479,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'earlier closed block waits for actual host success; cancelled remains read only',
     (tester) async {
       final text = '$fence\n\nLater reply';
@@ -517,7 +517,7 @@ void main() {
     },
   );
   for (final role in ['user', 'tool', 'system', 'unknown']) {
-    desktopTest('$role source cannot acquire assistant authority', (
+    mobileTest('$role source cannot acquire assistant authority', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -528,7 +528,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
-  desktopTest(
+  mobileTest(
     'blockquote and open thinking never activate; literal tags stay in native source',
     (tester) async {
       for (final text in [
@@ -555,7 +555,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'fourth native block falls back and identical fences have independent owners',
     (tester) async {
       tester.view.physicalSize = const Size(900, 2600);
@@ -587,7 +587,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'paragraph regrouping and offscreen disposal preserve input owner',
     (tester) async {
       final native = message('Intro\n\n$fence\n\nTail');
@@ -641,7 +641,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'prefix append keeps native state; source replacement invalidates old authority',
     (tester) async {
       await tester.pumpWidget(
@@ -676,7 +676,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'a file boundary cannot close a native fence in the previous text run',
     (tester) async {
       await tester.pumpWidget(
@@ -703,7 +703,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest('no scope and identical nested renderer remain plain code', (
+  mobileTest('no scope and identical nested renderer remain plain code', (
     tester,
   ) async {
     final registry = UiRuntimeRegistry();
@@ -766,7 +766,7 @@ void main() {
     expect(find.byType(GenUiSurface), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
-  desktopTest(
+  mobileTest(
     'streaming header and forward references replace in place and stop their clock',
     (tester) async {
       Future<void> show(
@@ -818,7 +818,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'native development fixture is complete and its real button observes frozen Ask',
     (tester) async {
       final intents = <UiAskIntent>[];
@@ -852,7 +852,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'explicit More attachment freezes state; ordinary edits and Reset do not stage',
     (tester) async {
       final drafts = <UiDraftRequest>[];
@@ -893,7 +893,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'host repair stages diagnostics without an attachment or automatic send',
     (tester) async {
       final drafts = <UiDraftRequest>[];
@@ -920,7 +920,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'sent user chip is a readonly summary and marker-like text stays ordinary',
     (tester) async {
       final frozen = UiContextText(title: 'Parameters', body: 'Slope: 3.1');
@@ -956,7 +956,7 @@ void main() {
     'The UI was removed',
     '<think>\n\n$fence\n\n</think>',
   ]) {
-    desktopTest(
+    mobileTest(
       'removing original UI authority revokes its owner before restoring it: ${missing.substring(0, 12)}',
       (tester) async {
         await tester.pumpWidget(
@@ -991,7 +991,7 @@ void main() {
       },
     );
   }
-  desktopTest(
+  mobileTest(
     'streaming notifier owns current source while the parent row is an older checkpoint',
     (tester) async {
       final notifier = StreamingContentNotifier();
@@ -1043,7 +1043,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  desktopTest(
+  mobileTest(
     'search target reveals its original surface in the real message host',
     (tester) async {
       final navigation = UiSearchNavigation();

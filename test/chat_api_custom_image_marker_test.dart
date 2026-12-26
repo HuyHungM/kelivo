@@ -79,10 +79,7 @@ Future<Map<String, dynamic>> _sendAndCaptureRequestBody(
 
 Future<Map<String, dynamic>> _captureStreamingChatBody({String? host}) async {
   late Map<String, dynamic> requestBody;
-  final server = await HttpServer.bind(
-    host == null ? InternetAddress.loopbackIPv4 : InternetAddress.loopbackIPv6,
-    0,
-  );
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   addTearDown(() async {
     await server.close(force: true);
   });
@@ -122,6 +119,10 @@ Future<Map<String, dynamic>> _captureStreamingChatBody({String? host}) async {
       apiKey: 'test-key',
       baseUrl: baseUrl,
       providerType: ProviderKind.openai,
+      proxyEnabled: host != null,
+      proxyHost: host == null ? null : server.address.address,
+      proxyPort: host == null ? null : server.port.toString(),
+      proxyType: host == null ? null : 'http',
     ),
     modelId: 'gpt-4o',
     messages: const [
@@ -1077,7 +1078,12 @@ void main() {
             isA<UnsupportedError>().having(
               (error) => error.message,
               'message',
-              contains('Responses API does not support video input'),
+              contains(
+                uri.startsWith('http')
+                    ? 'Responses requires a local audio or video file.'
+                    : 'This connection does not support video_read. '
+                          'Use GPT-6.3 Astra with an OpenAI API key.',
+              ),
             ),
           ),
         );

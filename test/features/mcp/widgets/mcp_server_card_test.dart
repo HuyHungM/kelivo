@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:Kelivo/core/providers/mcp_provider.dart';
-import 'package:Kelivo/desktop/setting/mcp_pane.dart';
 import 'package:Kelivo/features/mcp/pages/mcp_page.dart';
 import 'package:Kelivo/features/mcp/widgets/mcp_server_avatar.dart';
 import 'package:Kelivo/features/mcp/widgets/mcp_server_card.dart';
@@ -117,11 +116,14 @@ void main() {
     semantics.dispose();
   });
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1280.0]) {
     for (final selected in [false, true]) {
       testWidgets(
-        'selection hides trailing controls desktop=$desktop selected=$selected',
+        'selection hides trailing controls width=$width selected=$selected',
         (tester) async {
+          tester.view.physicalSize = Size(width, 844);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
           final harness = await McpPresentationHarness.create();
           final semantics = tester.ensureSemantics();
 
@@ -135,7 +137,7 @@ void main() {
                   selectionMode: true,
                   selected: selected,
                   onTap: () => taps++,
-                  onEnabledChanged: desktop ? (_) {} : null,
+                  onEnabledChanged: (_) {},
                 ),
               ),
             ),
@@ -278,49 +280,43 @@ void main() {
     },
   );
 
-  testWidgets('desktop toggle updates enabled metadata without opening edit', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final harness = await McpPresentationHarness.create(count: 1);
-    await tester.pumpWidget(harness.app(const McpPage()));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(IosSwitch));
-    await tester.pumpAndSettle();
-    expect(harness.mcp.items.single.enabled, isFalse);
-    expect(find.byType(McpPage), findsOneWidget);
-    expect(
-      find.textContaining('Disabled · HTTP', findRichText: true),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('desktop pane retains reordering and the inline toggle', (
+  testWidgets('wide mobile page retains reordering and the editor toggle', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final harness = await McpPresentationHarness.create();
-    await tester.pumpWidget(
-      harness.app(const Scaffold(body: DesktopMcpPane())),
+    harness.mcp.items[0] = harness.mcp.items[0].copyWith(
+      url: 'https://mcp.example.test',
     );
+    await tester.pumpWidget(harness.app(const McpPage()));
     await tester.pumpAndSettle();
-    final first = find.byKey(const ValueKey('desktop-mcp-server-0'));
-    await tester.tap(
-      find.descendant(of: first, matching: find.byType(IosSwitch)),
-    );
+    final first = find.byKey(const ValueKey('mcp-server-0'));
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    final enabled = find.byType(IosSwitch).first;
+    expect(tester.widget<IosSwitch>(enabled).value, isTrue);
+    await tester.tap(enabled);
+    await tester.pump();
+    expect(tester.widget<IosSwitch>(enabled).value, isFalse);
+    await tester.tap(find.text('Save').hitTestable());
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
     await tester.pumpAndSettle();
     expect(harness.mcp.items.first.enabled, isFalse);
     final drag = await tester.startGesture(
       tester.getCenter(find.text('GitHub')),
     );
+    await tester.pump(const Duration(milliseconds: 600));
     await drag.moveBy(const Offset(0, 12));
     await tester.pump(const Duration(milliseconds: 250));
     await drag.moveTo(
-      tester.getBottomLeft(find.byKey(const ValueKey('desktop-mcp-server-2'))) +
+      tester.getBottomLeft(find.byKey(const ValueKey('mcp-server-2'))) +
           const Offset(120, 40),
     );
     await tester.pump(const Duration(milliseconds: 300));
@@ -332,7 +328,7 @@ void main() {
       'server-0',
     ]);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('large Chinese and English text can grow without overflow', (
     tester,

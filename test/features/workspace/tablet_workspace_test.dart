@@ -13,13 +13,12 @@ import 'package:Kelivo/core/services/chat/chat_service.dart';
 import 'package:Kelivo/core/services/sandbox/environment_manager.dart';
 import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 import 'package:Kelivo/features/workspace/pages/environment_page.dart';
-import 'package:Kelivo/features/workspace/pages/workspace_files_desktop_layout.dart';
+import 'package:Kelivo/features/workspace/pages/workspace_files_mobile_layout.dart';
 import 'package:Kelivo/features/workspace/pages/workspace_files_page.dart';
 import 'package:Kelivo/features/workspace/pages/workspace_settings_page.dart';
 import 'package:Kelivo/features/workspace/pages/workspaces_page.dart';
 import 'package:Kelivo/features/workspace/terminal/terminal_page.dart';
 import 'package:Kelivo/features/workspace/terminal/terminal_session_manager.dart';
-import 'package:Kelivo/features/workspace/widgets/desktop_workspaces_view.dart';
 import 'package:Kelivo/features/workspace/widgets/files/file_browser.dart';
 import 'package:Kelivo/features/workspace/widgets/workspace_section.dart';
 import 'package:Kelivo/features/workspace/workspace_navigation.dart';
@@ -215,11 +214,11 @@ void main() {
       tester.element(find.byType(WorkspaceSettingsPage)),
     )!;
     expect(find.text(l10n.workspaceEnvTitle), findsOneWidget);
-    expect(find.byType(DesktopWorkspacesView), findsNothing);
+    expect(find.byType(WorkspacesPane), findsOneWidget);
 
     tester.view.physicalSize = const Size(1366, 1024);
     await flushIo(tester);
-    expect(find.byType(DesktopWorkspacesView), findsOneWidget);
+    expect(find.byType(WorkspacesPane), findsOneWidget);
     expect(find.text(l10n.workspaceEnvTitle), findsOneWidget);
     expect(find.text(l10n.workspaceDesktopHostHint), findsNothing);
     await tester.tap(find.byType(IosNavRow).first);
@@ -253,7 +252,7 @@ void main() {
 
     tester.view.physicalSize = const Size(1024, 1366);
     await flushIo(tester);
-    expect(originalPane.mounted, isFalse);
+    expect(originalPane.mounted, isTrue);
     await confirmCreation(tester);
     await waitFor(tester, () => workspaces.workspaces.length == 2);
     expect(
@@ -296,7 +295,7 @@ void main() {
 
     tester.view.physicalSize = const Size(1024, 1366);
     await tester.pump();
-    expect(originalPane.mounted, isFalse);
+    expect(originalPane.mounted, isTrue);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(TaskProgressDialogCard), findsNothing);
@@ -344,7 +343,7 @@ void main() {
       harness(WorkspaceFilesPage(workspaceId: workspace.id)),
     );
     await flushIo(tester);
-    expect(find.byType(DesktopWorkspaceFiles), findsOneWidget);
+    expect(find.byType(WorkspaceFilesMobileLayout), findsOneWidget);
     await waitForFileBrowserOperation(
       tester,
       tester.state<FileBrowserState>(find.byType(FileBrowser)).refreshEntries(),
@@ -355,7 +354,9 @@ void main() {
     )!;
     expect(find.text(l10n.workspaceDeskReveal), findsNothing);
     expect(find.text(l10n.workspaceDeskOpenSystemTerminal), findsNothing);
-    await tester.tap(find.text(l10n.workspaceEntryTerminal));
+    await tester.tap(find.byKey(FileBrowser.moreKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(FileBrowser.terminalKey));
     for (var i = 0; i < 80 && sessions.sessions.isEmpty; i++) {
       await flushIo(tester);
     }
@@ -364,7 +365,6 @@ void main() {
     expect(sessions.sessions, hasLength(1));
     expect(runtime.lastPty, isNotNull);
     expect(runtime.lastCwd, '/workspace');
-    expect(runtime.lastSystemDir, isNull);
     expect(sessions.sessions.single.workspaceId, workspace.id);
 
     tester.view.physicalSize = const Size(1024, 1366);

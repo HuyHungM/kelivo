@@ -76,11 +76,8 @@ class MobileBackgroundCoordinator extends ChangeNotifier
   bool _initialized = false;
   bool _foreground = true;
   bool get isForeground => _foreground;
-  bool get supported =>
-      !kIsWeb &&
-      (platform == TargetPlatform.android || platform == TargetPlatform.iOS);
+  bool get supported => !kIsWeb && platform == TargetPlatform.android;
   String? Function()? visibleConversation;
-  Future<void> Function()? pauseSpeech;
   Future<void>? _tail;
   Timer? _updateTimer;
   int _revision = 0;
@@ -89,33 +86,6 @@ class MobileBackgroundCoordinator extends ChangeNotifier
   Set<String> get activeTaskIds => Set.unmodifiable(_tasks.keys);
 
   bool wasInterrupted(String id) => _tasks[id]?.interrupted == true;
-
-  /// Mobile posts its usual completion when the parent finishes its reply.
-  Future<void> notifyDesktopSubagentReport({
-    required String conversationId,
-    required String title,
-    required MobileBackgroundSettings settings,
-    required AppLocalizations l10n,
-  }) async {
-    if (kIsWeb ||
-        !const {
-          TargetPlatform.macOS,
-          TargetPlatform.windows,
-          TargetPlatform.linux,
-        }.contains(platform) ||
-        !settings.notificationsEnabled ||
-        (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-            visibleConversation?.call() == conversationId)) {
-      return;
-    }
-    await _notificationSender(
-      conversationId: conversationId,
-      title: settings.privacyMode || title.trim().isEmpty
-          ? l10n.backgroundTaskTitle
-          : title,
-      body: l10n.subagentReportReady,
-    );
-  }
 
   Future<void> initialize() async {
     if (!supported || _initialized) return;
@@ -140,6 +110,7 @@ class MobileBackgroundCoordinator extends ChangeNotifier
     Color? overlayProgressColor,
   }) async {
     await settings.loaded;
+    if (settings.isDisposed) return;
     await configure(
       settings.mobileBackground,
       l10n,
@@ -163,14 +134,7 @@ class MobileBackgroundCoordinator extends ChangeNotifier
     _l10n = l10n;
     _overlayProgressColor = progressColor;
     await initialize();
-    if (changed) {
-      if (platform == TargetPlatform.iOS &&
-          !_foreground &&
-          !settings.backgroundSpeechEnabled) {
-        await pauseSpeech?.call();
-      }
-      await _sync();
-    }
+    if (changed) await _sync();
   }
 
   Future<void> start({
@@ -384,33 +348,6 @@ class MobileBackgroundCoordinator extends ChangeNotifier
     }
   }
 
-  /// Await before a real audio source takes ownership; release in all terminal
-  /// paths. Native silent audio must never reconfigure an active recording.
-  final Set<String> _captureOwners = {};
-  bool get hasCaptureAudio => _captureOwners.isNotEmpty;
-
-  Future<void> setAudioOwner(String owner, bool active) async {
-    if (platform != TargetPlatform.iOS) return;
-    if (owner.startsWith('capture:')) {
-      if (active) {
-        _captureOwners.add(owner);
-        try {
-          await pauseSpeech?.call();
-        } catch (error) {
-          _recordError(error);
-        }
-      } else {
-        _captureOwners.remove(owner);
-      }
-    }
-    await _enqueue(() async {
-      await _channel.invokeMethod<void>('audioOwner', {
-        'owner': owner,
-        'active': active,
-      });
-    });
-  }
-
   Future<void> _handleNativeCall(MethodCall call) async {
     if (call.method == 'openConversation') {
       final id = call.arguments as String?;
@@ -430,9 +367,6 @@ class MobileBackgroundCoordinator extends ChangeNotifier
       for (final task in tasks) {
         unawaited(task.cancel().catchError(_recordError));
       }
-    } else if (call.method == 'pauseSpeech') {
-      final pause = pauseSpeech;
-      if (pause != null) unawaited(pause().catchError(_recordError));
     } else if (call.method == 'statusChanged') {
       unawaited(refreshStatus());
     }
@@ -447,11 +381,6 @@ class MobileBackgroundCoordinator extends ChangeNotifier
         state == AppLifecycleState.detached ||
         state == AppLifecycleState.hidden) {
       _foreground = false;
-      if (platform == TargetPlatform.iOS &&
-          !_settings.backgroundSpeechEnabled) {
-        final pause = pauseSpeech;
-        if (pause != null) unawaited(pause().catchError(_recordError));
-      }
     }
   }
 

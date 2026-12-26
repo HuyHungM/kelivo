@@ -1,5 +1,3 @@
-import 'package:Kelivo/desktop/desktop_settings_page.dart'
-    show DesktopProviderDetailPane;
 import 'package:Kelivo/features/provider/pages/provider_network_page.dart';
 import 'package:Kelivo/features/provider/pages/provider_custom_request_page.dart';
 import 'package:Kelivo/features/provider/widgets/oauth_connection_info.dart';
@@ -16,8 +14,13 @@ import 'dart:ui' as ui;
 import 'package:Kelivo/core/models/message_part.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/providers/assistant_provider.dart';
+import 'package:Kelivo/features/home/services/app_control_ui.dart';
 import 'package:Kelivo/features/provider/pages/oauth_provider_detail_page.dart';
+import 'package:Kelivo/features/provider/pages/provider_detail_page.dart';
+import 'package:Kelivo/features/provider/pages/providers_page.dart';
 import 'package:Kelivo/features/provider/widgets/add_provider_sheet.dart';
+import 'package:Kelivo/features/provider/widgets/import_provider_sheet.dart';
+import 'package:Kelivo/features/provider/widgets/share_provider_sheet.dart';
 import 'package:Kelivo/features/provider/widgets/oauth_account_card.dart';
 import 'package:Kelivo/features/provider/widgets/oauth_login_panel.dart';
 import 'package:Kelivo/features/provider/widgets/oauth_message_recovery.dart';
@@ -89,6 +92,85 @@ class _LoginChoiceService extends ProviderOAuthService {
   }
 }
 
+class _SavingNousSettings extends Fake implements SettingsProvider {
+  final save = Completer<void>();
+  @override
+  final providerConfigs = {
+    nousProviderId: ProviderConfig.defaultsFor(nousProviderId),
+  };
+  @override
+  bool hasPendingProviderAuth(String key) => !save.isCompleted;
+  @override
+  Future<void> setProviderConfig(String key, ProviderConfig config) async {
+    await save.future;
+    providerConfigs[key] = config;
+  }
+}
+
+class _NousLoginService extends ProviderOAuthService {
+  _NousLoginService()
+    : super(
+        clientFactory: (_) => MockClient(
+          (request) async => http.Response(
+            jsonEncode(
+              request.url.path.endsWith('/token')
+                  ? {
+                      'access_token': 'mock-access',
+                      'refresh_token': 'mock-refresh',
+                      'expires_in': 3600,
+                    }
+                  : {
+                      'device_code': 'test-device',
+                      'user_code': 'TEST-CODE',
+                      'verification_uri':
+                          'https://portal.nousresearch.com/device',
+                      'verification_uri_complete':
+                          'https://portal.nousresearch.com/device?user_code=TEST-CODE',
+                      'expires_in': 120,
+                      'interval': 10,
+                    },
+            ),
+            200,
+          ),
+        ),
+      );
+
+  bool? usedDeviceCode;
+  Uri? opened;
+  int syncs = 0;
+
+  @override
+  Future<void> syncModels(
+    String id, {
+    bool checkLatestCodexVersion = false,
+  }) async {
+    syncs++;
+  }
+
+  @override
+  Future<ProviderConfig> login({
+    required OAuthProvider provider,
+    required OAuthCancellation cancellation,
+    required void Function(OAuthLoginPrompt) onPrompt,
+    String? providerId,
+    bool deviceCode = true,
+    Future<bool> Function(Uri)? launcher,
+  }) {
+    usedDeviceCode = deviceCode;
+    return super.login(
+      provider: provider,
+      providerId: providerId,
+      cancellation: cancellation,
+      onPrompt: onPrompt,
+      deviceCode: deviceCode,
+      launcher: (uri) async {
+        opened = uri;
+        return true;
+      },
+    );
+  }
+}
+
 class _DetailService extends ProviderOAuthService {
   final usage = ProviderUsageSnapshot(
     windows: const [
@@ -111,6 +193,20 @@ class _DetailService extends ProviderOAuthService {
     syncCalls++;
     await syncGate?.future;
   }
+}
+
+class _SavingLoginService extends _DetailService {
+  var save = Completer<ProviderConfig>();
+
+  @override
+  Future<ProviderConfig> login({
+    required OAuthProvider provider,
+    required OAuthCancellation cancellation,
+    required void Function(OAuthLoginPrompt) onPrompt,
+    String? providerId,
+    bool deviceCode = true,
+    Future<bool> Function(Uri)? launcher,
+  }) => save.future;
 }
 
 class _ClaudeLoginService extends _DetailService {
@@ -370,7 +466,7 @@ void main() {
   );
 
   testWidgets(
-    'account login is the fourth add tab and offers all four providers',
+    'account login is the fourth add tab and offers all five providers',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -408,13 +504,97 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Log in'), findsNWidgets(4));
+      expect(find.text('Nous Research'), findsOneWidget);
+      expect(find.text('Hermes'), findsOneWidget);
+      expect(find.text('Log in'), findsNWidgets(5));
       expect(find.text('Use device code'), findsNothing);
       expect(find.text('API Key'), findsNothing);
       expect(tester.takeException(), isNull);
       await snapshot(tester, key, 'oauth-add-accounts');
     },
   );
+
+  testWidgets(
+    'Nous opens the complete device URL and shows the manual URL and code',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final service = _NousLoginService()..bind(settings);
+      addTearDown(service.dispose);
+      await tester.pumpWidget(
+        app(OAuthLoginPanel(provider: OAuthProvider.nous, service: service)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Log in'));
+      await tester.pumpAndSettle();
+      expect(service.usedDeviceCode, isTrue);
+      expect(
+        service.opened.toString(),
+        'https://portal.nousresearch.com/device?user_code=TEST-CODE',
+      );
+      expect(
+        find.text('https://portal.nousresearch.com/device'),
+        findsOneWidget,
+      );
+      expect(find.text('TEST-CODE'), findsOneWidget);
+      expect(find.text('Open authorization page'), findsOneWidget);
+      expect(find.text('Use device code'), findsNothing);
+      await tester.tap(find.text('Cancel authorization'));
+      await tester.pumpAndSettle();
+      expect(find.text('TEST-CODE'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final fail in [false, true]) {
+    testWidgets(
+      'Nous stops offering cancel once the grant save starts, failed=$fail',
+      (tester) async {
+        final paused = _SavingNousSettings();
+        final service = _NousLoginService()..bind(paused);
+        addTearDown(service.dispose);
+        final connected = <String>[];
+        await tester.pumpWidget(
+          app(
+            OAuthLoginPanel(
+              provider: OAuthProvider.nous,
+              providerId: nousProviderId,
+              service: service,
+              onConnected: (config) => connected.add(config.id),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final l = AppLocalizations.of(
+          tester.element(find.byType(OAuthLoginPanel)),
+        )!;
+        await tester.tap(find.text(l.oauthRelogin));
+        await tester.pumpAndSettle();
+        expect(find.text(l.oauthCancel), findsOneWidget);
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pump();
+        expect(find.text(l.oauthCancel), findsNothing);
+        expect(find.text(l.oauthSaving), findsOneWidget);
+        expect(find.text('TEST-CODE'), findsNothing);
+        expect(connected, isEmpty);
+        expect(service.syncs, 0);
+        if (fail) {
+          paused.save.completeError(StateError('save failed'));
+        } else {
+          paused.save.complete();
+        }
+        await tester.pumpAndSettle();
+        expect(find.text(l.oauthSaving), findsNothing);
+        expect(
+          find.text(fail ? l.oauthNetworkError : l.oauthConnected),
+          findsOneWidget,
+        );
+        expect(connected, fail ? isEmpty : [nousProviderId]);
+        expect(service.syncs, fail ? 0 : 1);
+      },
+    );
+  }
 
   for (final brightness in Brightness.values) {
     testWidgets(
@@ -578,6 +758,239 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final outcome in ['success', 'rollback', 'late rollback']) {
+    testWidgets('Nous first login waits for the save: $outcome', (
+      tester,
+    ) async {
+      const id = 'Nous Research';
+      final service = _SavingLoginService();
+      addTearDown(service.dispose);
+      await tester.pumpWidget(
+        app(OAuthProviderDetailPage(providerId: id, service: service)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Log in again'));
+      // Publish the optimistic settings snapshot while login awaits persistence.
+      final before = settings.getProviderConfig(id);
+      final connected = before.copyWith(
+        oauthCredentials: ProviderOAuthCredentials(
+          accessToken: 'test-access',
+          refreshToken: 'test-refresh',
+          expiresAt: DateTime.utc(2100),
+          sessionId: 'test-session',
+        ),
+      );
+      await tester.runAsync(() => settings.setProviderConfig(id, connected));
+      await tester.pumpAndSettle();
+      expect(settings.getProviderConfig(id).oauthCredentials, isNotNull);
+      expect(service.syncCalls, 0);
+      expect(find.byType(OAuthLoginPanel), findsOneWidget);
+      final l = AppLocalizations.of(
+        tester.element(find.byType(OAuthProviderDetailPage)),
+      )!;
+      if (outcome == 'success') {
+        service.save.complete(connected);
+      } else {
+        if (outcome == 'rollback') {
+          await tester.runAsync(() => settings.setProviderConfig(id, before));
+        }
+        service.save.completeError(StateError('save failed'));
+        if (outcome == 'late rollback') {
+          // Another provider write can keep the optimistic credentials visible.
+          await tester.pumpAndSettle();
+          expect(settings.getProviderConfig(id).oauthCredentials, isNotNull);
+          expect(find.text(l.oauthNetworkError), findsOneWidget);
+          expect(find.byType(OAuthAccountCard), findsNothing);
+          expect(service.syncCalls, 0);
+          await tester.runAsync(() => settings.setProviderConfig(id, before));
+        }
+      }
+      await tester.pumpAndSettle();
+      if (outcome == 'success') {
+        expect(service.syncCalls, 1);
+        expect(find.byType(OAuthAccountCard), findsOneWidget);
+      } else {
+        expect(settings.getProviderConfig(id).oauthCredentials, isNull);
+        expect(service.syncCalls, 0);
+        expect(find.text(l.oauthNetworkError), findsOneWidget);
+      }
+      if (outcome == 'late rollback') {
+        service.save = Completer<ProviderConfig>();
+        await tester.tap(find.text(l.oauthRelogin));
+        await tester.pump();
+        expect(find.text(l.oauthNetworkError), findsNothing);
+        await tester.runAsync(() => settings.setProviderConfig(id, connected));
+        service.save.complete(connected);
+        await tester.pumpAndSettle();
+        expect(service.syncCalls, 1);
+        expect(find.byType(OAuthAccountCard), findsOneWidget);
+      }
+    });
+  }
+
+  testWidgets(
+    'Nous app-control navigation opens the OAuth page, including old key actions',
+    (tester) async {
+      await tester.pumpWidget(app(const Text('home')));
+      openAppControlPage(
+        tester.element(find.text('home')),
+        'providers',
+        providerId: 'Nous Research',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(OAuthProviderDetailPage), findsOneWidget);
+      expect(find.byType(ProviderDetailPage), findsNothing);
+      expect(find.text('Log in again'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Nous conflicts offer neither API key nor OAuth login via provider settings',
+    (tester) async {
+      for (final (id, config) in [
+        ('Nous Research', ProviderConfig.defaultsFor('OpenAI Custom')),
+        ('OpenCode Free', ProviderConfig.defaultsFor('Nous Research')),
+      ]) {
+        await tester.runAsync(
+          () => settings.setProviderConfig(
+            id,
+            config.copyWith(id: id, name: id, enabled: true),
+          ),
+        );
+        await tester.pumpWidget(app(const ProvidersPage()));
+        await tester.pumpAndSettle();
+        final row = find
+            .ancestor(of: find.text(id).first, matching: find.byType(Row))
+            .first;
+        expect(
+          find.descendant(of: row, matching: find.text('ON')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(id).first);
+        await tester.pumpAndSettle();
+        expect(find.byType(ProviderDetailPage), findsNothing);
+        expect(find.byType(OAuthLoginPanel), findsNothing);
+        expect(find.text('API Key'), findsNothing);
+        expect(find.byType(IosSwitch), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
+
+  testWidgets(
+    'Nous conflict can only be disabled on Android and clears its own selections',
+    (tester) async {
+      const id = 'Nous Research';
+      final account = ProviderConfig.defaultsFor(
+        id,
+      ).copyWith(id: 'oauth_nous_saved', enabled: true, models: ['hermes']);
+      final assistants = (await tester.runAsync(() async {
+        await settings.setProviderConfig(account.id, account);
+        await settings.setProviderConfig(id, account);
+        await settings.setCurrentModel(id, 'hermes');
+        final provider = AssistantProvider(
+          preferences: createBusinessTestPreferences(),
+        );
+        await provider.loaded;
+        final aid = await provider.addAssistant(name: 'Assistant');
+        await provider.updateAssistant(
+          provider
+              .getById(aid)!
+              .copyWith(chatModelProvider: id, chatModelId: 'hermes'),
+        );
+        return provider;
+      }))!;
+      addTearDown(assistants.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: assistants,
+          child: app(
+            const OAuthMessageRecovery(
+              error: ProviderAuthErrorPart(providerId: id),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Log in again'), findsNothing);
+      await tester.tap(find.text('View account details'));
+      await tester.pumpAndSettle();
+      final toggle = find.byType(IosSwitch);
+      expect(find.byType(OAuthLoginPanel), findsNothing);
+      expect(find.byType(OAuthAccountCard), findsNothing);
+      expect(find.byType(OAuthConnectionInfo), findsNothing);
+      expect(find.byType(EditableText), findsNothing);
+      expect(tester.widget<IosSwitch>(toggle).value, isTrue);
+      await tester.runAsync(() async {
+        final cleared = Completer<void>();
+        void onCleared() {
+          if (!cleared.isCompleted &&
+              !assistants.assistants.any((a) => a.chatModelProvider == id)) {
+            cleared.complete();
+          }
+        }
+
+        assistants.addListener(onCleared);
+        try {
+          await tester.tap(toggle);
+          await cleared.future.timeout(const Duration(seconds: 5));
+        } finally {
+          assistants.removeListener(onCleared);
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(settings.currentModelKey, isNull);
+      expect(settings.getProviderConfig(id).enabled, isFalse);
+      expect(settings.getProviderConfig(id).models, ['hermes']);
+      expect(settings.getProviderConfig(account.id).toJson(), account.toJson());
+      expect(tester.widget<IosSwitch>(toggle).value, isFalse);
+      expect(tester.widget<IosSwitch>(toggle).onChanged, isNull);
+      expect(find.byType(OAuthLoginPanel), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Nous share import rejects an incompatible ID before assigning a new ID',
+    (tester) async {
+      await tester.pumpWidget(app(const Text('home')));
+      final context = tester.element(find.text('home'));
+      final nous = ProviderConfig.defaultsFor('Nous Research');
+      final conflict = encodeProviderConfig(nous.copyWith(id: 'OpenCode Free'));
+      await tester.runAsync(
+        () => expectLater(
+          importProvidersFromText(context, conflict),
+          throwsFormatException,
+        ),
+      );
+      final added = await tester.runAsync(
+        () => importProvidersFromText(context, encodeProviderConfig(nous)),
+      );
+      expect(added!.single, startsWith('oauth_nous_'));
+      expect(
+        settings.getProviderConfig(added.single).oauthProvider,
+        OAuthProvider.nous,
+      );
+    },
+  );
+
+  testWidgets(
+    'Nous connection details show only the validated, read-only endpoint',
+    (tester) async {
+      final config = settings.getProviderConfig('Nous Research');
+      const welcome = 'https://welcome-api.nousresearch.com/v1';
+      for (final (saved, displayed) in [
+        ('$welcome/', welcome),
+        ('https://other.example/v1', OAuthProvider.nous.baseUrl),
+      ]) {
+        await tester.pumpWidget(
+          app(OAuthConnectionInfo(config: config.copyWith(baseUrl: saved))),
+        );
+        expect(find.text(displayed), findsOneWidget);
+        expect(find.byType(EditableText), findsNothing);
+      }
+    },
+  );
+
   testWidgets(
     'OAuth detail is separate from API key forms and reveals a copyable endpoint',
     (tester) async {
@@ -621,11 +1034,9 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
-    testWidgets('connected account detail layout desktop=$desktop', (
-      tester,
-    ) async {
-      tester.view.physicalSize = desktop
+  for (final wide in [false]) {
+    testWidgets('connected account detail layout wide=$wide', (tester) async {
+      tester.view.physicalSize = wide
           ? const Size(800, 760)
           : const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -670,7 +1081,6 @@ void main() {
             key: key,
             child: OAuthProviderDetailPage(
               providerId: cfg.id,
-              embedded: desktop,
               service: service,
             ),
           ),
@@ -684,7 +1094,7 @@ void main() {
       await snapshot(
         tester,
         key,
-        desktop ? 'oauth-desktop-detail' : 'oauth-mobile-detail',
+        wide ? 'oauth-wide-detail' : 'oauth-mobile-detail',
       );
     });
   }
@@ -724,14 +1134,15 @@ void main() {
     return config;
   }
 
-  for (final desktop in [false, true]) {
-    testWidgets('OAuth model switches retain the catalog desktop=$desktop', (
+  for (final (label, width, scale) in [
+    ('phone', 390.0, 1.0),
+    ('tablet', 1400.0, 2.0),
+  ]) {
+    testWidgets('OAuth model switches retain the catalog on Android $label', (
       tester,
     ) async {
-      tester.view.physicalSize = desktop
-          ? const Size(760, 900)
-          : const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width * scale, 844 * scale);
+      tester.view.devicePixelRatio = scale;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final config = (await connectedDetail(tester)).copyWith(
@@ -778,7 +1189,6 @@ void main() {
             key: key,
             child: OAuthProviderDetailPage(
               providerId: config.id,
-              embedded: desktop,
               service: service,
             ),
           ),
@@ -817,11 +1227,7 @@ void main() {
       expect(find.text('gpt-6-sol'), findsOneWidget);
       expect(find.text('1/2'), findsOneWidget);
       expect(tester.widget<IosSwitch>(toggle).value, isFalse);
-      await snapshot(
-        tester,
-        key,
-        'oauth-model-selection-${desktop ? 'desktop' : 'mobile'}',
-      );
+      await snapshot(tester, key, 'oauth-model-selection-$label');
 
       // Reopening the real detail page must still expose the disabled model.
       await tester.pumpWidget(app(const SizedBox()));
@@ -841,120 +1247,6 @@ void main() {
   }
 
   for (final brightness in Brightness.values) {
-    testWidgets(
-      'desktop OAuth uses shared provider settings and model styling ${brightness.name}',
-      (tester) async {
-        tester.view.physicalSize = const Size(760, 900);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        final config = await connectedDetail(tester);
-        final service = _DetailService();
-        addTearDown(service.dispose);
-        final key = GlobalKey();
-        await tester.pumpWidget(
-          RepaintBoundary(
-            key: key,
-            child: app(
-              OAuthProviderDetailPage(
-                providerId: config.id,
-                embedded: true,
-                service: service,
-              ),
-              brightness: brightness,
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        final l = AppLocalizations.of(
-          tester.element(find.byType(OAuthProviderDetailPage)),
-        )!;
-        expect(find.byType(DesktopProviderDetailPane), findsOneWidget);
-        expect(find.text(l.addProviderSheetEnabledLabel), findsNothing);
-        expect(find.byType(IosSwitch), findsNWidgets(3));
-        expect(
-          tester.getTopLeft(find.byType(IosSwitch).first).dy,
-          lessThan(36),
-        );
-        await tester.runAsync(() => tester.tap(find.byType(IosSwitch).first));
-        await tester.pumpAndSettle();
-        expect(settings.providerConfigs[config.id]!.enabled, false);
-        expect(
-          settings.providerConfigs[config.id]!.oauthCredentials!.sessionId,
-          'session',
-        );
-        await tester.runAsync(() => tester.tap(find.byType(IosSwitch).first));
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<Text>(find.text('Grok').first).style!.fontSize,
-          14,
-        );
-        expect(find.text(l.oauthSyncModels), findsOneWidget);
-        expect(find.byKey(const ValueKey('search-icon')), findsNothing);
-        expect(
-          find.byTooltip(l.providerDetailPageMultiSelectButton),
-          findsNothing,
-        );
-        expect(
-          find.byTooltip(l.providerDetailPageAddNewModelButton),
-          findsNothing,
-        );
-        expect(find.byIcon(LucideIcons.minus), findsNothing);
-        expect(find.text(l.providerDetailPageNetworkTab), findsNothing);
-        expect(find.byType(OAuthConnectionInfo), findsNothing);
-        await snapshot(tester, key, 'oauth-desktop-unified-${brightness.name}');
-        await tester.tap(
-          find.byKey(ValueKey('desktop-provider-settings-${config.id}')),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('desktop-provider-settings-dialog')),
-          findsOneWidget,
-        );
-        expect(find.byType(OAuthConnectionInfo), findsOneWidget);
-        expect(find.text(config.oauthProvider!.baseUrl), findsOneWidget);
-        expect(find.text(l.providerDetailPageProviderTypeTitle), findsNothing);
-        expect(find.text(l.providerDetailPageMultiKeyModeTitle), findsNothing);
-        expect(find.text('access-secret'), findsNothing);
-        await snapshot(
-          tester,
-          key,
-          'oauth-desktop-settings-${brightness.name}',
-        );
-        // Saving settings while a token rotates must keep the latest credentials and catalog metadata.
-        final rotated = config.oauthCredentials!.copyWith(
-          accessToken: 'rotated-access',
-        );
-        await tester.runAsync(
-          () => settings.setProviderConfig(
-            config.id,
-            settings.providerConfigs[config.id]!.copyWith(
-              oauthCredentials: rotated,
-            ),
-          ),
-        );
-        await tester.pump();
-        final port = find.byKey(
-          const ValueKey('desktop-provider-proxy-port-field'),
-        );
-        await tester.ensureVisible(port);
-        await tester.enterText(port, '7890');
-        await tester.pumpAndSettle();
-        final value = find.byKey(
-          const ValueKey('provider-custom-header-value-0'),
-        );
-        await tester.ensureVisible(value);
-        await tester.enterText(value, 'updated');
-        await tester.pumpAndSettle();
-        final saved = settings.providerConfigs[config.id]!;
-        expect(saved.proxyPort, '7890');
-        expect(saved.customHeaders.single['value'], 'updated');
-        expect(saved.oauthCredentials!.accessToken, 'rotated-access');
-        expect(saved.modelOverrides, config.modelOverrides);
-        expect(tester.takeException(), isNull);
-      },
-    );
-
     testWidgets(
       'mobile OAuth opens network and custom request pages through More ${brightness.name}',
       (tester) async {
@@ -1044,12 +1336,12 @@ void main() {
     );
   }
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false]) {
     testWidgets(
-      'OAuth sync action cannot start overlapping requests desktop=$desktop',
+      'OAuth sync action cannot start overlapping requests wide=$wide',
       (tester) async {
-        tester.view.physicalSize = desktop
-            ? const Size(760, 900)
+        tester.view.physicalSize = wide
+            ? const Size(1280, 900)
             : const Size(390, 844);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -1058,28 +1350,15 @@ void main() {
         final service = _DetailService()..syncGate = Completer<void>();
         addTearDown(service.dispose);
         await tester.pumpWidget(
-          app(
-            OAuthProviderDetailPage(
-              providerId: config.id,
-              embedded: desktop,
-              service: service,
-            ),
-          ),
+          app(OAuthProviderDetailPage(providerId: config.id, service: service)),
         );
         await tester.pumpAndSettle();
-        final l = AppLocalizations.of(
-          tester.element(find.byType(OAuthProviderDetailPage)),
-        )!;
-        final sync = desktop
-            ? find.text(l.oauthSyncModels)
-            : find.byKey(const ValueKey('oauth-sync-models'));
+        final sync = find.byKey(const ValueKey('oauth-sync-models'));
         await tester.ensureVisible(sync);
         await tester.tap(sync);
         await tester.pump();
         expect(service.syncCalls, 1);
-        final pending = desktop
-            ? find.text(l.oauthSyncing)
-            : find.byKey(const ValueKey('oauth-sync-models'));
+        final pending = find.byKey(const ValueKey('oauth-sync-models'));
         await tester.tap(pending);
         await tester.pump();
         expect(service.syncCalls, 1);
@@ -1093,10 +1372,10 @@ void main() {
 
   Future<void> openModelEditor(
     WidgetTester tester, {
-    required bool desktop,
+    required bool wide,
     required Map<String, dynamic> metadata,
   }) async {
-    tester.view.physicalSize = desktop
+    tester.view.physicalSize = wide
         ? const Size(1280, 900)
         : const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -1122,7 +1401,7 @@ void main() {
     );
     await tester.runAsync(() => settings.setProviderConfig(config.id, config));
     await tester.pumpWidget(
-      app(OAuthProviderDetailPage(providerId: config.id, embedded: desktop)),
+      app(OAuthProviderDetailPage(providerId: config.id)),
     );
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
@@ -1132,25 +1411,16 @@ void main() {
     );
     await tester.tap(find.text('Synced Kimi'));
     await tester.pumpAndSettle();
-    if (desktop) {
-      expect(find.text('Confirm'), findsOneWidget);
-      expect(find.byType(BottomSheet), findsNothing);
-    } else {
-      expect(find.byKey(const ValueKey('model-spec-save')), findsOneWidget);
-      expect(find.byType(BottomSheet), findsNothing);
-    }
+    expect(find.byKey(const ValueKey('model-spec-save')), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
     expect(tester.takeException(), isNull);
   }
 
   Future<void> confirmModelEditor(
     WidgetTester tester, {
-    required bool desktop,
+    required bool wide,
   }) async {
-    await tester.tap(
-      desktop
-          ? find.text('Confirm')
-          : find.byKey(const ValueKey('model-spec-save')),
-    );
+    await tester.tap(find.byKey(const ValueKey('model-spec-save')));
     await tester.pumpAndSettle();
   }
 
@@ -1178,13 +1448,13 @@ void main() {
     }
   }
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false]) {
     for (final metadata in [anthropicMetadata, openaiMetadata]) {
       testWidgets(
-        'model Confirm preserves ${metadata['oauthProtocol']} OAuth metadata desktop=$desktop',
+        'model Confirm preserves ${metadata['oauthProtocol']} OAuth metadata wide=$wide',
         (tester) async {
-          await openModelEditor(tester, desktop: desktop, metadata: metadata);
-          await confirmModelEditor(tester, desktop: desktop);
+          await openModelEditor(tester, wide: wide, metadata: metadata);
+          await confirmModelEditor(tester, wide: wide);
 
           final config = settings.providerConfigs['oauth-test']!;
           final saved = config.modelOverrides['kimi-test-alias'] as Map;
@@ -1199,13 +1469,9 @@ void main() {
     }
 
     testWidgets(
-      'model edits preserve metadata refreshed while the editor is open desktop=$desktop',
+      'model edits preserve metadata refreshed while the editor is open wide=$wide',
       (tester) async {
-        await openModelEditor(
-          tester,
-          desktop: desktop,
-          metadata: anthropicMetadata,
-        );
+        await openModelEditor(tester, wide: wide, metadata: anthropicMetadata);
         await tester.enterText(find.byType(TextField).at(1), 'My Kimi');
         final current = settings.providerConfigs['oauth-test']!;
         await tester.runAsync(
@@ -1223,7 +1489,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await confirmModelEditor(tester, desktop: desktop);
+        await confirmModelEditor(tester, wide: wide);
 
         final saved =
             settings
@@ -1237,17 +1503,13 @@ void main() {
     );
 
     testWidgets(
-      'model type edits still clear chat fields while preserving OAuth metadata desktop=$desktop',
+      'model type edits still clear chat fields while preserving OAuth metadata wide=$wide',
       (tester) async {
-        await openModelEditor(
-          tester,
-          desktop: desktop,
-          metadata: openaiMetadata,
-        );
+        await openModelEditor(tester, wide: wide, metadata: openaiMetadata);
         await tester.ensureVisible(find.text('Embedding'));
         await tester.tap(find.text('Embedding'));
         await tester.pumpAndSettle();
-        await confirmModelEditor(tester, desktop: desktop);
+        await confirmModelEditor(tester, wide: wide);
 
         final saved =
             settings
@@ -1264,12 +1526,12 @@ void main() {
     );
   }
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false]) {
     for (final brightness in Brightness.values) {
       testWidgets(
-        'Claude OAuth TTL saves through the real detail page desktop=$desktop theme=${brightness.name}',
+        'Claude OAuth TTL saves through the real detail page wide=$wide theme=${brightness.name}',
         (tester) async {
-          tester.view.physicalSize = desktop
+          tester.view.physicalSize = wide
               ? const Size(1280, 900)
               : const Size(390, 844);
           tester.view.devicePixelRatio = 1;
@@ -1295,7 +1557,6 @@ void main() {
                 key: key,
                 child: OAuthProviderDetailPage(
                   providerId: config.id,
-                  embedded: desktop,
                   service: _DetailService(),
                 ),
               ),
@@ -1308,10 +1569,6 @@ void main() {
           await tester.ensureVisible(
             find.descendant(of: controls, matching: find.text('1 hour')),
           );
-          if (desktop) {
-            await tester.tap(find.text('1 hour'));
-            await tester.pumpAndSettle();
-          }
           await tester.tap(find.text('5 min'));
           await tester.pumpAndSettle();
           expect(
@@ -1322,7 +1579,7 @@ void main() {
           await snapshot(
             tester,
             key,
-            'claude-cache-${desktop ? 'desktop' : 'mobile'}-${brightness.name}',
+            'claude-cache-${wide ? 'wide' : 'mobile'}-${brightness.name}',
           );
           final toggle = find.descendant(
             of: controls,

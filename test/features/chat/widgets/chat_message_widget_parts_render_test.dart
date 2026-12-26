@@ -1,6 +1,5 @@
 import 'dart:convert';
-import 'dart:ui' show PointerDeviceKind;
-import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
+
 import 'package:Kelivo/core/models/chat_input_data.dart';
 import 'package:Kelivo/core/models/conversation.dart';
 import 'package:Kelivo/core/providers/assistant_provider.dart';
@@ -24,7 +23,6 @@ import 'package:Kelivo/core/models/message_part.dart';
 import 'package:Kelivo/core/models/message_part_snapshot.dart';
 import 'package:Kelivo/core/models/token_usage.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/desktop/widgets/desktop_pane_surface.dart';
 import 'package:Kelivo/theme/palettes.dart';
 import 'package:Kelivo/core/providers/tts_provider.dart';
 import 'package:Kelivo/features/chat/pages/image_viewer_page.dart';
@@ -36,7 +34,6 @@ import '../../../support/markdown_backdrop_host.dart';
 import 'package:Kelivo/features/chat/services/conversation_find_service.dart';
 import 'package:Kelivo/shared/markdown/markdown_with_code_highlight.dart';
 import 'package:Kelivo/shared/widgets/app_selection_area.dart';
-import 'package:Kelivo/shared/widgets/app_text_selection_toolbar.dart';
 import 'package:Kelivo/features/chat/widgets/quote_source_anchor.dart';
 import 'package:markstream/markstream.dart' show MarkstreamSelectionScope;
 import 'package:Kelivo/features/chat/widgets/timeline_projection.dart';
@@ -422,7 +419,7 @@ void main() {
       expect(tester.takeException(), isNull);
       chat.dispose();
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
   testWidgets(
     'a partial message cache never replaces the original subtask brief or its attachments',
@@ -493,10 +490,11 @@ void main() {
               ),
             ],
             child: const MarkdownWallpaperTestHost(
-              child: DesktopPaneSurface(
+              child: ColoredBox(
+                color: Colors.white,
                 child: SizedBox(
                   width: 340,
-                  child: SubagentDetail(childId: 'child', panel: true),
+                  child: SubagentDetail(childId: 'child'),
                 ),
               ),
             ),
@@ -520,35 +518,11 @@ void main() {
         tester.widget<Text>(complete).style?.fontFamily,
         'Configured app font',
       );
-      final area = find.ancestor(
-        of: complete,
-        matching: find.byType(SelectionArea),
-      );
-      final region = tester.state<SelectableRegionState>(
-        find.descendant(of: area, matching: find.byType(SelectableRegion)),
-      );
-      region.selectAll(SelectionChangedCause.toolbar);
-      await tester.tapAt(
-        tester.getTopLeft(complete) + const Offset(12, 9),
-        kind: PointerDeviceKind.mouse,
-        buttons: kSecondaryMouseButton,
-      );
-      await tester.pumpAndSettle();
-      final menu = find.byType(AppTextSelectionToolbar);
-      expect(menu, findsOneWidget);
-      final copy = find.descendant(of: menu, matching: find.text('Copy'));
-      expect(
-        tester.widget<Text>(copy).style?.fontFamily,
-        'Configured app font',
-      );
-      region.clearSelection();
-      region.hideToolbar();
-      await tester.pumpAndSettle();
       await tester.tap(find.text(l.subagentBrief));
       await tester.pumpAndSettle();
       expect(complete, findsNothing);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(
@@ -689,19 +663,23 @@ void main() {
       expect(picked, 'general');
     },
   );
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     testWidgets(
-      'subagent reply composer edits multiple lines and only submits a nonempty draft: desktop=$desktop',
+      'subagent reply composer edits multiple lines and only submits a nonempty draft: wide=$wide',
       (tester) async {
         final draft = TextEditingController();
         addTearDown(draft.dispose);
         final sent = <String>[];
+        final settings = SettingsProvider(createBusinessTestPreferences());
+        await settings.loaded;
+        if (wide) await settings.setEnterToSendOnMobile(true);
         await tester.pumpWidget(
           _buildHarness(
+            settings: settings,
             child: Align(
               alignment: Alignment.bottomCenter,
               child: SizedBox(
-                width: desktop ? 420 : 320,
+                width: wide ? 420 : 320,
                 child: SubagentReplyComposer(
                   controller: draft,
                   child: Conversation(id: 'child', title: 'Task'),
@@ -723,7 +701,7 @@ void main() {
         final field = find.byType(EditableText);
         await tester.tap(field);
         await tester.enterText(field, 'First line');
-        if (desktop) {
+        if (wide) {
           await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
@@ -732,7 +710,7 @@ void main() {
         }
         await tester.enterText(field, 'First line\nSecond line');
         await tester.pump();
-        if (desktop) {
+        if (wide) {
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         } else {
           await tester.tap(find.byTooltip(l.subagentSend));
@@ -742,9 +720,7 @@ void main() {
         expect(draft.text, isEmpty);
         expect(tester.takeException(), isNull);
       },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
-      ),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 

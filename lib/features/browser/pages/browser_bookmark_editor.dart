@@ -5,7 +5,6 @@ import '../widgets/browser_text_field.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../models/browser_models.dart';
 import '../browser_management_route.dart';
 import '../widgets/browser_surface_controls.dart';
@@ -14,39 +13,20 @@ import 'package:Kelivo/theme/app_font_weights.dart';
 
 typedef BrowserBookmarkEdit = ({String title, String url});
 
-/// Mobile editing is a normal full-page route; desktop retains a compact form
-/// dialog. [favicon] is a presentation slot for the browser's cached site icon.
+/// Opens the full-page editor. [favicon] is the browser's cached site icon.
 Future<BrowserBookmarkEdit?> showBrowserBookmarkEditor(
   BuildContext context, {
   required BrowserBookmark bookmark,
   Widget? favicon,
 }) {
-  final desktop =
-      ResponsiveHelper.isDesktop(context) ||
-      switch (Theme.of(context).platform) {
-        TargetPlatform.macOS ||
-        TargetPlatform.windows ||
-        TargetPlatform.linux => true,
-        _ => false,
-      };
-  final editor = BrowserBookmarkEditor(
-    bookmark: bookmark,
-    favicon: favicon,
-    fullPage: !desktop,
-  );
-  if (desktop) {
-    return showBrowserDialog<BrowserBookmarkEdit>(
-      context,
-      maxWidth: 460,
-      child: editor,
-    );
-  }
   final navigator = Navigator.of(context);
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
   return navigator.push<BrowserBookmarkEdit>(
     browserManagementRoute(
       context: context,
-      builder: (_) => themes.wrap(editor),
+      builder: (_) => themes.wrap(
+        BrowserBookmarkEditor(bookmark: bookmark, favicon: favicon),
+      ),
     ),
   );
 }
@@ -56,11 +36,9 @@ class BrowserBookmarkEditor extends StatefulWidget {
     super.key,
     required this.bookmark,
     this.favicon,
-    this.fullPage = true,
   });
   final BrowserBookmark bookmark;
   final Widget? favicon;
-  final bool fullPage;
   @override
   State<BrowserBookmarkEditor> createState() => _BrowserBookmarkEditorState();
 }
@@ -93,20 +71,17 @@ class _BrowserBookmarkEditorState extends State<BrowserBookmarkEditor> {
     ));
   }
 
-  Widget _saveButton(BuildContext context, {bool mobile = false}) =>
-      BrowserTextButton(
-        onPressed: _save,
-        filled: !mobile,
-        backgroundColor: mobile ? Theme.of(context).colorScheme.primary : null,
-        foregroundColor: mobile
-            ? Theme.of(context).colorScheme.onPrimary
-            : null,
-        child: Text(
-          AppLocalizations.of(context)!.browserSave,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      );
+  Widget _saveButton(BuildContext context) => BrowserTextButton(
+    onPressed: _save,
+    filled: false,
+    backgroundColor: Theme.of(context).colorScheme.primary,
+    foregroundColor: Theme.of(context).colorScheme.onPrimary,
+    child: Text(
+      AppLocalizations.of(context)!.browserSave,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+  );
 
   Widget _header(BuildContext context) {
     final l = AppLocalizations.of(context)!;
@@ -147,10 +122,7 @@ class _BrowserBookmarkEditorState extends State<BrowserBookmarkEditor> {
               style: titleStyle,
             ),
           ),
-          LayoutId(
-            id: _BookmarkHeaderSlot.save,
-            child: _saveButton(context, mobile: true),
-          ),
+          LayoutId(id: _BookmarkHeaderSlot.save, child: _saveButton(context)),
         ],
       ),
     );
@@ -255,47 +227,6 @@ class _BrowserBookmarkEditorState extends State<BrowserBookmarkEditor> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
-    if (!widget.fullPage) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          BrowserDialogHeader(title: l.browserEditBookmark),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Column(
-              children: [
-                BrowserSurfaceField(
-                  label: l.browserBookmarkTitle,
-                  controller: _title,
-                ),
-                const SizedBox(height: 16),
-                BrowserSurfaceField(
-                  label: l.browserBookmarkUrl,
-                  controller: _url,
-                  keyboardType: TextInputType.url,
-                  onSubmitted: (_) => _save(),
-                ),
-              ],
-            ),
-          ),
-          if (_invalid) _error(context),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              children: [
-                BrowserTextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(l.browserCancel),
-                ),
-                _saveButton(context),
-              ],
-            ),
-          ),
-        ],
-      );
-    }
     return BrowserManagementPage(
       title: l.browserEditBookmark,
       showHeader: false,

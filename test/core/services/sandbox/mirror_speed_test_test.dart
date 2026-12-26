@@ -62,6 +62,42 @@ void main() {
     expect(results[2].ok, isFalse);
   });
 
+  for (final beforeStart in [true, false]) {
+    test(
+      'cancelled archive probe stops the queue (before start: $beforeStart)',
+      () async {
+        final sent = <Uri>[];
+        final listening = Completer<void>();
+        final body = StreamController<List<int>>(onListen: listening.complete);
+        final cancel = Completer<void>();
+        final client = MockClient.streaming((request, _) async {
+          sent.add(request.url);
+          return http.StreamedResponse(
+            request.url == slow ? body.stream : const Stream.empty(),
+            206,
+          );
+        });
+        addTearDown(client.close);
+        if (beforeStart) cancel.complete();
+        final pending = MirrorSpeedTest(
+          client: client,
+        ).probe([slow, fast], concurrency: 1, cancel: cancel.future);
+        if (!beforeStart) {
+          await listening.future.timeout(const Duration(seconds: 3));
+          cancel.complete();
+        }
+        final results = await pending.timeout(const Duration(seconds: 2));
+        expect(sent, beforeStart ? isEmpty : equals([slow]));
+        expect(body.hasListener, isFalse);
+        expect(results.map((probe) => probe.uri), [slow, fast]);
+        expect(
+          results.every((probe) => probe.error is http.RequestAbortedException),
+          isTrue,
+        );
+      },
+    );
+  }
+
   test('probe times out a hung candidate', () async {
     final client = MockClient((request) async {
       await Future<void>.delayed(const Duration(seconds: 2));

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:Kelivo/core/services/api/generation/model_request_attempts.dart';
 import 'package:Kelivo/core/services/network/dio_http_client.dart';
 import 'package:Kelivo/core/services/network/request_logger.dart';
 import 'package:Kelivo/core/services/network/provider_http_exception.dart';
@@ -31,18 +32,23 @@ class _StreamingAdapter implements HttpClientAdapter {
     this.stream, {
     this.statusCode = 200,
     this.headers = const {},
+    this.onFetch,
   });
 
   final Stream<Uint8List> stream;
   final int statusCode;
   final Map<String, List<String>> headers;
+  final void Function()? onFetch;
 
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => ResponseBody(stream, statusCode, headers: headers);
+  ) async {
+    onFetch?.call();
+    return ResponseBody(stream, statusCode, headers: headers);
+  }
 
   @override
   void close({bool force = false}) {}
@@ -388,6 +394,188 @@ void main() {
     expect(log, isNot(contains('unique-success-chunk-xyz')));
     expect(log, isNot(contains('chunk=')));
   });
+
+  test(
+    'preserved logged error streams stay complete and log only a bounded prefix',
+    () async {
+      const logLimit = 256 * 1024;
+      final source = StreamController<Uint8List>(sync: true);
+      final client = DioHttpClient(
+        adapter: _StreamingAdapter(source.stream, statusCode: 400),
+        preserveErrorBody: true,
+      );
+      addTearDown(client.close);
+      final response = await client
+          .send(http.Request('POST', Uri.parse('https://test.invalid/chat')))
+          .timeout(const Duration(seconds: 1));
+      expect(response.statusCode, 400);
+      expect(source.hasListener, isFalse);
+
+      const secret = 'unique-preserved-error-password-zzzz';
+      final redaction = utf8.encode('{"password":"$secret"}');
+      final prefix = Uint8List.fromList([
+        ...redaction,
+        ...List<int>.filled(logLimit - redaction.length - 3, 0x61),
+        0xE4,
+      ]);
+      final suffix = Uint8List.fromList([
+        0xB8,
+        0xAD,
+        ...utf8.encode(' tail-marker-not-logged'),
+      ]);
+      final expected = [...prefix, ...suffix];
+      var receivedComplete = false;
+      final received = response.stream.toBytes().whenComplete(() {
+        receivedComplete = true;
+      });
+      source.add(prefix);
+      expect(receivedComplete, isFalse);
+      await Future<void>.delayed(Duration.zero);
+      expect(receivedComplete, isFalse);
+      source.add(suffix);
+      await source.close();
+
+      expect(await received, expected);
+      final log = await waitForLog(const ['done']);
+      expect(log, contains('中'));
+      expect(log, isNot(contains(secret)));
+      expect(log, isNot(contains('tail-marker-not-logged')));
+      final bodyLine = log
+          .split('\n')
+          .firstWhere((line) => line.contains('body='));
+      expect(bodyLine.length, lessThan(logLimit + 1024));
+    },
+  );
+
+  test(
+    'preserved error body cancellation cancels the source and keeps its error',
+    () async {
+      var cancellations = 0;
+      final source = StreamController<Uint8List>(
+        sync: true,
+        onCancel: () => cancellations++,
+      );
+      final token = CancelToken();
+      final client = DioHttpClient(
+        adapter: _StreamingAdapter(source.stream, statusCode: 429),
+        cancelToken: token,
+        preserveErrorBody: true,
+      );
+      addTearDown(client.close);
+      final response = await client.send(
+        http.Request('POST', Uri.parse('https://test.invalid/chat')),
+      );
+      final errors = <Object>[];
+      final done = Completer<void>();
+      response.stream.listen(
+        (_) {},
+        onError: errors.add,
+        onDone: done.complete,
+      );
+      source.add(Uint8List.fromList(utf8.encode('{"error":"slow"}')));
+      token.cancel('stop preserving error body');
+      await done.future.timeout(const Duration(seconds: 1));
+
+      expect(cancellations, 1);
+      expect(errors, [same(token.cancelError)]);
+      await source.close();
+    },
+  );
+
+  test(
+    'preserved error stream failures retain response metadata and original bytes',
+    () async {
+      final source = StreamController<Uint8List>(sync: true);
+      final failure = StateError('error-body-stream-failed');
+      final client = DioHttpClient(
+        adapter: _StreamingAdapter(
+          source.stream,
+          statusCode: 503,
+          headers: {
+            'x-should-retry': ['false'],
+          },
+        ),
+        preserveErrorBody: true,
+      );
+      addTearDown(client.close);
+      final response = await client.send(
+        http.Request('POST', Uri.parse('https://test.invalid/chat')),
+      );
+      expect(response.statusCode, 503);
+      final prefix = utf8.encode('partial-error-body');
+      final received = <int>[];
+      final errors = <Object>[];
+      final done = Completer<void>();
+      response.stream.listen(
+        received.addAll,
+        onError: errors.add,
+        onDone: done.complete,
+      );
+      source.add(Uint8List.fromList(prefix));
+      source.addError(failure);
+      await done.future.timeout(const Duration(seconds: 1));
+
+      expect(received, prefix);
+      expect(errors, hasLength(1));
+      expect(errors.single, isA<ProviderHttpException>());
+      final wrapped = errors.single as ProviderHttpException;
+      expect(wrapped.statusCode, 503);
+      expect(wrapped.prohibitsRetry, isTrue);
+      expect(wrapped.bodyReadError, same(failure));
+      await source.close();
+    },
+  );
+
+  test(
+    'cancellation while the attempt budget awaits prevents dispatch',
+    () async {
+      final token = CancelToken();
+      var fetches = 0;
+      final inner = DioHttpClient(
+        adapter: _StreamingAdapter(
+          const Stream<Uint8List>.empty(),
+          onFetch: () => fetches++,
+        ),
+        cancelToken: token,
+      );
+      addTearDown(inner.close);
+      final gate = Completer<void>();
+      final budgetStarted = Completer<void>();
+      var budgetRequests = 0;
+      final uri = Uri.parse('https://test.invalid/chat');
+      final running = ModelRequestAttempts.run(
+        action: () async {
+          final client = ModelRequestAttempts.wrap(inner);
+          await (await client.send(
+            http.Request('POST', uri),
+          )).stream.drain<void>();
+          await client.send(http.Request('POST', uri));
+        },
+        onAdditionalAttempt: () {
+          budgetRequests++;
+          budgetStarted.complete();
+          return gate.future;
+        },
+      );
+      await budgetStarted.future.timeout(const Duration(seconds: 1));
+      expect(budgetRequests, 1);
+      expect(fetches, 1);
+
+      token.cancel('stop while the attempt budget awaits');
+      gate.complete();
+      await expectLater(
+        running,
+        throwsA(
+          isA<TransportClientException>().having(
+            (error) => error.cause,
+            'cause',
+            same(token.cancelError),
+          ),
+        ),
+      );
+      expect(fetches, 1);
+    },
+  );
 
   test('Authorization and query keys are redacted before write', () async {
     const rawKey = 'sk-test-redact-unique-key-zzzz';

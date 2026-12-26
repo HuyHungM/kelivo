@@ -87,7 +87,6 @@ void main() {
 
   Future<void> mount(
     WidgetTester tester, {
-    required bool desktop,
     required Rect anchor,
     Size? size,
     double textScale = 1,
@@ -97,12 +96,11 @@ void main() {
     BrowserSurfaceStyle style = BrowserSurfaceStyle.liquid,
     ThemeData? theme,
   }) async {
-    tester.view.physicalSize =
-        size ?? (desktop ? const Size(800, 600) : const Size(390, 844));
+    tester.view.physicalSize = size ?? const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    fixture = _MenuFixture(desktop: desktop, anchor: anchor);
+    fixture = _MenuFixture(anchor: anchor);
     addTearDown(fixture.underlyingClicks.dispose);
     await tester.pumpWidget(
       MaterialApp(
@@ -140,70 +138,42 @@ void main() {
     }
   }
 
-  for (final desktop in [false, true]) {
-    testWidgets('menu and submenu inherit the app font on desktop=$desktop', (
+  testWidgets('menu and submenu inherit the app font', (tester) async {
+    const family = 'BrowserCustomFont';
+    const fallback = ['BrowserFallback'];
+    await mount(
       tester,
-    ) async {
-      const family = 'BrowserCustomFont';
-      const fallback = ['BrowserFallback'];
-      await mount(
-        tester,
-        desktop: desktop,
-        anchor: desktop
-            ? const Rect.fromLTWH(700, 540, 38, 38)
-            : const Rect.fromLTWH(326, 750, 48, 48),
-        theme: ThemeData(fontFamily: family, fontFamilyFallback: fallback),
+      anchor: const Rect.fromLTWH(326, 750, 48, 48),
+      theme: ThemeData(fontFamily: family, fontFamilyFallback: fallback),
+    );
+    void expectFont(String label) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.text(label).last,
+          matching: find.byType(RichText),
+        ),
       );
-      void expectFont(String label) {
-        final paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(
-            of: find.text(label).last,
-            matching: find.byType(RichText),
-          ),
-        );
-        expect(paragraph.text.style!.fontFamily, family);
-        expect(paragraph.text.style!.fontFamilyFallback, fallback);
-        expect(paragraph.text.style!.decoration, TextDecoration.none);
-      }
-
-      expectFont('New tab');
-      expectFont('Bookmarks');
-      await tester.tap(find.text('Page options'));
-      await tester.pumpAndSettle();
-      expectFont('Page options');
-      expectFont('Copy link');
-      await tester.tap(find.text('Copy link'));
-      await tester.pumpAndSettle();
-      expect(fixture.results, ['copy']);
-    });
-  }
-
-  testWidgets('desktop menu fades out in place above and below its anchor', (
-    tester,
-  ) async {
-    for (final y in [30.0, 540.0]) {
-      await mount(tester, desktop: true, anchor: Rect.fromLTWH(700, y, 38, 38));
-      final before = tester.getRect(surface);
-      Navigator.of(tester.element(surface)).pop();
-      await tester.pump();
-      var previousOpacity = 1.0;
-      for (var frame = 0; frame < 5; frame++) {
-        await tester.pump(const Duration(milliseconds: 16));
-        expect(tester.getRect(surface), before);
-        final opacity = tester.widget<BrowserGlass>(surface).opacity;
-        expect(opacity, lessThan(previousOpacity));
-        previousOpacity = opacity;
-      }
-      await tester.pumpAndSettle();
-      expect(surface, findsNothing);
+      expect(paragraph.text.style!.fontFamily, family);
+      expect(paragraph.text.style!.fontFamilyFallback, fallback);
+      expect(paragraph.text.style!.decoration, TextDecoration.none);
     }
+
+    expectFont('New tab');
+    expectFont('Bookmarks');
+    await tester.tap(find.text('Page options'));
+    await tester.pumpAndSettle();
+    expectFont('Page options');
+    expectFont('Copy link');
+    await tester.tap(find.text('Copy link'));
+    await tester.pumpAndSettle();
+    expect(fixture.results, ['copy']);
   });
 
   testWidgets('touch menu prepares its source shape before starting once', (
     tester,
   ) async {
     const anchor = Rect.fromLTWH(326, 750, 48, 48);
-    await mount(tester, desktop: false, anchor: anchor, open: false);
+    await mount(tester, anchor: anchor, open: false);
     await tester.tap(find.byKey(const ValueKey('menuTrigger')));
     await tester.pump();
     final prepared = tester.widget<BrowserGlass>(surface);
@@ -238,7 +208,6 @@ void main() {
   ) async {
     await mount(
       tester,
-      desktop: false,
       anchor: const Rect.fromLTWH(326, 750, 48, 48),
       open: false,
     );
@@ -266,7 +235,7 @@ void main() {
     'mobile menu sits next to its real trigger with compact grouped rows',
     (tester) async {
       const anchor = Rect.fromLTWH(326, 750, 48, 48);
-      await mount(tester, desktop: false, anchor: anchor);
+      await mount(tester, anchor: anchor);
       final bounds = tester.getRect(surface);
       expect(bounds.width, 250);
       expect(bounds.right, anchor.right);
@@ -291,7 +260,7 @@ void main() {
     'mobile glass grows from and retracts to the triggering control',
     (tester) async {
       const anchor = Rect.fromLTWH(326, 750, 48, 48);
-      await mount(tester, desktop: false, anchor: anchor, settle: false);
+      await mount(tester, anchor: anchor, settle: false);
       expect(tester.getRect(surface), anchor);
       await tester.pump(const Duration(milliseconds: 70));
       final intermediate = tester.getSize(surface);
@@ -320,7 +289,6 @@ void main() {
       const anchor = Rect.fromLTWH(326, 750, 48, 48);
       await mount(
         tester,
-        desktop: false,
         anchor: anchor,
         settle: false,
         theme: ThemeData(platform: TargetPlatform.iOS),
@@ -368,7 +336,6 @@ void main() {
     (tester) async {
       await mount(
         tester,
-        desktop: false,
         anchor: const Rect.fromLTWH(326, 750, 48, 48),
         settle: false,
       );
@@ -384,11 +351,7 @@ void main() {
   );
 
   testWidgets('touch menu selection uses a capsule highlight', (tester) async {
-    await mount(
-      tester,
-      desktop: false,
-      anchor: const Rect.fromLTWH(326, 750, 48, 48),
-    );
+    await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
     final gesture = await tester.startGesture(
       tester.getCenter(find.text('New tab')),
     );
@@ -423,7 +386,7 @@ void main() {
     'mobile closing lifts the lens and settles back onto its trigger',
     (tester) async {
       const anchor = Rect.fromLTWH(326, 750, 48, 48);
-      await mount(tester, desktop: false, anchor: anchor);
+      await mount(tester, anchor: anchor);
       final expanded = tester.getRect(surface);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
@@ -453,152 +416,10 @@ void main() {
     },
   );
 
-  testWidgets('desktop closing stays still while its material dissolves', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      desktop: true,
-      anchor: const Rect.fromLTWH(720, 64, 32, 32),
-    );
-    final expanded = tester.getRect(surface);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 44));
-    final early = tester.getRect(surface);
-    expect(early, expanded);
-    final earlyOpacity = tester.widget<BrowserGlass>(surface).opacity;
-    expect(earlyOpacity, lessThan(.9));
-    expect(early.size, expanded.size);
-    await tester.pump(const Duration(milliseconds: 44));
-    final late = tester.getRect(surface);
-    expect(late, expanded);
-    expect(
-      tester.widget<BrowserGlass>(surface).opacity,
-      lessThan(earlyOpacity),
-    );
-    await tester.pumpAndSettle();
-    expect(surface, findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-    'desktop menu uses its toolbar anchor and has no elastic container',
-    (tester) async {
-      const anchor = Rect.fromLTWH(720, 64, 32, 32);
-      await mount(tester, desktop: true, anchor: anchor);
-      final bounds = tester.getRect(surface);
-      expect(bounds.width, 256);
-      expect(bounds.right, anchor.right);
-      expect(bounds.top, anchor.bottom + 7);
-      final firstRow = find
-          .ancestor(
-            of: find.text('New tab'),
-            matching: find.byType(FocusableActionDetector),
-          )
-          .first;
-      expect(tester.getSize(firstRow).height, 32);
-      expect(
-        find.descendant(of: surface, matching: find.byType(BrowserPress)),
-        findsNothing,
-      );
-      expect(
-        find.ancestor(of: surface, matching: find.byType(BrowserPress)),
-        findsNothing,
-      );
-      final before = tester.getRect(surface);
-      await tester.drag(find.text('New tab'), const Offset(20, 14));
-      await tester.pumpAndSettle();
-      expect(tester.getRect(surface), before);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('desktop menu keeps the arrow cursor across rows and padding', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      desktop: true,
-      anchor: const Rect.fromLTWH(720, 64, 32, 32),
-    );
-    final initialBounds = tester.getRect(surface);
-    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
-    await mouse.addPointer(location: Offset.zero);
-    for (final point in [
-      tester.getCenter(find.text('New tab')),
-      initialBounds.topLeft + const Offset(3, 3),
-      tester.getCenter(find.text('History')),
-    ]) {
-      await mouse.moveTo(point);
-      await tester.pumpAndSettle();
-      expect(
-        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
-        SystemMouseCursors.basic,
-      );
-      expect(tester.getRect(surface), initialBounds);
-    }
-    await mouse.removePointer();
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-    'desktop outside click and Escape dismiss without passing clicks to the page',
-    (tester) async {
-      await mount(
-        tester,
-        desktop: true,
-        anchor: const Rect.fromLTWH(720, 64, 32, 32),
-      );
-      final barrier = tester
-          .widgetList<ModalBarrier>(find.byType(ModalBarrier))
-          .last;
-      expect(barrier.color?.a, greaterThan(0));
-      await tester.tapAt(const Offset(20, 500));
-      await tester.pumpAndSettle();
-      expect(surface, findsNothing);
-      expect(fixture.underlyingClicks.value, 0);
-      expect(fixture.results, [null]);
-
-      await tester.tap(find.byKey(const ValueKey('menuTrigger')));
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(surface, findsNothing);
-      expect(fixture.results, [null, null]);
-      expect(fixture.underlyingClicks.value, 0);
-    },
-  );
-
-  testWidgets(
-    'menu padding consumes clicks and selecting a command returns only that command',
-    (tester) async {
-      await mount(
-        tester,
-        desktop: true,
-        anchor: const Rect.fromLTWH(720, 64, 32, 32),
-      );
-      final bounds = tester.getRect(surface);
-      await tester.tapAt(bounds.topLeft + const Offset(3, 3));
-      await tester.pumpAndSettle();
-      expect(surface, findsOneWidget);
-      expect(fixture.underlyingClicks.value, 0);
-      await tester.tap(find.text('Add bookmark'));
-      await tester.pumpAndSettle();
-      expect(fixture.results, ['bookmark']);
-      expect(fixture.underlyingClicks.value, 0);
-      expect(surface, findsNothing);
-    },
-  );
-
   testWidgets('page actions layer over the retained parent and return to it', (
     tester,
   ) async {
-    await mount(
-      tester,
-      desktop: false,
-      anchor: const Rect.fromLTWH(326, 750, 48, 48),
-    );
+    await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
     final parent = tester.element(surface);
     final originalBounds = tester.getRect(surface);
     await tester.tap(find.text('Page options'));
@@ -632,11 +453,7 @@ void main() {
   testWidgets(
     'mobile highlight balances twelve-point icon spacing and footer edges',
     (tester) async {
-      await mount(
-        tester,
-        desktop: false,
-        anchor: const Rect.fromLTWH(326, 750, 48, 48),
-      );
+      await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
       final row = find.ancestor(
         of: find.text('History'),
         matching: find.byType(FocusableActionDetector),
@@ -689,11 +506,7 @@ void main() {
   testWidgets('mobile child aligns its header with the source row', (
     tester,
   ) async {
-    await mount(
-      tester,
-      desktop: false,
-      anchor: const Rect.fromLTWH(326, 750, 48, 48),
-    );
+    await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
     final source = find.ancestor(
       of: find.descendant(of: surface, matching: find.text('Page options')),
       matching: find.byType(FocusableActionDetector),
@@ -714,7 +527,6 @@ void main() {
   ) async {
     await mount(
       tester,
-      desktop: false,
       size: const Size(320, 400),
       textScale: 2,
       anchor: const Rect.fromLTWH(250, 340, 48, 48),
@@ -744,7 +556,6 @@ void main() {
     ) async {
       await mount(
         tester,
-        desktop: false,
         anchor: const Rect.fromLTWH(326, 750, 48, 48),
         style: style,
       );
@@ -773,7 +584,7 @@ void main() {
     'canceling a held submenu preserves its source until whole-menu dismissal',
     (tester) async {
       const anchor = Rect.fromLTWH(326, 750, 48, 48);
-      await mount(tester, desktop: false, anchor: anchor, open: false);
+      await mount(tester, anchor: anchor, open: false);
       final finger = await tester.startGesture(anchor.center, pointer: 91);
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();
@@ -797,298 +608,10 @@ void main() {
     },
   );
 
-  for (final (anchor, opensRight) in [
-    (const Rect.fromLTWH(24, 64, 32, 32), true),
-    (const Rect.fromLTWH(720, 64, 32, 32), false),
-  ]) {
-    testWidgets(
-      'desktop submenu opens ${opensRight ? 'right' : 'left'} and preserves a hover corridor',
-      (tester) async {
-        await mount(tester, desktop: true, anchor: anchor);
-        final source = find.text('Page options');
-        final primary = tester.getRect(surface);
-        final mouse = await tester.createGesture(
-          kind: ui.PointerDeviceKind.mouse,
-        );
-        await mouse.addPointer(location: const Offset(400, 580));
-        await mouse.moveTo(tester.getCenter(source));
-        await tester.pump(const Duration(milliseconds: 180));
-        await tester.pumpAndSettle();
-        final submenu = find.byKey(const ValueKey('browserSubmenuSurface'));
-        final bounds = tester.getRect(submenu);
-        if (opensRight) {
-          expect(bounds.left, greaterThanOrEqualTo(primary.right));
-        } else {
-          expect(bounds.right, lessThanOrEqualTo(primary.left));
-        }
-        expect(bounds.left, greaterThanOrEqualTo(10));
-        expect(bounds.right, lessThanOrEqualTo(790));
-        expect(tester.getRect(surface), primary);
-        final gap = Offset(
-          opensRight
-              ? (primary.right + bounds.left) / 2
-              : (bounds.right + primary.left) / 2,
-          tester.getCenter(source).dy,
-        );
-        await mouse.moveTo(gap);
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(tester.widget<BrowserGlass>(submenu).opacity, 1);
-        await mouse.moveTo(tester.getCenter(find.text('Copy link')));
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(tester.widget<BrowserGlass>(submenu).opacity, 1);
-        final regions = tester.widgetList<MouseRegion>(
-          find.descendant(of: submenu, matching: find.byType(MouseRegion)),
-        );
-        expect(
-          regions
-              .where((region) => region.cursor != MouseCursor.defer)
-              .every((region) => region.cursor == SystemMouseCursors.basic),
-          isTrue,
-        );
-        await mouse.moveTo(const Offset(400, 580));
-        await tester.pump(const Duration(milliseconds: 330));
-        await tester.pumpAndSettle();
-        expect(tester.widget<BrowserGlass>(submenu).opacity, 0);
-        expect(surface, findsOneWidget);
-        await mouse.removePointer();
-      },
-    );
-  }
-
-  testWidgets(
-    'desktop cursor remains arrow over glyphs icons gaps and both layers',
-    (tester) async {
-      final semantics = tester.ensureSemantics();
-      await mount(
-        tester,
-        desktop: true,
-        selectable: true,
-        anchor: const Rect.fromLTWH(720, 64, 32, 32),
-      );
-      final mouse = await tester.createGesture(
-        kind: ui.PointerDeviceKind.mouse,
-      );
-      await mouse.addPointer(location: const Offset(20, 580));
-      for (final name in ['New tab', 'Page options', 'Copy link']) {
-        if (name == 'Copy link') {
-          await mouse.moveTo(tester.getCenter(find.text('Page options')));
-          await tester.pump(const Duration(milliseconds: 180));
-          await tester.pumpAndSettle();
-        }
-        final text = find.text(name);
-        final row = find.ancestor(
-          of: text,
-          matching: find.byType(FocusableActionDetector),
-        );
-        final bounds = tester.getRect(row);
-        for (final point in [
-          tester.getCenter(text),
-          tester.getTopLeft(text) + const Offset(1, 2),
-          bounds.centerLeft + const Offset(2, 0),
-          bounds.centerRight - const Offset(2, 0),
-        ]) {
-          await mouse.moveTo(point);
-          await tester.pump();
-          expect(
-            RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
-            SystemMouseCursors.basic,
-          );
-        }
-        final label = tester.getSemantics(row);
-        expect(
-          label.getSemanticsData().hasAction(ui.SemanticsAction.tap),
-          isTrue,
-        );
-      }
-      for (final (key, panel) in [
-        ('browserMenuCursorFootprint', surface),
-        (
-          'browserSubmenuCursorFootprint',
-          find.byKey(const ValueKey('browserSubmenuSurface')),
-        ),
-      ]) {
-        final footprint = find.byKey(ValueKey(key));
-        final decoration =
-            tester.widget<DecoratedBox>(footprint).decoration as BoxDecoration;
-        expect(decoration.color!.a, closeTo(1 / 255, .00001));
-        expect(tester.getRect(footprint), tester.getRect(panel));
-      }
-      expect(
-        tester
-            .widgetList<RichText>(
-              find.descendant(of: surface, matching: find.byType(RichText)),
-            )
-            .every((paragraph) => paragraph.selectionRegistrar == null),
-        isTrue,
-      );
-      await mouse.removePointer();
-      semantics.dispose();
-    },
-  );
-
-  testWidgets('desktop hover moves one capsule highlight within each panel', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      desktop: true,
-      anchor: const Rect.fromLTWH(720, 64, 32, 32),
-    );
-    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
-    await mouse.addPointer(location: const Offset(20, 580));
-    await mouse.moveTo(tester.getCenter(find.text('Page options')));
-    await tester.pump(const Duration(milliseconds: 180));
-    await tester.pumpAndSettle();
-    final child = find.byKey(const ValueKey('browserSubmenuSurface'));
-    int highlights(Finder panel) => tester
-        .widgetList<DecoratedBox>(
-          find.descendant(of: panel, matching: find.byType(DecoratedBox)),
-        )
-        .where((box) {
-          final decoration = box.decoration;
-          return decoration is BoxDecoration &&
-              decoration.color != null &&
-              (decoration.color!.a - .075).abs() < .001;
-        })
-        .length;
-    for (final label in ['Find on page', 'Copy link']) {
-      await mouse.moveTo(tester.getCenter(find.text(label)));
-      await tester.pump();
-      expect(highlights(child), 1);
-    }
-    await mouse.moveTo(tester.getCenter(find.text('New tab')));
-    await tester.pump();
-    expect(highlights(surface), 1);
-    final row = find.ancestor(
-      of: find.text('New tab'),
-      matching: find.byType(FocusableActionDetector),
-    );
-    final background = tester
-        .widgetList<DecoratedBox>(
-          find.descendant(of: row, matching: find.byType(DecoratedBox)),
-        )
-        .first;
-    expect(
-      (background.decoration as BoxDecoration).borderRadius,
-      BorderRadius.circular(16),
-    );
-    await mouse.removePointer();
-    await tester.pumpAndSettle();
-  });
-
-  for (final leaveMenu in [false, true]) {
-    testWidgets(
-      'desktop hover dismissal clears the submenu source highlight (outside: $leaveMenu)',
-      (tester) async {
-        final highlightStrategy = FocusManager.instance.highlightStrategy;
-        FocusManager.instance.highlightStrategy =
-            FocusHighlightStrategy.alwaysTraditional;
-        addTearDown(
-          () => FocusManager.instance.highlightStrategy = highlightStrategy,
-        );
-        await mount(
-          tester,
-          desktop: true,
-          anchor: const Rect.fromLTWH(720, 64, 32, 32),
-          style: BrowserSurfaceStyle.solid,
-        );
-        Color background(String label) {
-          final row = find.ancestor(
-            of: find.text(label),
-            matching: find.byType(FocusableActionDetector),
-          );
-          final box = tester.widget<DecoratedBox>(
-            find.descendant(of: row, matching: find.byType(DecoratedBox)).first,
-          );
-          return (box.decoration as BoxDecoration).color!;
-        }
-
-        final mouse = await tester.createGesture(
-          kind: ui.PointerDeviceKind.mouse,
-        );
-        await mouse.addPointer(location: const Offset(20, 580));
-        await mouse.moveTo(tester.getCenter(find.text('Page options')));
-        await mouse.down(tester.getCenter(find.text('Page options')));
-        await mouse.up();
-        await tester.pumpAndSettle();
-        await mouse.moveTo(tester.getCenter(find.text('Copy link')));
-        await tester.pump();
-        await mouse.moveTo(
-          leaveMenu
-              ? const Offset(20, 580)
-              : tester.getCenter(find.text('History')),
-        );
-        await tester.pump(const Duration(milliseconds: 330));
-        await tester.pumpAndSettle();
-        expect(
-          tester
-              .widget<BrowserGlass>(
-                find.byKey(const ValueKey('browserSubmenuSurface')),
-              )
-              .opacity,
-          0,
-        );
-        expect(background('Page options'), Colors.transparent);
-        expect(background('History').a, leaveMenu ? 0 : closeTo(.075, .001));
-        expect(fixture.results, isEmpty);
-        await mouse.removePointer();
-        await tester.sendKeyEvent(
-          leaveMenu ? LogicalKeyboardKey.escape : LogicalKeyboardKey.enter,
-        );
-        await tester.pumpAndSettle();
-        expect(fixture.results, [leaveMenu ? null : 'history']);
-        expect(surface, findsNothing);
-      },
-    );
-  }
-
-  testWidgets('keyboard submenu dismissal restores focus to its source', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      desktop: true,
-      anchor: const Rect.fromLTWH(720, 64, 32, 32),
-      style: BrowserSurfaceStyle.solid,
-    );
-    for (final key in [
-      LogicalKeyboardKey.arrowLeft,
-      LogicalKeyboardKey.escape,
-    ]) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(key);
-      await tester.pumpAndSettle();
-      final source = tester.widget<FocusableActionDetector>(
-        find.ancestor(
-          of: find.text('Page options'),
-          matching: find.byType(FocusableActionDetector),
-        ),
-      );
-      expect(source.focusNode!.hasPrimaryFocus, isTrue);
-      expect(
-        tester
-            .widget<BrowserGlass>(
-              find.byKey(const ValueKey('browserSubmenuSurface')),
-            )
-            .opacity,
-        0,
-      );
-    }
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(surface, findsNothing);
-    expect(fixture.results, [null]);
-  });
-
   testWidgets('recessed parent stays legible outside the child footprint', (
     tester,
   ) async {
-    await mount(
-      tester,
-      desktop: false,
-      anchor: const Rect.fromLTWH(326, 750, 48, 48),
-    );
+    await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
     await tester.tap(find.text('Page options'));
     await tester.pumpAndSettle();
     final primaryElement = tester.element(surface);
@@ -1126,40 +649,11 @@ void main() {
     expect(tester.widget<BrowserGlass>(secondary).opacity, 0);
   });
 
-  testWidgets('desktop cascade supports click, escape, and outside dismissal', (
-    tester,
-  ) async {
-    await mount(
-      tester,
-      desktop: true,
-      anchor: const Rect.fromLTWH(720, 64, 32, 32),
-    );
-    await tester.tap(find.text('Page options'));
-    await tester.pumpAndSettle();
-    final submenu = find.byKey(const ValueKey('browserSubmenuSurface'));
-    await tester.tapAt(tester.getTopLeft(submenu) + const Offset(3, 3));
-    await tester.pumpAndSettle();
-    expect(fixture.underlyingClicks.value, 0);
-    expect(tester.widget<BrowserGlass>(submenu).opacity, 1);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(tester.widget<BrowserGlass>(submenu).opacity, 0);
-    expect(surface, findsOneWidget);
-    await tester.tap(find.text('Page options'));
-    await tester.pumpAndSettle();
-    await tester.tapAt(const Offset(20, 500));
-    await tester.pumpAndSettle();
-    expect(surface, findsNothing);
-    expect(submenu, findsNothing);
-    expect(fixture.results, [null]);
-    expect(fixture.underlyingClicks.value, 0);
-  });
-
   testWidgets(
     'one held pointer can enter a child, return, and select its original parent',
     (tester) async {
       const anchor = Rect.fromLTWH(326, 750, 48, 48);
-      await mount(tester, desktop: false, anchor: anchor, open: false);
+      await mount(tester, anchor: anchor, open: false);
       final finger = await tester.startGesture(anchor.center, pointer: 92);
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();
@@ -1191,7 +685,7 @@ void main() {
     'selecting a layered command returns the parent to the exact source bounds',
     (tester) async {
       const anchor = Rect.fromLTWH(326, 750, 48, 48);
-      await mount(tester, desktop: false, anchor: anchor);
+      await mount(tester, anchor: anchor);
       await tester.tap(find.text('Page options'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Copy link'));
@@ -1212,11 +706,7 @@ void main() {
   testWidgets(
     'returning during submenu preparation permits reopening the same material host',
     (tester) async {
-      await mount(
-        tester,
-        desktop: false,
-        anchor: const Rect.fromLTWH(326, 750, 48, 48),
-      );
+      await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
       final primary = tester.element(surface);
       final submenu = find.byKey(const ValueKey('browserSubmenuSurface'));
       tester.binding.addPostFrameCallback((_) {
@@ -1247,11 +737,7 @@ void main() {
     (tester) async {
       final semantics = tester.ensureSemantics();
       try {
-        await mount(
-          tester,
-          desktop: false,
-          anchor: const Rect.fromLTWH(326, 750, 48, 48),
-        );
+        await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
         Future<void> activate(String label) async {
           final finder = find.bySemanticsLabel(label);
           expect(finder, findsOneWidget);
@@ -1284,11 +770,7 @@ void main() {
   ) async {
     final semantics = tester.ensureSemantics();
     try {
-      await mount(
-        tester,
-        desktop: false,
-        anchor: const Rect.fromLTWH(326, 750, 48, 48),
-      );
+      await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
       final finder = find.bySemanticsLabel('Bookmarks');
       expect(finder, findsOneWidget);
       final node = tester.getSemantics(finder);
@@ -1304,33 +786,10 @@ void main() {
   });
 
   testWidgets(
-    'menu repositions and scrolls within a small window at large text sizes',
-    (tester) async {
-      await mount(
-        tester,
-        desktop: true,
-        anchor: const Rect.fromLTWH(8, 300, 32, 32),
-        size: const Size(320, 400),
-        textScale: 2,
-      );
-      final bounds = tester.getRect(surface);
-      expect(bounds.left, greaterThanOrEqualTo(10));
-      expect(bounds.right, lessThanOrEqualTo(310));
-      expect(bounds.top, greaterThanOrEqualTo(10));
-      expect(bounds.bottom, lessThanOrEqualTo(390));
-      await tester.ensureVisible(find.text('Close browser'));
-      await tester.tap(find.text('Close browser'));
-      await tester.pumpAndSettle();
-      expect(fixture.results, ['close']);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
     'held trigger selects rows without moving or stretching the menu',
     (tester) async {
       const anchor = Rect.fromLTWH(326, 750, 48, 48);
-      await mount(tester, desktop: false, anchor: anchor, open: false);
+      await mount(tester, anchor: anchor, open: false);
       final finger = await tester.startGesture(anchor.center);
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();
@@ -1380,7 +839,7 @@ void main() {
     tester,
   ) async {
     const anchor = Rect.fromLTWH(326, 750, 48, 48);
-    await mount(tester, desktop: false, anchor: anchor, open: false);
+    await mount(tester, anchor: anchor, open: false);
     final finger = await tester.startGesture(anchor.center);
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
@@ -1397,7 +856,7 @@ void main() {
     tester,
   ) async {
     const anchor = Rect.fromLTWH(326, 750, 48, 48);
-    await mount(tester, desktop: false, anchor: anchor, open: false);
+    await mount(tester, anchor: anchor, open: false);
     final finger = await tester.startGesture(anchor.center, pointer: 41);
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
@@ -1426,7 +885,7 @@ void main() {
     (tester) async {
       const anchor = Rect.fromLTWH(326, 750, 48, 48);
       for (final cancel in [true, false]) {
-        await mount(tester, desktop: false, anchor: anchor, open: false);
+        await mount(tester, anchor: anchor, open: false);
         final finger = await tester.startGesture(anchor.center);
         await tester.pump(const Duration(milliseconds: 600));
         await tester.pumpAndSettle();
@@ -1455,11 +914,7 @@ void main() {
   testWidgets('system back dismisses a touch menu without popping its page', (
     tester,
   ) async {
-    await mount(
-      tester,
-      desktop: false,
-      anchor: const Rect.fromLTWH(326, 750, 48, 48),
-    );
+    await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(surface, findsNothing);
@@ -1472,7 +927,7 @@ void main() {
   ) async {
     const anchor = Rect.fromLTWH(326, 750, 48, 48);
     for (final cancel in [false, true]) {
-      await mount(tester, desktop: false, anchor: anchor, open: false);
+      await mount(tester, anchor: anchor, open: false);
       // Transfer an already-held pointer, then end it before a build can mount
       // the menu. This exercises the scheduling gap after long-press detection.
       const point = Offset(24, 200);
@@ -1506,11 +961,7 @@ void main() {
   testWidgets(
     'opened menu scrubs across rows and footer and selects only on release',
     (tester) async {
-      await mount(
-        tester,
-        desktop: false,
-        anchor: const Rect.fromLTWH(326, 750, 48, 48),
-      );
+      await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
       final finger = await tester.startGesture(
         tester.getCenter(find.text('New tab')),
         pointer: 61,
@@ -1547,11 +998,7 @@ void main() {
     'opened selection cancellation and outside release leave actions untouched',
     (tester) async {
       for (final cancel in [true, false]) {
-        await mount(
-          tester,
-          desktop: false,
-          anchor: const Rect.fromLTWH(326, 750, 48, 48),
-        );
+        await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
         final finger = await tester.startGesture(
           tester.getCenter(find.text('New tab')),
         );
@@ -1595,11 +1042,7 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
       messenger.setMockMethodCallHandler(SystemChannels.platform, null);
     });
-    await mount(
-      tester,
-      desktop: false,
-      anchor: const Rect.fromLTWH(326, 750, 48, 48),
-    );
+    await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
     calls.clear();
     Haptics.setEnabled(false);
     final finger = await tester.startGesture(
@@ -1619,11 +1062,7 @@ void main() {
   testWidgets('opened menu can dwell into a submenu then slide to a command', (
     tester,
   ) async {
-    await mount(
-      tester,
-      desktop: false,
-      anchor: const Rect.fromLTWH(326, 750, 48, 48),
-    );
+    await mount(tester, anchor: const Rect.fromLTWH(326, 750, 48, 48));
     final finger = await tester.startGesture(
       tester.getCenter(find.text('Page options')),
     );
@@ -1643,7 +1082,6 @@ void main() {
   ) async {
     await mount(
       tester,
-      desktop: false,
       anchor: const Rect.fromLTWH(300, 290, 48, 48),
       size: const Size(390, 360),
       textScale: 2,
@@ -1674,7 +1112,6 @@ void main() {
     (tester) async {
       await mount(
         tester,
-        desktop: false,
         anchor: const Rect.fromLTWH(326, 750, 48, 48),
         open: false,
       );
@@ -1696,7 +1133,6 @@ void main() {
     (tester) async {
       await mount(
         tester,
-        desktop: false,
         anchor: const Rect.fromLTWH(326, 750, 48, 48),
         settle: false,
       );
@@ -1721,7 +1157,7 @@ void main() {
       const resting = Rect.fromLTWH(326, 750, 48, 48);
       const lifted = Rect.fromLTWH(316, 740, 68, 68);
       for (final interrupt in [false, true]) {
-        await mount(tester, desktop: false, anchor: resting, open: false);
+        await mount(tester, anchor: resting, open: false);
         final context = tester.element(
           find.byKey(const ValueKey('menuTrigger')),
         );
@@ -1759,7 +1195,7 @@ void main() {
     'closing tolerates a removed source without reading a detached box',
     (tester) async {
       const anchor = Rect.fromLTWH(326, 750, 48, 48);
-      await mount(tester, desktop: false, anchor: anchor, open: false);
+      await mount(tester, anchor: anchor, open: false);
       final context = tester.element(find.byKey(const ValueKey('menuTrigger')));
       final result = fixture.open(context, resolveAnchor: () => null);
       await tester.pumpAndSettle();
@@ -1775,8 +1211,8 @@ void main() {
     tester,
   ) async {
     const anchor = Rect.fromLTWH(326, 750, 48, 48);
-    await mount(tester, desktop: false, anchor: anchor, open: false);
-    final host = _MenuFixture(desktop: false, anchor: anchor);
+    await mount(tester, anchor: anchor, open: false);
+    final host = _MenuFixture(anchor: anchor);
     addTearDown(host.underlyingClicks.dispose);
     final navigator = Navigator.of(
       tester.element(find.byKey(const ValueKey('menuTrigger'))),
@@ -1796,8 +1232,7 @@ void main() {
 }
 
 class _MenuFixture extends StatelessWidget {
-  _MenuFixture({required this.desktop, required this.anchor});
-  final bool desktop;
+  _MenuFixture({required this.anchor});
   final Rect anchor;
   final trigger = GlobalKey();
   final results = <String?>[];
@@ -1820,7 +1255,6 @@ class _MenuFixture extends StatelessWidget {
         items: _items,
         anchorRect: openingAnchor ?? box.localToGlobal(Offset.zero) & box.size,
         resolveAnchor: resolveAnchor,
-        desktop: desktop,
         heldPointer: pointer,
         pressPosition: position,
         onTransitionStart: () => _transitionStartFrames.add(
@@ -1848,7 +1282,7 @@ class _MenuFixture extends StatelessWidget {
                 key: trigger,
                 child: BrowserPress(
                   key: const ValueKey('menuTrigger'),
-                  draggable: !desktop,
+                  draggable: true,
                   onTap: () => open(context),
                   onLongPress: () => open(context),
                   onLongPressStart: (pointer, details) => open(

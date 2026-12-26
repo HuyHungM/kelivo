@@ -5,7 +5,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:Kelivo/core/models/workspace.dart';
 import 'package:Kelivo/features/workspace/widgets/files/file_browser.dart';
-import 'package:Kelivo/features/workspace/pages/workspace_files_desktop_layout.dart';
 import 'package:Kelivo/features/workspace/widgets/workspace_tools_pane.dart';
 import 'package:Kelivo/shared/widgets/ios_switch.dart';
 
@@ -137,295 +136,85 @@ void main() {
     );
   }
 
-  for (final platform in [
-    TargetPlatform.android,
-    TargetPlatform.iOS,
-    TargetPlatform.macOS,
+  for (final (platform, width) in [
+    (TargetPlatform.android, 390.0),
+    (TargetPlatform.iOS, 390.0),
+    (TargetPlatform.android, 1200.0),
   ]) {
-    testWidgets('workspace tools persist independently on $platform', (
-      tester,
-    ) async {
-      const haptics = MethodChannel('haptic_feedback');
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(haptics, (_) async => true);
-      addTearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(haptics, null),
-      );
-      final desktop = platform == TargetPlatform.macOS;
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = desktop
-          ? const Size(1100, 800)
-          : const Size(390, 844);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      late Workspace first;
-      late Workspace second;
-      await tester.runAsync(() async {
-        first = await workspaces.create(name: 'First');
-        second = await workspaces.create(name: 'Second');
-        final root = await workspaces.hostRootFor(first);
-        await File(p.join(root, 'README.txt')).writeAsString('hello');
-      });
-      await tester.pumpWidget(harness());
-      await _pumpUi(tester);
-      await tester.tap(find.byKey(WorkspacesPane.itemKey(first.id)));
-      await _awaitIo(
-        tester,
-        () => find.text('README.txt').evaluate().isNotEmpty,
-      );
-      final tabs = find.byKey(const ValueKey('workspace-detail-tabs'));
-      final l10n = AppLocalizations.of(tester.element(tabs))!;
-      Future<void> selectTab(String title) async {
-        await tester.tap(find.descendant(of: tabs, matching: find.text(title)));
-        await tester.pumpAndSettle();
-      }
-
-      await selectTab(l10n.workspaceToolsTitle);
-      final toggle = find.byKey(WorkspaceToolsPane.toggleKey('read_file'));
-      expect(tester.widget<IosSwitch>(toggle).value, isTrue);
-      await tester.tap(toggle);
-      await _awaitIo(
-        tester,
-        () => !workspaces.byId(first.id)!.isToolEnabled('read_file'),
-      );
-      expect(tester.widget<IosSwitch>(toggle).value, isFalse);
-      expect(workspaces.byId(second.id)!.isToolEnabled('read_file'), isTrue);
-      await tester.runAsync(() async {
-        final reloaded = WorkspaceProvider(
-          store: ExtensionEntityStore(database),
+    testWidgets(
+      'workspace tools persist independently on $platform at $width',
+      (tester) async {
+        const haptics = MethodChannel('haptic_feedback');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(haptics, (_) async => true);
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(haptics, null),
         );
-        await reloaded.loaded;
-        expect(reloaded.byId(first.id)!.isToolEnabled('read_file'), isFalse);
-        expect(reloaded.byId(second.id)!.isToolEnabled('read_file'), isTrue);
-        reloaded.dispose();
-      });
-      await selectTab(l10n.workspaceEntryFiles);
-      expect(find.text('README.txt'), findsOneWidget);
-      await selectTab(l10n.workspaceToolsTitle);
-      expect(tester.widget<IosSwitch>(toggle).value, isFalse);
-      await tester.tap(toggle);
-      await _awaitIo(
-        tester,
-        () => workspaces.byId(first.id)!.isToolEnabled('read_file'),
-      );
-      expect(tester.widget<IosSwitch>(toggle).value, isTrue);
-      expect(tester.takeException(), isNull);
-    }, variant: TargetPlatformVariant.only(platform));
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 844);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        late Workspace first;
+        late Workspace second;
+        await tester.runAsync(() async {
+          first = await workspaces.create(name: 'First');
+          second = await workspaces.create(name: 'Second');
+          final root = await workspaces.hostRootFor(first);
+          await File(p.join(root, 'README.txt')).writeAsString('hello');
+        });
+        await tester.pumpWidget(harness());
+        await _pumpUi(tester);
+        await tester.tap(find.byKey(WorkspacesPane.itemKey(first.id)));
+        await _awaitIo(
+          tester,
+          () => find.text('README.txt').evaluate().isNotEmpty,
+        );
+        final tabs = find.byKey(const ValueKey('workspace-detail-tabs'));
+        final l10n = AppLocalizations.of(tester.element(tabs))!;
+        Future<void> selectTab(String title) async {
+          await tester.tap(
+            find.descendant(of: tabs, matching: find.text(title)),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await selectTab(l10n.workspaceToolsTitle);
+        final toggle = find.byKey(WorkspaceToolsPane.toggleKey('read_file'));
+        expect(tester.widget<IosSwitch>(toggle).value, isTrue);
+        await tester.tap(toggle);
+        await _awaitIo(
+          tester,
+          () => !workspaces.byId(first.id)!.isToolEnabled('read_file'),
+        );
+        expect(tester.widget<IosSwitch>(toggle).value, isFalse);
+        expect(workspaces.byId(second.id)!.isToolEnabled('read_file'), isTrue);
+        await tester.runAsync(() async {
+          final reloaded = WorkspaceProvider(
+            store: ExtensionEntityStore(database),
+          );
+          await reloaded.loaded;
+          expect(reloaded.byId(first.id)!.isToolEnabled('read_file'), isFalse);
+          expect(reloaded.byId(second.id)!.isToolEnabled('read_file'), isTrue);
+          reloaded.dispose();
+        });
+        await selectTab(l10n.workspaceEntryFiles);
+        expect(find.text('README.txt'), findsOneWidget);
+        await selectTab(l10n.workspaceToolsTitle);
+        expect(tester.widget<IosSwitch>(toggle).value, isFalse);
+        await tester.tap(toggle);
+        await _awaitIo(
+          tester,
+          () => workspaces.byId(first.id)!.isToolEnabled('read_file'),
+        );
+        expect(tester.widget<IosSwitch>(toggle).value, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
   }
-
-  testWidgets(
-    'native desktop creates a managed workspace below the desktop breakpoint',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(900, 620);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(harness());
-      await _pumpUi(tester);
-      await tester.tap(find.byKey(WorkspacesPane.createKey));
-      await _settleSheet(tester);
-      expect(find.byType(BottomSheet), findsNothing);
-      await tester.enterText(find.byType(TextField), 'Native workspace');
-      await tester.pump();
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await _awaitIo(tester, () => workspaces.workspaces.isNotEmpty);
-      expect(workspaces.workspaces.single.name, 'Native workspace');
-      expect(find.byType(DesktopWorkspaceFiles), findsOneWidget);
-      await _awaitIo(
-        tester,
-        () => find.byType(FileBrowser).evaluate().isNotEmpty,
-      );
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
-
-  testWidgets(
-    'desktop links an existing folder and keeps invalid input editable',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1000, 660);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final folder = Directory(p.join(tempDir.path, 'Linked project'))
-        ..createSync();
-      File(
-        p.join(folder.path, 'existing.txt'),
-      ).writeAsStringSync('keep this file');
-      await tester.pumpWidget(harness());
-      await _pumpUi(tester);
-      await tester.tap(find.byKey(WorkspacesPane.createKey));
-      await _settleSheet(tester);
-      await tester.enterText(find.byType(TextField), 'Linked project');
-      await tester.tap(
-        find.byKey(const ValueKey('workspace-desktop-kind-linked')),
-      );
-      await tester.pump();
-      final pathField = find.descendant(
-        of: find.byKey(const ValueKey('workspace-desktop-path')),
-        matching: find.byType(TextField),
-      );
-      await tester.enterText(pathField, 'missing-relative-folder');
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('workspaces-create-confirm')));
-      await _pumpUi(tester);
-      expect(
-        find.byKey(const ValueKey('workspace-desktop-create-error')),
-        findsOneWidget,
-      );
-      expect(workspaces.workspaces, isEmpty);
-      await tester.enterText(pathField, folder.path);
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('workspaces-create-confirm')));
-      await _awaitIo(tester, () => workspaces.workspaces.isNotEmpty);
-      expect(workspaces.workspaces.single.kind, WorkspaceKind.linked);
-      expect(workspaces.workspaces.single.hostPath, folder.path);
-      await _awaitIo(
-        tester,
-        () => find
-            .byKey(FileBrowser.itemKey('existing.txt'))
-            .evaluate()
-            .isNotEmpty,
-      );
-      expect(find.byKey(FileBrowser.itemKey('existing.txt')), findsOneWidget);
-      expect(
-        File(p.join(folder.path, 'existing.txt')).readAsStringSync(),
-        'keep this file',
-      );
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
-
-  testWidgets(
-    'desktop folder picker can cancel and then link using the folder name',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1000, 700);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final previousPicker = FilePicker.platform;
-      final picker = _FolderPicker();
-      FilePicker.platform = picker;
-      addTearDown(() => FilePicker.platform = previousPicker);
-      await tester.pumpWidget(harness());
-      await _pumpUi(tester);
-      await tester.tap(find.byKey(WorkspacesPane.createKey));
-      await _settleSheet(tester);
-      await tester.tap(
-        find.byKey(const ValueKey('workspace-desktop-kind-linked')),
-      );
-      await tester.pump();
-      await tester.tap(find.text('Link folder'));
-      await _pumpUi(tester);
-      expect(
-        find.byKey(const ValueKey('workspace-desktop-create-error')),
-        findsNothing,
-      );
-      expect(workspaces.workspaces, isEmpty);
-      final folder = Directory(p.join(tempDir.path, 'Picked folder'))
-        ..createSync();
-      picker.folder = folder.path;
-      await tester.tap(find.text('Link folder'));
-      await _pumpUi(tester);
-      expect(find.text('Picked folder'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('workspaces-create-confirm')));
-      await _awaitIo(tester, () => workspaces.workspaces.isNotEmpty);
-      expect(workspaces.workspaces.single.hostPath, folder.path);
-      expect(workspaces.workspaces.single.name, 'Picked folder');
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
-
-  testWidgets(
-    'desktop create actions remain visible in a short window and Escape cancels',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(820, 420);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(harness());
-      await _pumpUi(tester);
-      await tester.tap(find.byKey(WorkspacesPane.createKey));
-      await _settleSheet(tester);
-      await tester.enterText(find.byType(TextField), 'Short window');
-      await tester.pump();
-      final confirm = find.byKey(const ValueKey('workspaces-create-confirm'));
-      expect(confirm.hitTestable(), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await _settleSheet(tester);
-      expect(confirm, findsNothing);
-      expect(workspaces.workspaces, isEmpty);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
-
-  testWidgets(
-    'desktop manager filters and switches files without pushing a page',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1280, 800);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      late Workspace alpha;
-      late Workspace beta;
-      await tester.runAsync(() async {
-        alpha = await workspaces.create(name: 'App redesign');
-        beta = await workspaces.create(name: 'Research notes');
-        final root = await workspaces.hostRootFor(alpha);
-        Directory(p.join(root, 'src')).createSync();
-        File(p.join(root, 'README.md')).writeAsStringSync('# App redesign');
-        File(p.join(root, 'package.json')).writeAsStringSync('{}');
-        final secondRoot = await workspaces.hostRootFor(beta);
-        File(p.join(secondRoot, 'notes.md')).writeAsStringSync('# Research');
-      });
-      await tester.pumpWidget(harness());
-      await _awaitIo(
-        tester,
-        () =>
-            find.byKey(FileBrowser.itemKey('README.md')).evaluate().isNotEmpty,
-      );
-      expect(find.byKey(FileBrowser.itemKey('README.md')), findsOneWidget);
-      await tester.runAsync(
-        () => workspaces.update(alpha.copyWith(name: 'Z app redesign')),
-      );
-      await tester.pump();
-      expect(
-        tester
-            .widget<DesktopWorkspaceFiles>(find.byType(DesktopWorkspaceFiles))
-            .workspace
-            .id,
-        alpha.id,
-      );
-      await tester.tap(find.byKey(WorkspacesPane.itemKey(beta.id)));
-      await _awaitIo(
-        tester,
-        () => find.byKey(FileBrowser.itemKey('notes.md')).evaluate().isNotEmpty,
-      );
-      expect(find.byKey(FileBrowser.itemKey('notes.md')), findsOneWidget);
-      expect(find.byKey(FileBrowser.itemKey('README.md')), findsNothing);
-      expect(find.byType(Scaffold), findsOneWidget);
-      final search = find.descendant(
-        of: find.byKey(const ValueKey('workspace-desktop-search')),
-        matching: find.byType(TextField),
-      );
-      await tester.enterText(search, 'research');
-      await tester.pump();
-      expect(find.byKey(WorkspacesPane.itemKey(alpha.id)), findsNothing);
-      expect(find.byKey(WorkspacesPane.itemKey(beta.id)), findsOneWidget);
-      tester.view.physicalSize = const Size(600, 650);
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('workspace-desktop-select')),
-        findsOneWidget,
-      );
-      expect(find.byKey(FileBrowser.itemKey('notes.md')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
 
   testWidgets(
     'wide mobile creation imports a copy into a managed workspace',
@@ -452,7 +241,7 @@ void main() {
       )!;
       await tester.tap(find.byKey(WorkspacesPane.createKey));
       await _settleSheet(tester);
-      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(BottomSheet), findsOneWidget);
       expect(find.text(l10n.workspaceMgmtImportFromFolder), findsOneWidget);
       expect(find.text(l10n.workspaceMgmtKindLinkedTitle), findsNothing);
       await tester.enterText(find.byType(TextField), 'Imported');
@@ -488,7 +277,7 @@ void main() {
       expect(original.readAsStringSync(), 'original');
       await _awaitIo(
         tester,
-        () => find.byType(DesktopWorkspaceFiles).evaluate().isNotEmpty,
+        () => find.byType(FileBrowser).evaluate().isNotEmpty,
       );
       await tester.pump(const Duration(seconds: 4));
       await tester.pump(const Duration(milliseconds: 400));

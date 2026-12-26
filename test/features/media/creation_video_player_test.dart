@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:Kelivo/core/database/app_database.dart';
 import 'package:Kelivo/core/models/media_creation.dart';
@@ -73,22 +72,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      for (
-        var i = 0;
-        !Platform.isLinux && platform.released.isEmpty && i < 100;
-        i++
-      ) {
+      for (var i = 0; platform.released.isEmpty && i < 100; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 5)),
         );
         await tester.pump();
       }
       expect(find.byTooltip('Open in system player'), findsOneWidget);
-      if (!Platform.isLinux) expect(platform.pluginHandlesLifecycle, isFalse);
-      expect(platform.released, Platform.isLinux ? isEmpty : [12]);
+      expect(platform.pluginHandlesLifecycle, isFalse);
+      expect(platform.released, [12]);
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
-      expect(platform.released, Platform.isLinux ? isEmpty : [12]);
+      expect(platform.released, [12]);
     },
   );
 }

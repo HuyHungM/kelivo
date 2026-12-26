@@ -1,11 +1,9 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/database/message_favorites_repository.dart';
 import '../../core/providers/message_favorites_provider.dart';
-import '../../desktop/hotkeys/chat_action_bus.dart';
-import '../../desktop/message_favorites_dialog.dart';
+import '../home/services/chat_action_bus.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/widgets/snackbar.dart';
 import 'pages/message_favorites_page.dart';
@@ -52,18 +50,11 @@ Future<void> removeMessageFavorite(
   );
 }
 
-/// Opens the favorites list: a centred panel on desktop, a page elsewhere.
-/// Choosing a reply returns to it in its conversation.
+/// Opens the favorites list. Choosing a reply returns to it in its conversation.
 Future<void> openMessageFavorites(BuildContext context) async {
-  final desktop =
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-  final favorite = desktop
-      ? await showMessageFavoritesDialog(context)
-      : await Navigator.of(context).push<MessageFavorite>(
-          MaterialPageRoute(builder: (_) => const MessageFavoritesPage()),
-        );
+  final favorite = await Navigator.of(context).push<MessageFavorite>(
+    MaterialPageRoute(builder: (_) => const MessageFavoritesPage()),
+  );
   if (favorite == null) return;
   // The version that was starred may not be the one the conversation shows.
   ChatActionBus.instance.fireNavigation(

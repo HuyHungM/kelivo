@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -397,6 +398,274 @@ void main() {
           ),
           isTrue,
         );
+      },
+    );
+
+    test(
+      'lifetime: cancel at install announcement preserves previous files',
+      () async {
+        final archive = _modelArchive(
+          archiveRoot: 'fixture-package',
+          files: {
+            'model.int8.onnx': [1],
+            'tokens.txt': [2],
+          },
+        );
+        final model = _fixtureModel(downloadBytes: archive.length);
+        final manager = SherpaModelManager(
+          modelsRoot: root,
+          catalog: [model],
+          httpClient: MockClient(
+            (_) async => http.Response.bytes(archive, HttpStatus.ok),
+          ),
+        );
+        addTearDown(manager.dispose);
+        final before = await manager.modelDirectory(model.id);
+        await before.create(recursive: true);
+        final original = await File(
+          p.join(before.path, 'keep.txt'),
+        ).writeAsString('old');
+        await expectLater(
+          manager.download(
+            model.id,
+            onProgress: (event) {
+              if (event.phase == SherpaModelDownloadPhase.installing) {
+                manager.cancelDownload(model.id);
+              }
+            },
+          ),
+          throwsA(isA<SherpaDownloadCancelledException>()),
+        );
+        expect(await original.readAsString(), 'old');
+        expect(await manager.isInstalled(model.id), isFalse);
+        expect(await _temporaryArtifacts(root), isEmpty);
+      },
+    );
+
+    test(
+      'lifetime: dispose during preflight prevents a new download',
+      () async {
+        final model = _fixtureModel(downloadBytes: 4);
+        var starts = 0;
+        final manager = SherpaModelManager(
+          modelsRoot: root,
+          catalog: [model],
+          httpClient: MockClient((_) async {
+            starts++;
+            return http.Response('', HttpStatus.serviceUnavailable);
+          }),
+        );
+        final loading = manager.download(model.id);
+        manager.dispose();
+        await expectLater(
+          loading,
+          throwsA(isA<SherpaDownloadCancelledException>()),
+        );
+        expect(starts, 0);
+        expect(await _temporaryArtifacts(root), isEmpty);
+      },
+    );
+
+    test(
+      'lifetime: direct cancel during preflight also stops download',
+      () async {
+        final model = _fixtureModel(downloadBytes: 4);
+        var starts = 0;
+        final manager = SherpaModelManager(
+          modelsRoot: root,
+          catalog: [model],
+          httpClient: MockClient((_) async {
+            starts++;
+            return http.Response('', HttpStatus.serviceUnavailable);
+          }),
+        );
+        addTearDown(manager.dispose);
+        final loading = manager.download(model.id);
+        manager.cancelDownload(model.id);
+        await expectLater(
+          loading,
+          throwsA(isA<SherpaDownloadCancelledException>()),
+        );
+        expect(starts, 0);
+        expect(await _temporaryArtifacts(root), isEmpty);
+      },
+    );
+
+    test(
+      'lifetime: cancel at the second status announcement releases body',
+      () async {
+        final model = _fixtureModel(downloadBytes: 4);
+        var cancellations = 0;
+        final body = StreamController<List<int>>(
+          onCancel: () {
+            cancellations++;
+          },
+        );
+        final manager = SherpaModelManager(
+          modelsRoot: root,
+          catalog: [model],
+          httpClient: _StreamingClient(
+            (_) async => http.StreamedResponse(body.stream, HttpStatus.ok),
+          ),
+        );
+        addTearDown(manager.dispose);
+        var seen = 0;
+        final done = manager.download(
+          model.id,
+          onProgress: (event) {
+            if (++seen == 2) manager.cancelDownload(model.id);
+          },
+        );
+        await expectLater(
+          done,
+          throwsA(isA<SherpaDownloadCancelledException>()),
+        );
+        expect(seen, 2);
+        final detached = cancellations;
+        if (detached == 0 && !body.hasListener) body.stream.listen(null);
+        await body.close();
+        expect(detached, 1);
+        expect(await _temporaryArtifacts(root), isEmpty);
+      },
+    );
+
+    test('lifetime: failed download releases stalled error body', () async {
+      final model = _fixtureModel(downloadBytes: 4);
+      final body = StreamController<List<int>>();
+      final entered = Completer<void>();
+      body.onListen = entered.complete;
+      final manager = SherpaModelManager(
+        modelsRoot: root,
+        catalog: [model],
+        httpClient: _StreamingClient(
+          (_) async =>
+              http.StreamedResponse(body.stream, HttpStatus.serviceUnavailable),
+        ),
+      );
+      addTearDown(manager.dispose);
+      final done = expectLater(
+        manager.download(model.id),
+        throwsA(isA<HttpException>()),
+      );
+      await entered.future.timeout(const Duration(seconds: 2));
+      await pumpEventQueue();
+      final held = body.hasListener;
+      await body.close();
+      await done;
+      expect(held, isFalse);
+      expect(await _temporaryArtifacts(root), isEmpty);
+    });
+
+    test(
+      'error-body cleanup failure preserves HTTP status and cleanup',
+      () async {
+        final model = _fixtureModel(downloadBytes: 4);
+        var cancellations = 0;
+        final body = StreamController<List<int>>();
+        body.onCancel = () {
+          cancellations++;
+          return Future<void>.error(
+            StateError('error-body cancellation failed'),
+          );
+        };
+        final manager = SherpaModelManager(
+          modelsRoot: root,
+          catalog: [model],
+          httpClient: _StreamingClient(
+            (_) async => http.StreamedResponse(
+              body.stream,
+              HttpStatus.serviceUnavailable,
+            ),
+          ),
+        );
+        addTearDown(manager.dispose);
+
+        await expectLater(
+          manager.download(model.id),
+          throwsA(
+            isA<HttpException>()
+                .having(
+                  (error) => error.message,
+                  'message',
+                  'Model download failed with HTTP 503',
+                )
+                .having((error) => error.uri, 'uri', model.archiveUri),
+          ),
+        );
+
+        final status = await manager.statusFor(model.id);
+        expect(status.state, SherpaModelInstallState.failed);
+        expect(status.error, contains('Model download failed with HTTP 503'));
+        expect(cancellations, 1);
+        expect(await _temporaryArtifacts(root), isEmpty);
+      },
+    );
+
+    test(
+      'error-body cleanup failure preserves cancellation and retry',
+      () async {
+        final archive = _modelArchive(
+          archiveRoot: 'fixture-package',
+          files: {
+            'model.int8.onnx': [1],
+            'tokens.txt': [2],
+          },
+        );
+        final model = _fixtureModel(downloadBytes: archive.length);
+        final token = SherpaDownloadCancellationToken();
+        final firstResponse = Completer<void>();
+        var requestCount = 0;
+        var cancellations = 0;
+        final manager = SherpaModelManager(
+          modelsRoot: root,
+          catalog: [model],
+          httpClient: _StreamingClient((_) async {
+            requestCount++;
+            if (requestCount == 1) {
+              final body = StreamController<List<int>>();
+              body.onCancel = () {
+                cancellations++;
+                return Future<void>.error(
+                  StateError('error-body cancellation failed'),
+                );
+              };
+              final response = http.StreamedResponse(
+                body.stream,
+                HttpStatus.serviceUnavailable,
+              );
+              firstResponse.complete();
+              return response;
+            }
+            return http.StreamedResponse(
+              Stream<List<int>>.fromIterable([archive]),
+              HttpStatus.ok,
+              contentLength: archive.length,
+            );
+          }),
+        );
+        addTearDown(manager.dispose);
+
+        final done = manager.download(model.id, cancellationToken: token);
+        final cancelled = expectLater(
+          done,
+          throwsA(isA<SherpaDownloadCancelledException>()),
+        );
+        await firstResponse.future.timeout(const Duration(seconds: 2));
+        token.cancel();
+        await cancelled;
+
+        final status = await manager.statusFor(model.id);
+        expect(status.state, SherpaModelInstallState.notInstalled);
+        expect(status.error, isNull);
+        expect(requestCount, 1);
+        expect(cancellations, 1);
+        expect(await _temporaryArtifacts(root), isEmpty);
+
+        await manager.download(model.id);
+
+        expect(requestCount, 2);
+        expect(await manager.isInstalled(model.id), isTrue);
+        expect(await _temporaryArtifacts(root), isEmpty);
       },
     );
 

@@ -23,11 +23,13 @@ part 'claude_oauth_adapter.dart';
 class OAuthLoginPrompt {
   const OAuthLoginPrompt({
     required this.url,
+    this.verificationUri,
     this.userCode,
     this.browserAuthorization = false,
     this.submitAuthorizationCode,
   });
   final Uri url;
+  final Uri? verificationUri;
   final String? userCode;
   final bool browserAuthorization;
   final bool Function(String input)? submitAuthorizationCode;
@@ -49,6 +51,14 @@ class OAuthWireResponse {
   /// A non-object error body, for adapters that recognize a provider refusal.
   final String? errorText;
   bool get ok => status >= 200 && status < 300;
+
+  String? get _errorCode {
+    final error = oauthMap(data['error']);
+    return oauthString(data['code']) ??
+        oauthString(error['code']) ??
+        oauthString(error['type']) ??
+        oauthString(data['error']);
+  }
 }
 
 /// Form encoding, bounded requests and redirect handling shared by adapters.
@@ -134,11 +144,7 @@ ProviderOAuthException _requestFailure(
 }) {
   final data = response.data;
   final error = oauthMap(data['error']);
-  final code =
-      oauthString(data['code']) ??
-      oauthString(error['code']) ??
-      oauthString(error['type']) ??
-      oauthString(data['error']);
+  final code = response._errorCode;
   final messages = <String>{
     if (oauthString(textMessage) case final value?) value,
     if (oauthString(data['message']) case final value?) value,
@@ -220,6 +226,7 @@ abstract class ProviderOAuthAdapter {
     OAuthProvider.grok => GrokOAuthAdapter(),
     OAuthProvider.kimi => KimiOAuthAdapter(),
     OAuthProvider.claude => ClaudeOAuthAdapter(),
+    OAuthProvider.nous => NousOAuthAdapter(),
   };
 
   Map<String, String> headers(ProviderOAuthCredentials credentials) => {
@@ -236,39 +243,44 @@ abstract class ProviderOAuthAdapter {
 
   Future<String> tokenEndpoint(OAuthWire wire) async => provider.tokenEndpoint;
 
+  Map<String, String> refreshForm(ProviderOAuthCredentials stored) => {
+    'grant_type': 'refresh_token',
+    'client_id': provider.clientId,
+    'refresh_token': stored.refreshToken,
+  };
+
+  Map<String, String> refreshHeaders(ProviderOAuthCredentials stored) =>
+      tokenHeaders(stored.deviceId);
+
+  static const _invalidRefreshErrors = {
+    'invalid_grant',
+    'invalid_token',
+    'refresh_token_reused',
+    'refresh_token_expired',
+    'refresh_token_invalid',
+  };
+
+  bool isInvalidRefreshResponse(OAuthWireResponse response, String? error) =>
+      response.status == 401 || _invalidRefreshErrors.contains(error);
+
   Future<ProviderOAuthCredentials> refresh(
     OAuthWire wire,
     ProviderOAuthCredentials stored,
   ) => oauthAtStage(ProviderOAuthStage.refreshToken, () async {
     final response = await wire.request(
       await tokenEndpoint(wire),
-      form: {
-        'grant_type': 'refresh_token',
-        'client_id': provider.clientId,
-        'refresh_token': stored.refreshToken,
-      },
-      headers: tokenHeaders(stored.deviceId),
+      form: refreshForm(stored),
+      headers: refreshHeaders(stored),
       timeout: tokenRequestTimeout,
     );
     if (!response.ok) {
       final error =
           oauthString(response.data['error']) ??
           oauthString(oauthMap(response.data['error'])['code']);
-      final invalid =
-          response.status == 401 ||
-          {
-            'invalid_grant',
-            'invalid_token',
-            'refresh_token_reused',
-            'refresh_token_expired',
-            'refresh_token_invalid',
-          }.contains(error);
-      final failure = _requestFailure(response, stored);
-      throw ProviderOAuthException(
-        invalid ? ProviderOAuthFailure.loginRequired : failure.kind,
-        statusCode: response.status,
-        code: failure.code,
-        message: failure.message,
+      throw _requestFailure(
+        response,
+        stored,
+        loginRequired: isInvalidRefreshResponse(response, error),
       );
     }
     return credentials(response.data, stored: stored);
@@ -357,35 +369,49 @@ abstract class ProviderOAuthAdapter {
     );
     final device = oauthString(init.data['device_code']);
     final userCode = oauthString(init.data['user_code']);
-    final url =
-        oauthString(init.data['verification_uri_complete']) ??
-        oauthString(init.data['verification_uri']);
+    final verification = oauthString(init.data['verification_uri']);
+    final complete = oauthString(init.data['verification_uri_complete']);
+    final nous = provider == OAuthProvider.nous;
+    final url = nous
+        ? parseNousHttpsUri(complete)
+        : Uri.tryParse(complete ?? verification ?? '');
+    final manual = nous ? parseNousHttpsUri(verification) : null;
+    final expires = oauthNumber(init.data['expires_in']);
+    final seconds = oauthNumber(init.data['interval']);
     if (!init.ok ||
         device == null ||
         userCode == null ||
         url == null ||
-        Uri.tryParse(url)?.scheme != 'https') {
+        url.scheme != 'https' ||
+        (nous &&
+            (init.data['error'] != null ||
+                manual == null ||
+                !NousOAuthAdapter._validSeconds(expires) ||
+                !NousOAuthAdapter._validSeconds(seconds)))) {
       throw ProviderOAuthException(
         ProviderOAuthFailure.invalidResponse,
         statusCode: init.status,
       );
     }
     cancellation.check();
-    final deadline = DateTime.now().add(
-      Duration(
-        seconds: (oauthNumber(init.data['expires_in']) ?? 600)
-            .clamp(1, 1800)
-            .toInt(),
-      ),
-    );
+    final lifetime = (expires ?? 600).clamp(1, 1800).toInt();
+    final now = nous ? clock.now : DateTime.now;
+    final deadline = now().add(Duration(seconds: lifetime));
     var interval = Duration(
-      seconds: (oauthNumber(init.data['interval']) ?? 5).clamp(1, 60).toInt(),
+      seconds: (seconds ?? 5).clamp(1, nous ? lifetime : 60).toInt(),
     );
-    await onPrompt(OAuthLoginPrompt(url: Uri.parse(url), userCode: userCode));
+    await onPrompt(
+      OAuthLoginPrompt(url: url, verificationUri: manual, userCode: userCode),
+    );
     return oauthAtStage(ProviderOAuthStage.waitDeviceAuthorization, () async {
-      while (DateTime.now().isBefore(deadline)) {
-        await cancellation.wait(interval);
-        if (!DateTime.now().isBefore(deadline)) break;
+      while (true) {
+        final remaining = deadline.difference(now());
+        if (remaining <= Duration.zero) break;
+        await cancellation.wait(
+          nous && remaining < interval ? remaining : interval,
+        );
+        final timeLeft = deadline.difference(now());
+        if (timeLeft <= Duration.zero) break;
         final response = await wire.request(
           tokenUrl,
           form: {
@@ -394,6 +420,9 @@ abstract class ProviderOAuthAdapter {
             'device_code': device,
           },
           headers: tokenHeaders(deviceId),
+          timeout: nous && timeLeft < tokenRequestTimeout
+              ? timeLeft
+              : tokenRequestTimeout,
         );
         cancellation.check();
         if (response.ok && response.data['access_token'] != null) {
@@ -432,9 +461,14 @@ abstract class ProviderOAuthAdapter {
 
   Future<List<Map<String, dynamic>>> models(
     OAuthWire wire,
-    ProviderOAuthCredentials credentials,
-  ) async {
-    final result = await get(wire, '${provider.baseUrl}/models', credentials);
+    ProviderOAuthCredentials credentials, {
+    String? baseUrl,
+  }) async {
+    final result = await get(
+      wire,
+      '${baseUrl ?? provider.baseUrl}/models',
+      credentials,
+    );
     if (result['data'] is! List) {
       throw const ProviderOAuthException(ProviderOAuthFailure.invalidResponse);
     }
@@ -655,8 +689,9 @@ class ChatGptOAuthAdapter extends ProviderOAuthAdapter {
   @override
   Future<List<Map<String, dynamic>>> models(
     OAuthWire wire,
-    ProviderOAuthCredentials credentials,
-  ) async {
+    ProviderOAuthCredentials credentials, {
+    String? baseUrl,
+  }) async {
     final data = await get(
       wire,
       '${provider.baseUrl}/models?client_version=$clientVersion',
@@ -795,8 +830,9 @@ class GrokOAuthAdapter extends ProviderOAuthAdapter {
   @override
   Future<List<Map<String, dynamic>>> models(
     OAuthWire wire,
-    ProviderOAuthCredentials credentials,
-  ) async {
+    ProviderOAuthCredentials credentials, {
+    String? baseUrl,
+  }) async {
     final catalogs = await Future.wait([
       get(wire, 'https://cli-chat-proxy.grok.com/v1/models-v2', credentials),
       get(wire, '${provider.baseUrl}/models', credentials),
@@ -950,6 +986,138 @@ class KimiOAuthAdapter extends ProviderOAuthAdapter {
   }) async => parseKimiUsage(
     await get(wire, '${provider.baseUrl}/usages', credentials),
   );
+}
+
+class NousOAuthAdapter extends ProviderOAuthAdapter {
+  @override
+  OAuthProvider get provider => OAuthProvider.nous;
+
+  String inferenceBaseUrl = OAuthProvider.nous.baseUrl;
+
+  static bool _validSeconds(double? value) =>
+      value != null && value > 0 && value == value.toInt();
+
+  @override
+  Future<ProviderOAuthCredentials> login(
+    OAuthWire wire,
+    OAuthCancellation cancellation,
+    OAuthPromptHandler onPrompt, {
+    bool deviceCode = true,
+    OAuthUrlLauncher? launcher,
+  }) => deviceLogin(
+    wire,
+    cancellation,
+    onPrompt,
+    'https://portal.nousresearch.com/api/oauth/device/code',
+  );
+
+  @override
+  Map<String, String> refreshForm(ProviderOAuthCredentials stored) => {
+    'grant_type': 'refresh_token',
+    'client_id': provider.clientId,
+  };
+
+  @override
+  Map<String, String> refreshHeaders(ProviderOAuthCredentials stored) => {
+    'x-nous-refresh-token': stored.refreshToken,
+  };
+
+  static bool _isChallenge(OAuthWireResponse response) =>
+      response.headers['cf-mitigated']?.toLowerCase() == 'challenge' ||
+      response.headers['content-type']?.toLowerCase().contains('text/html') ==
+          true;
+
+  static bool rejectsBearer(OAuthWireResponse response) =>
+      response.status == 401 &&
+      !_isChallenge(response) &&
+      const {
+        'invalid_token',
+        'expired_token',
+        'unauthorized',
+        'authentication_error',
+        'invalid_api_key',
+        'access_denied',
+      }.contains(response._errorCode);
+
+  @override
+  bool isInvalidRefreshResponse(OAuthWireResponse response, String? error) {
+    // An edge refusal (even HTTP 401) is not evidence of a revoked grant.
+    if (response.status < 400 ||
+        response.status >= 500 ||
+        response.status == 408 ||
+        response.status == 429 ||
+        _isChallenge(response)) {
+      return false;
+    }
+    return const {
+      ...ProviderOAuthAdapter._invalidRefreshErrors,
+      'access_denied',
+      'expired_token',
+      'refresh_token_reuse',
+    }.contains(error ?? response._errorCode);
+  }
+
+  @override
+  ProviderOAuthCredentials credentials(
+    Map<String, dynamic> data, {
+    ProviderOAuthCredentials? stored,
+    String? deviceId,
+  }) {
+    if (data['error'] != null ||
+        (data.containsKey('refresh_token') &&
+            oauthString(data['refresh_token']) == null) ||
+        (data.containsKey('expires_in') &&
+            !_validSeconds(oauthNumber(data['expires_in'])))) {
+      throw const ProviderOAuthException(ProviderOAuthFailure.invalidResponse);
+    }
+    final result = super.credentials(data, stored: stored, deviceId: deviceId);
+    final headerToken = RegExp(r'^[\x21-\x7e]+$');
+    if (!headerToken.hasMatch(result.accessToken) ||
+        !headerToken.hasMatch(result.refreshToken) ||
+        !result.expiresAt.isAfter(DateTime.now())) {
+      throw const ProviderOAuthException(ProviderOAuthFailure.invalidResponse);
+    }
+    inferenceBaseUrl = normalizeNousInferenceBaseUrl(
+      data['inference_base_url'],
+    );
+    return result;
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> models(
+    OAuthWire wire,
+    ProviderOAuthCredentials credentials, {
+    String? baseUrl,
+  }) async {
+    final response = await wire.request(
+      '${normalizeNousInferenceBaseUrl(baseUrl)}/models',
+      headers: headers(credentials),
+    );
+    if (!response.ok) {
+      throw _requestFailure(
+        response,
+        credentials,
+        loginRequired: rejectsBearer(response),
+      );
+    }
+    final rows = response.data['data'];
+    if (response.data['error'] != null ||
+        rows is! List ||
+        rows.any(
+          (row) =>
+              row is! Map<String, dynamic> || oauthString(row['id']) == null,
+        )) {
+      throw const ProviderOAuthException(ProviderOAuthFailure.invalidResponse);
+    }
+    return rows.cast<Map<String, dynamic>>();
+  }
+
+  @override
+  Future<ProviderUsageSnapshot> usage(
+    OAuthWire wire,
+    ProviderOAuthCredentials credentials, {
+    ProviderUsageSnapshot? previous,
+  }) async => ProviderUsageSnapshot(windows: const [], fetchedAt: clock.now());
 }
 
 DateTime? _reset(Object? value) {

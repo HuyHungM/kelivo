@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:Kelivo/core/models/translation_language.dart';
 import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/desktop/desktop_translate_page.dart';
 import 'package:Kelivo/features/translate/pages/translate_page.dart';
 import 'package:Kelivo/features/translate/widgets/translation_output.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
@@ -50,18 +49,16 @@ Future<void> _sendDelta(HttpResponse response, String text) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     testWidgets(
-      '${desktop ? 'desktop' : 'mobile'} translation renders streaming math '
+      '${wide ? 'wide mobile' : 'mobile'} translation renders streaming math '
       'and copies original text after completion and cancellation',
       (tester) async {
-        debugDefaultTargetPlatformOverride = desktop
-            ? TargetPlatform.windows
-            : TargetPlatform.android;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
           tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = desktop
-              ? const Size(1100, 800)
+          tester.view.physicalSize = wide
+              ? const Size(1280, 800)
               : const Size(390, 844);
           addTearDown(tester.view.reset);
 
@@ -137,9 +134,7 @@ void main() {
               child: MaterialApp(
                 localizationsDelegates: AppLocalizations.localizationsDelegates,
                 supportedLocales: AppLocalizations.supportedLocales,
-                home: desktop
-                    ? const DesktopTranslatePage()
-                    : const TranslatePage(),
+                home: const TranslatePage(),
               ),
             ),
           );
@@ -149,18 +144,7 @@ void main() {
           Future<void> revealLanguage(Finder current, Finder next) async {
             await tester.tap(current);
             await tester.pumpAndSettle();
-            if (desktop) {
-              await tester.scrollUntilVisible(
-                next,
-                150,
-                scrollable: find.descendant(
-                  of: find.byType(ListView),
-                  matching: find.byType(Scrollable),
-                ),
-              );
-            } else {
-              await tester.ensureVisible(next);
-            }
+            await tester.ensureVisible(next);
             await tester.pumpAndSettle();
           }
 
@@ -177,12 +161,7 @@ void main() {
             of: output,
             matching: find.byType(MarkstreamView),
           );
-          Finder action(String label) => desktop
-              ? find.byWidgetPredicate(
-                  (widget) =>
-                      widget is Semantics && widget.properties.tooltip == label,
-                )
-              : find.byTooltip(label);
+          Finder action(String label) => find.byTooltip(label);
 
           Future<HttpResponse> start({
             required String source,
@@ -209,11 +188,7 @@ void main() {
               }
 
               unawaited(accept());
-              await tester.tap(
-                desktop
-                    ? find.text('Translate').last
-                    : find.widgetWithText(IosCardPress, 'Translate'),
-              );
+              await tester.tap(find.widgetWithText(IosCardPress, 'Translate'));
             });
             await tester.pump();
             expect(

@@ -1031,9 +1031,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get assistantEditClearButton => 'Очистить';
 
   @override
-  String get desktopNavChatTooltip => 'Чат';
-
-  @override
   String get desktopNavTranslateTooltip => 'Перевод';
 
   @override
@@ -1043,13 +1040,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get desktopNavGlobalSearchTooltip => 'Глобальный поиск';
 
   @override
-  String get desktopNavThemeToggleTooltip => 'Тема';
-
-  @override
   String get desktopNavSettingsTooltip => 'Настройки';
-
-  @override
-  String get desktopAvatarMenuUseEmoji => 'Использовать эмодзи';
 
   @override
   String get cameraPermissionDeniedMessage =>
@@ -1057,12 +1048,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get openSystemSettings => 'Открыть настройки';
-
-  @override
-  String get desktopAvatarMenuChangeFromImage => 'Сменить из изображения…';
-
-  @override
-  String get desktopAvatarMenuReset => 'Сбросить аватар';
 
   @override
   String get assistantEditAvatarChooseImage => 'Выбрать изображение';
@@ -1552,21 +1537,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get assistantSettingsAddSheetSave => 'Сохранить';
-
-  @override
-  String get desktopAssistantsListTitle => 'Ассистенты';
-
-  @override
-  String get desktopSidebarTabAssistants => 'Ассистенты';
-
-  @override
-  String get desktopSidebarTabTopics => 'Темы';
-
-  @override
-  String get desktopTrayMenuShowWindow => 'Показать окно';
-
-  @override
-  String get desktopTrayMenuExit => 'Выход';
 
   @override
   String get hotkeyToggleAppVisibility => 'Показать/скрыть приложение';
@@ -3483,6 +3453,21 @@ class AppLocalizationsRu extends AppLocalizations {
   String get chatInputBarMoreTooltip => 'Добавить';
 
   @override
+  String get chatInputBarAttachmentsTooltip => 'Прикрепить';
+
+  @override
+  String get chatInputBarActionsMoreTooltip => 'Ещё';
+
+  @override
+  String get chatInputBarSendTooltip => 'Отправить сообщение';
+
+  @override
+  String get chatInputBarStopTooltip => 'Остановить генерацию';
+
+  @override
+  String get chatInputBarQueueTooltip => 'Добавить сообщение в очередь';
+
+  @override
   String get chatInputBarVoiceInputTooltip => 'Голосовой ввод';
 
   @override
@@ -5317,15 +5302,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get shareProviderSheetShareButton => 'Поделиться';
 
   @override
-  String get desktopProviderContextMenuShare => 'Поделиться';
-
-  @override
-  String get desktopProviderShareCopyText => 'Копировать текст';
-
-  @override
-  String get desktopProviderShareCopyQr => 'Копировать QR';
-
-  @override
   String get providerDetailPageApiBaseUrlLabel => 'Базовый URL API';
 
   @override
@@ -6232,22 +6208,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get displaySettingsPageAutoSwitchTopicsTitle => 'Автопереход к темам';
 
   @override
-  String get desktopDisplaySettingsFullWidthChatTitle => 'Чат на всю ширину';
-
-  @override
-  String get desktopDisplaySettingsFullWidthChatSubtitle =>
-      'Растянуть сообщения и поле ввода на всю доступную ширину области чата.';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionTitle => 'Положение тем';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionLeft => 'Слева';
-
-  @override
-  String get desktopDisplaySettingsTopicPositionRight => 'Справа';
-
-  @override
   String get displaySettingsPageNewChatOnLaunchSubtitle =>
       'Автоматически создавать новый чат при запуске';
 
@@ -6284,9 +6244,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get displaySettingsPageThemeColorTitle => 'Цвет темы';
 
   @override
-  String get desktopSettingsFontsTitle => 'Шрифты';
-
-  @override
   String get linuxHideTitleBarTitle => 'Скрыть системный заголовок окна';
 
   @override
@@ -6299,20 +6256,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get desktopShowWindowPinButton => 'Показывать кнопку закрепления окна';
-
-  @override
-  String get desktopShowWindowPinButtonDescription =>
-      'Закрепление сохраняется, пока вы не открепите окно или не выйдете из Kelivo, даже если скроете кнопку.';
-
-  @override
-  String get desktopPinWindow => 'Держать окно поверх других';
-
-  @override
-  String get desktopUnpinWindow => 'Открепить окно';
-
-  @override
-  String get desktopWindowPinError =>
-      'Не удалось изменить режим «поверх всех окон» для окна.';
 
   @override
   String get linuxHideTitleBarDescription =>
@@ -6333,19 +6276,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Сворачивать в трей при закрытии';
 
   @override
-  String get desktopFontAppLabel => 'Шрифт приложения';
-
-  @override
-  String get desktopFontCodeLabel => 'Шрифт кода';
-
-  @override
   String get desktopFontFamilySystemDefault => 'Системный по умолчанию';
 
   @override
   String get desktopFontFamilyMonospaceDefault => 'Моноширинный';
-
-  @override
-  String get desktopFontFilterHint => 'Фильтр шрифтов...';
 
   @override
   String get displaySettingsPageAppFontTitle => 'Шрифт приложения';
@@ -6362,9 +6296,6 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get fontPickerImportFailed =>
       'Не удалось применить этот шрифт. Выберите допустимый файл TTF или OTF.';
-
-  @override
-  String get desktopFontLoading => 'Загрузка шрифтов…';
 
   @override
   String get displaySettingsPageFontLocalFileLabel => 'Локальный файл';
@@ -7950,9 +7881,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get assistantEditPresetRoleAssistant => 'Ассистент';
 
   @override
-  String get desktopTtsPleaseAddProvider => 'Сначала добавьте провайдера TTS';
-
-  @override
   String get settingsPageNetworkProxy => 'Сетевой прокси';
 
   @override
@@ -8073,10 +8001,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String autoRetryCountdown(int seconds, int attempt, int maxRetries) {
     return 'Повтор через $seconds с ($attempt/$maxRetries)';
   }
-
-  @override
-  String get desktopShowProviderInModelCapsule =>
-      'Показывать провайдера в капсуле модели';
 
   @override
   String get messageWebViewOpenInBrowser => 'Открыть в браузере';
@@ -11564,12 +11488,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get terminalTitle => 'Терминал';
-
-  @override
-  String get terminalOpenInSystem => 'Открыть в системном терминале';
-
-  @override
-  String get terminalHostDirectory => 'Каталог хоста';
 
   @override
   String get terminalBindWorkspaceFirst => 'Сначала привяжите рабочую область';
@@ -18321,28 +18239,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get workspaceEnvNativeShellSave => 'Сохранить';
 
   @override
-  String get desktopAutostartTitle => 'Запускать при входе';
-
-  @override
-  String get desktopAutostartDescription =>
-      'Запускать Kelivo при входе в систему на этом компьютере.';
-
-  @override
-  String get desktopAutostartHiddenTitle => 'Скрывать в трей при автозапуске';
-
-  @override
-  String get desktopAutostartHiddenDescription =>
-      'Требуется автозапуск и значок в трее. При ручном запуске Kelivo окно всё равно отображается.';
-
-  @override
-  String get desktopAutostartUnsupported =>
-      'Автозапуск требует macOS 13 или новее.';
-
-  @override
-  String get desktopAutostartError =>
-      'Не удалось применить настройку автозапуска. Проверьте Kelivo в настройках автозагрузки или элементов входа системы и повторите попытку.';
-
-  @override
   String get compressionOutputBudget => 'Общий лимит вывода (токены)';
 
   @override
@@ -18817,9 +18713,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get backupAutoDestinationS3 => 'S3';
 
   @override
-  String get backupAutoDestinationLocal => 'Локальная папка';
-
-  @override
   String get backupAutoNeedRemoteHint => 'Сначала настройте WebDAV или S3.';
 
   @override
@@ -18850,10 +18743,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get backupAutoLocalRetentionUnlimited => 'Без ограничений';
-
-  @override
-  String get backupAutoLocalNow =>
-      'Создать резервную копию в этой папке сейчас';
 
   @override
   String get backupAutoLocalDirUnavailable =>

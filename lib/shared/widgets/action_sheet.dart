@@ -1,16 +1,13 @@
 import 'package:Kelivo/icons/lucide_adapter.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 
 import 'package:Kelivo/core/services/haptics.dart';
-import 'package:Kelivo/desktop/desktop_context_menu.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'package:Kelivo/shared/widgets/section_card.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
 
-/// One row in [showMobileActionSheet] / [showAdaptiveActionMenu].
+/// One row in [showMobileActionSheet] / [showMobileActionSheet].
 ///
 /// Mirrors `message_more_sheet.dart` `_actionItem`.
 class ActionSheetItem {
@@ -37,15 +34,10 @@ class ActionSheetItem {
   final Key? key;
 }
 
-bool _isDesktopPlatform() {
-  return defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-}
-
 /// Mobile ⋯ menu matching `showMessageMoreSheet` (overlaySurface, top
 /// radius 20, handle, h48 r14 tiles).
 ///
+/// Pops the sheet before invoking [ActionSheetItem.onTap].
 /// Pops the sheet before invoking [ActionSheetItem.onTap].
 Future<void> showMobileActionSheet(
   BuildContext context, {
@@ -61,38 +53,6 @@ Future<void> showMobileActionSheet(
     ),
     builder: (ctx) => _MobileActionSheet(title: title, items: items),
   );
-}
-
-/// Desktop: [showDesktopContextMenuAt] with `danger:` from
-/// [ActionSheetItem.destructive]. Mobile: [showMobileActionSheet].
-///
-/// Platform branch matches `message_more_sheet.dart`.
-Future<void> showAdaptiveActionMenu(
-  BuildContext context, {
-  required Offset anchor,
-  String? title,
-  required List<ActionSheetItem> items,
-}) {
-  if (_isDesktopPlatform()) {
-    return showDesktopContextMenuAt(
-      context,
-      globalPosition: anchor,
-      items: [
-        for (final item in items)
-          DesktopContextMenuItem(
-            icon: item.icon,
-            label: item.label,
-            subtitle: item.subtitle,
-            groupLabel: item.groupLabel,
-            danger: item.destructive,
-            checked: item.checked,
-            startsGroup: item.startsGroup,
-            onTap: item.onTap,
-          ),
-      ],
-    );
-  }
-  return showMobileActionSheet(context, title: title, items: items);
 }
 
 class _MobileActionSheet extends StatelessWidget {

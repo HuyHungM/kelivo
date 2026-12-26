@@ -26,7 +26,7 @@ class PausedRuntime extends WorkspaceRuntime {
   final finish = Completer<void>();
   @override
   Future<RuntimeStatus> status() async =>
-      const RuntimeStatus(ready: true, engine: 'fake', sandboxed: true);
+      const RuntimeStatus(ready: true, engine: 'fake');
   @override
   Stream<CommandEvent> run(CommandRequest request) async* {
     started.complete();

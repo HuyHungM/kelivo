@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
 
 import '../widgets/browser_progressive_edge.dart';
@@ -46,13 +45,9 @@ class BrowserMobileLayout extends StatelessWidget {
   static const double expandedChromeHeight = 54;
 
   static double collapseDropFor(double bottomSafeInset) =>
-      bottomSafeInset.clamp(
-        0.0,
-        defaultTargetPlatform == TargetPlatform.android ? 16.0 : 20.0,
-      );
+      bottomSafeInset.clamp(0.0, 16.0);
 
-  static double get toolbarBottomGap =>
-      defaultTargetPlatform == TargetPlatform.android ? 16 : 10;
+  static double get toolbarBottomGap => 16;
 
   static double controlHeightFor(double collapseProgress) =>
       48 - 14 * collapseProgress;
@@ -143,8 +138,7 @@ class BrowserMobileLayout extends StatelessWidget {
               key: const ValueKey('browserMobileToolbarSlot'),
               duration: Duration(
                 milliseconds:
-                    defaultTargetPlatform == TargetPlatform.android &&
-                        !viewportResizesForKeyboard &&
+                    !viewportResizesForKeyboard &&
                         !MediaQuery.disableAnimationsOf(context)
                     ? 240
                     : 0,

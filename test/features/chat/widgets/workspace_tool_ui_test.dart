@@ -1,7 +1,6 @@
 import 'package:Kelivo/core/models/tool_permission_mode.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' show PointerDeviceKind;
 
 import '../../../support/android_selection_menu_mock.dart';
 import '../../../support/business_test_harness.dart';
@@ -29,7 +28,6 @@ import 'package:Kelivo/features/chat/widgets/chat_message_widget.dart';
 import 'package:Kelivo/features/chat/widgets/tool_detail_text_section.dart';
 import 'package:Kelivo/features/chat/widgets/viewport_block_list.dart';
 import 'package:Kelivo/features/chat/widgets/quote_interaction_scope.dart';
-import 'package:Kelivo/features/chat/widgets/selection_quick_toolbar.dart';
 import 'package:Kelivo/features/chat/widgets/selection_result_panel.dart';
 import 'package:Kelivo/features/home/services/ask_user_interaction_service.dart';
 import 'package:Kelivo/features/chat/widgets/workspace_tool_detail.dart';
@@ -321,7 +319,7 @@ void main() {
     },
   );
 
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+  for (final platform in [TargetPlatform.android]) {
     testWidgets(
       'app control opens long results in the platform tool detail on $platform',
       (tester) async {
@@ -357,11 +355,7 @@ void main() {
         expect(find.textContaining('Result line 0'), findsNothing);
         await tester.tap(find.text('Configure relay'));
         await tester.pumpAndSettle();
-        final route = find.byKey(
-          platform == TargetPlatform.macOS
-              ? const ValueKey('tool_detail_desktop_dialog')
-              : CustomBottomSheet.panelKey,
-        );
+        final route = find.byKey(CustomBottomSheet.panelKey);
         expect(route, findsOneWidget);
         final sections = tester.widgetList<ToolDetailTextSection>(
           find.descendant(
@@ -1562,10 +1556,7 @@ void main() {
         approval.deny('pending-1', conversationId: 'c1');
         expect((await pending).approved, isFalse);
       },
-      variant: TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.macOS,
-      }),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
     testWidgets('More switches to full access and releases every request', (
@@ -1635,7 +1626,7 @@ void main() {
       await tester.tap(find.byIcon(Lucide.ChevronRight).last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      final detail = find.byKey(const ValueKey('tool_detail_desktop_dialog'));
+      final detail = find.byKey(CustomBottomSheet.panelKey);
       expect(
         find.descendant(
           of: detail,
@@ -1651,7 +1642,7 @@ void main() {
       );
       approval.deny('pending-detail', conversationId: 'c1');
       expect((await pending).approved, isFalse);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 
   testWidgets('a shell step sits in the timeline card and opens its detail', (
@@ -1813,8 +1804,13 @@ void main() {
 
   for (final replacement in ['the ERROR state', 'x']) {
     testWidgets(
-      'desktop shell selection follows a line rewritten to "$replacement"',
+      'Android shell selection handles a line rewritten to "$replacement"',
       (tester) async {
+        tester.view.physicalSize = const Size(390, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final menu = AndroidSelectionMenuMock();
+        addTearDown(menu.dispose);
         final registry = ToolRunRegistry();
         final run = registry.start(
           'tc-1',
@@ -1840,38 +1836,32 @@ void main() {
             ],
           ),
         );
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Run command'));
+        // The sheet starts its entrance animation in a post-frame callback.
+        await tester.pump();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
-        final bounds = _outputWordBounds(tester, 'READY');
-        final drag = await tester.startGesture(
-          bounds.centerLeft,
-          kind: PointerDeviceKind.mouse,
-        );
-        await drag.moveTo(bounds.centerRight);
-        await tester.pump();
-        await drag.up();
-        await drag.removePointer();
-        await tester.pump();
-        await tester.pump();
-        final toolbar = find.byType(SelectionQuickToolbar);
-        expect(toolbar, findsOneWidget);
+        await tester.longPressAt(_outputWordBounds(tester, 'READY').center);
+        for (var i = 0; i < 20 && !menu.isShown; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(menu.isShown, isTrue);
+        expect(menu.labels, contains('Quote'));
 
         run.appendStdout(utf8.encode('\r$replacement'));
         run.complete(status: ToolRunStatus.succeeded);
         await tester.pumpAndSettle();
-        if (replacement == 'x') {
-          expect(toolbar, findsNothing);
-          expect(draft.quotes, isEmpty);
-        } else {
-          await tester.tap(
-            find.descendant(of: toolbar, matching: find.text('Quote')),
-          );
+        expect(menu.isShown, isFalse);
+        expect(draft.quotes, isEmpty);
+        if (replacement != 'x') {
+          await _selectOutputWord(tester, 'ERROR');
+          await menu.press('Quote');
           await tester.pumpAndSettle();
           expect(draft.quotes.single.text, 'ERROR');
         }
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
@@ -1921,73 +1911,65 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(CustomBottomSheet.panelKey), findsOneWidget);
-    expect(find.byKey(kWorkspaceToolDetailDesktopKey), findsNothing);
     expect(find.text('Path'), findsWidgets);
     expect(find.text('Command'), findsNothing);
   });
 
-  testWidgets(
-    'workspace tool cards keep desktop dialogs below the width breakpoint',
-    (tester) async {
-      tester.view.physicalSize = const Size(1162, 759);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('workspace tool cards use bottom sheets at every width', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1162, 759);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      for (final (tool, title) in const [
-        ('list_dir', 'List /project'),
-        ('shell', 'Run command'),
-      ]) {
-        await tester.pumpWidget(
-          _harness(
-            toolParts: [
-              _uiPart(
+    for (final (tool, title) in const [
+      ('list_dir', 'List /project'),
+      ('shell', 'Run command'),
+    ]) {
+      await tester.pumpWidget(
+        _harness(
+          toolParts: [
+            _uiPart(
+              tool: tool,
+              arguments: const {'path': '/project', 'command': 'ls'},
+              content: 'README.md\nlib/',
+              meta: WorkspaceToolMetadata(
                 tool: tool,
-                arguments: const {'path': '/project', 'command': 'ls'},
-                content: 'README.md\nlib/',
-                meta: WorkspaceToolMetadata(
-                  tool: tool,
-                  status: 'ok',
-                  path: '/project',
-                  command: tool == 'shell' ? 'ls' : null,
-                  stdoutPreview: 'README.md\nlib/',
-                ),
+                status: 'ok',
+                path: '/project',
+                command: tool == 'shell' ? 'ls' : null,
+                stdoutPreview: 'README.md\nlib/',
               ),
-            ],
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(title));
-        await tester.pumpAndSettle();
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
 
-        final dialog = find.byKey(kWorkspaceToolDetailDesktopKey);
-        expect(dialog, findsOneWidget);
-        expect(find.byKey(CustomBottomSheet.panelKey), findsNothing);
-        expect(find.text('Output'), findsOneWidget);
-        expect(find.text('README.md\nlib/'), findsWidgets);
+      final panel = find.byKey(CustomBottomSheet.panelKey);
+      expect(panel, findsOneWidget);
+      expect(find.text('Output'), findsOneWidget);
+      expect(find.text('README.md\nlib/'), findsWidgets);
 
-        tester.view.physicalSize = const Size(800, 500);
-        await tester.pumpAndSettle();
-        final bounds = tester.getRect(dialog);
-        expect(bounds.left, greaterThanOrEqualTo(24));
-        expect(bounds.right, lessThanOrEqualTo(776));
-        expect(bounds.top, greaterThanOrEqualTo(24));
-        expect(bounds.bottom, lessThanOrEqualTo(476));
-        expect(tester.takeException(), isNull);
+      final size = tester.view.physicalSize;
+      final bounds = tester.getRect(panel);
+      expect(bounds.left, greaterThanOrEqualTo(0));
+      expect(bounds.right, lessThanOrEqualTo(size.width));
+      expect(bounds.top, inInclusiveRange(0, size.height));
+      expect(tester.takeException(), isNull);
 
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
-        expect(dialog, findsNothing);
-      }
-    },
-    variant: TargetPlatformVariant({
-      TargetPlatform.macOS,
-      TargetPlatform.windows,
-      TargetPlatform.linux,
-    }),
-  );
+      await tester.tap(find.byKey(CustomBottomSheet.closeButtonKey));
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      tester.view.physicalSize = const Size(800, 500);
+      await tester.pumpAndSettle();
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  testWidgets('detail opens as a dialog on desktop size', (tester) async {
+  testWidgets('detail opens as a bottom sheet on wide Android', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -2029,8 +2011,7 @@ void main() {
       ),
     );
     await tester.tap(find.text('open-detail'));
-    await tester.pump();
-    expect(find.byKey(kWorkspaceToolDetailDesktopKey), findsOneWidget);
-    expect(find.byKey(CustomBottomSheet.panelKey), findsNothing);
-  });
+    await tester.pumpAndSettle();
+    expect(find.byKey(CustomBottomSheet.panelKey), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

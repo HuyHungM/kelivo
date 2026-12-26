@@ -14,7 +14,6 @@ import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
 import 'package:Kelivo/core/services/chat/compression_templates.dart';
-import 'package:Kelivo/desktop/widgets/desktop_select_dropdown.dart';
 import 'package:Kelivo/features/chat/widgets/compress_context_options_dialog.dart';
 import 'package:Kelivo/features/chat/widgets/compression_controls.dart';
 import 'package:Kelivo/features/chat/widgets/compression_template_library.dart';
@@ -27,18 +26,14 @@ import '../../../support/business_test_harness.dart';
 void main() {
   const sonnetModelId = 'claude-sonnet-4-20250514';
   const haikuModelId = 'claude-haiku-4-5';
-  for (final mobile in [false, true]) {
+  for (final wide in [false, true]) {
     for (final dark in [false, true]) {
-      testWidgets('compression layout mobile=$mobile dark=$dark', (
-        tester,
-      ) async {
-        debugDefaultTargetPlatformOverride = mobile
-            ? TargetPlatform.android
-            : TargetPlatform.macOS;
+      testWidgets('compression layout wide=$wide dark=$dark', (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = mobile
-            ? const Size(360, 800)
-            : const Size(1200, 800);
+        tester.view.physicalSize = wide
+            ? const Size(1200, 800)
+            : const Size(360, 800);
         late SettingsProvider settings;
         late AssistantProvider assistants;
         late ChatService chat;
@@ -183,10 +178,7 @@ void main() {
           await tester.pump();
         }
 
-        expect(
-          find.byType(BottomSheet),
-          mobile ? findsOneWidget : findsNothing,
-        );
+        expect(find.byType(BottomSheet), findsOneWidget);
         expect(tester.takeException(), isNull);
         Future<void> screenshot(String stage) async {
           if (capture == null) return;
@@ -201,7 +193,7 @@ void main() {
             image.dispose();
             await Directory(capture).create(recursive: true);
             await File(
-              '$capture/${mobile ? 'mobile' : 'desktop'}-${dark ? 'dark' : 'light'}-$stage.png',
+              '$capture/${wide ? 'wide' : 'phone'}-${dark ? 'dark' : 'light'}-$stage.png',
             ).writeAsBytes(bytes!.buffer.asUint8List());
           });
         }
@@ -227,7 +219,7 @@ void main() {
         expect(modelName, findsOneWidget);
         final name = tester.renderObject<RenderParagraph>(modelName);
         expect(name.didExceedMaxLines, isFalse);
-        if (!mobile) {
+        if (wide) {
           expect(tester.getCenter(modelName).dy, tester.getCenter(modelRow).dy);
           expect(
             name.size.width,
@@ -288,8 +280,8 @@ void main() {
         await tester.enterText(field(l10n.compressionPrompt), editedPrompt);
         final language = find.byWidgetPredicate(
           (widget) =>
-              widget is DesktopSelectDropdown<String> &&
-              widget.semanticLabel == l10n.compressionLanguage,
+              widget is CompressionSelectRow<String> &&
+              widget.label == l10n.compressionLanguage,
         );
         await tester.ensureVisible(language);
         await tester.tap(language);
@@ -421,7 +413,7 @@ void main() {
         );
         await settleCompressionOptions(tester);
         await screenshot('editor');
-        if (mobile) {
+        if (!wide) {
           tester.view.viewInsets = const FakeViewPadding(bottom: 300);
           await settleCompressionOptions(tester);
           expect(tester.takeException(), isNull);
@@ -471,8 +463,8 @@ void main() {
         await tester.tap(
           find.byWidgetPredicate(
             (w) =>
-                w is DesktopSelectDropdown<String> &&
-                w.semanticLabel == l10n.compressionReplacementTemplate,
+                w is CompressionSelectRow<String> &&
+                w.label == l10n.compressionReplacementTemplate,
           ),
         );
         await settleCompressionOptions(tester);

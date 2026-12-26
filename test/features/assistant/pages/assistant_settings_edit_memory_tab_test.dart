@@ -192,16 +192,14 @@ Future<void> _tapSwitchNearLabel(WidgetTester tester, String label) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     testWidgets(
-      'full injection choices belong to the edited assistant (desktop=$desktop)',
+      'full injection choices belong to the edited assistant (wide=$wide)',
       (tester) async {
-        debugDefaultTargetPlatformOverride = desktop
-            ? TargetPlatform.macOS
-            : TargetPlatform.iOS;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
-          tester.view.physicalSize = desktop
-              ? const Size(1100, 900)
+          tester.view.physicalSize = wide
+              ? const Size(1280, 900)
               : const Size(390, 844);
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.resetPhysicalSize);
@@ -255,14 +253,8 @@ void main() {
             await tester.ensureVisible(row);
             await tester.tap(row);
             await tester.pumpAndSettle();
-            expect(
-              find.byType(Dialog),
-              desktop ? findsOneWidget : findsNothing,
-            );
-            expect(
-              find.byType(BottomSheet),
-              desktop ? findsNothing : findsOneWidget,
-            );
+            expect(find.byType(Dialog), findsNothing);
+            expect(find.byType(BottomSheet), findsOneWidget);
           }
 
           Future<void> toggle(Finder target) async {
@@ -621,10 +613,10 @@ void main() {
     );
   });
 
-  testWidgets('desktop write-scope and dedupe menus show per-option help', (
+  testWidgets('Android write-scope and dedupe sheets show per-option help', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
       final (ap, chat, memoryV2, pipeline) = await _createProviders(tester);
       _setLargeSurface(tester);

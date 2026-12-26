@@ -20,7 +20,7 @@ void main() {
   test(
     'zero available capacity blocks writes instead of meaning unknown',
     () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('app.device_storage'),
         (_) async => 0,

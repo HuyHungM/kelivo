@@ -1,23 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart'
-    show
-        cupertinoDesktopTextSelectionHandleControls,
-        cupertinoTextSelectionHandleControls;
+    show cupertinoTextSelectionHandleControls;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:flutter/services.dart';
-import 'package:flutter/gestures.dart'
-    show kSecondaryMouseButton, PointerDeviceKind;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:uuid/uuid.dart';
 import '../../core/models/chat_message.dart';
 import '../../core/models/quote_ref.dart';
 import '../../features/chat/models/selection_snapshot.dart';
 import '../../utils/source_text_map.dart';
-import '../../features/chat/widgets/quote_chip.dart' show selectionUsesDesktop;
 import '../../features/chat/widgets/quote_interaction_scope.dart';
-import '../../features/chat/widgets/selection_quick_toolbar.dart';
 import '../../features/chat/widgets/selection_result_panel.dart';
 import 'package:super_clipboard/super_clipboard.dart' show ClipboardWriter;
 import '../markdown/rich_clipboard.dart';
@@ -86,16 +81,8 @@ class _AppSelectionAreaState extends State<AppSelectionArea>
   late final _scrollRegionKey = GlobalKey<SelectableRegionState>();
   SelectableRegionState? get _region =>
       _scrollRegionKey.currentState ?? _areaKey.currentState?.selectableRegion;
-  final _quickToolbar = OverlayPortalController();
   final _scrollPositions = <ScrollPosition>[];
   SelectionScrollScope? _scrollScope;
-  bool _pointerSelecting = false,
-      _keyboardSelecting = false,
-      _contextClick = false;
-  Rect? _quickAnchor;
-  bool _quickScheduled = false;
-  int _toolbarRevision = 0;
-  int _quickRequestedRevision = 0;
   late final _copyAction = _SelectionCopyAction(
     intercept: () =>
         _regionFocus.hasPrimaryFocus &&
@@ -120,19 +107,6 @@ class _AppSelectionAreaState extends State<AppSelectionArea>
 
   void _focusChanged() {
     updateKeepAlive();
-    if (!_regionFocus.hasFocus) _hideQuickToolbar();
-  }
-
-  @override
-  void didUpdateWidget(AppSelectionArea oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Text fragments re-register after layout. Refresh an open toolbar once
-    // those fragments expose the selection in the updated document.
-    if (_quickToolbar.isShowing) {
-      scheduleMicrotask(() {
-        if (mounted && _quickToolbar.isShowing) _scheduleQuickToolbar();
-      });
-    }
   }
 
   @override
@@ -157,16 +131,8 @@ class _AppSelectionAreaState extends State<AppSelectionArea>
     });
   }
 
-  void _hideQuickToolbar() {
-    _toolbarRevision++;
-    if (_quickToolbar.isShowing) _quickToolbar.hide();
-  }
-
   void _hideToolbarsOnScroll() {
-    _hideQuickToolbar();
-    if (_scrollScope != null &&
-        !selectionUsesDesktop &&
-        _regionFocus.hasPrimaryFocus) {
+    if (_scrollScope != null && _regionFocus.hasPrimaryFocus) {
       _region?.hideToolbar(false);
     }
   }
@@ -261,63 +227,10 @@ class _AppSelectionAreaState extends State<AppSelectionArea>
     );
   }
 
-  Rect _selectionAnchor({Offset? fallbackAnchor}) {
-    final rects = _selectionKey.currentState?.globalSelectionRects;
-    if (rects != null && rects.isNotEmpty) return rects.first;
-    final anchor =
-        fallbackAnchor ??
-        _region?.contextMenuAnchors.primaryAnchor ??
-        Offset.zero;
-    return Rect.fromLTWH(anchor.dx, anchor.dy, 1, 18);
-  }
-
-  void _scheduleQuickToolbar() {
-    if (!selectionUsesDesktop || widget.message == null) {
-      return;
-    }
-    // Coalesce to the latest selection. Clearing/reselecting before the frame
-    // must not strand the new request behind a cancelled callback.
-    _quickRequestedRevision = _toolbarRevision;
-    if (_quickScheduled) return;
-    _quickScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _quickScheduled = false;
-      if (!mounted ||
-          _quickRequestedRevision != _toolbarRevision ||
-          _pointerSelecting ||
-          _keyboardSelecting ||
-          _contextClick) {
-        return;
-      }
-      if (_renderedSelection?.trim().isNotEmpty != true) {
-        _hideQuickToolbar();
-        return;
-      }
-      final anchor = _selectionAnchor();
-      if (_quickToolbar.isShowing && anchor == _quickAnchor) return;
-      _quickAnchor = anchor;
-      _region?.hideToolbar(false);
-      _quickToolbar.show();
-    });
-    // Pointer-up may change no render object after the last drag frame.
-    // A post-frame callback alone does not request that next frame.
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
-  void _runQuickAction(void Function(SelectionSnapshot) action) {
-    final snapshot = _captureSelection();
-    if (snapshot == null) {
-      _hideQuickToolbar();
-      return;
-    }
-    action(snapshot);
-  }
-
   void _quote(SelectionSnapshot snapshot) {
     final actions = QuoteInteractionScope.maybeOf(context);
     final message = widget.message;
     if (actions == null || message == null) return;
-    _hideQuickToolbar();
     _region?.hideToolbar();
     widget.onQuoteSelected?.call();
     unawaited(
@@ -336,49 +249,30 @@ class _AppSelectionAreaState extends State<AppSelectionArea>
     );
   }
 
-  void _translate(SelectionSnapshot snapshot, Rect anchor) {
+  void _translate(SelectionSnapshot snapshot) {
     final message = widget.message;
     if (message == null) return;
-    _hideQuickToolbar();
     _region?.hideToolbar();
     unawaited(
       showSelectionTranslationPanel(
         context,
         message: message,
         text: snapshot.text,
-        anchor: anchor,
       ),
     );
   }
 
   KeyEventResult _keyEvent(FocusNode node, KeyEvent event) {
     if (widget.message == null) return KeyEventResult.ignored;
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
-      _hideQuickToolbar();
-      return KeyEventResult.ignored;
-    }
     final keyboard = HardwareKeyboard.instance;
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.keyL &&
-        (defaultTargetPlatform == TargetPlatform.macOS
-            ? keyboard.isMetaPressed
-            : keyboard.isControlPressed)) {
+        keyboard.isControlPressed) {
       final snapshot = _captureSelection();
       if (snapshot != null && QuoteInteractionScope.maybeOf(context) != null) {
         _quote(snapshot);
         return KeyEventResult.handled;
       }
-    }
-    if (event is KeyDownEvent || event is KeyRepeatEvent) {
-      if (keyboard.isShiftPressed) {
-        _contextClick = false;
-        _keyboardSelecting = true;
-        _hideQuickToolbar();
-      }
-    } else if (event is KeyUpEvent && _keyboardSelecting) {
-      _keyboardSelecting = false;
-      _scheduleQuickToolbar();
     }
     return KeyEventResult.ignored;
   }
@@ -529,7 +423,6 @@ class _AppSelectionAreaState extends State<AppSelectionArea>
     TextSelectionToolbarAnchors anchors,
   ) {
     final l10n = AppLocalizations.of(context)!;
-    final anchor = _selectionAnchor(fallbackAnchor: anchors.primaryAnchor);
     final items = region.contextMenuButtonItems;
     final selectedMarkdown = _markdownSelection.hasSelection
         ? snapshot.markdown
@@ -578,7 +471,7 @@ class _AppSelectionAreaState extends State<AppSelectionArea>
       label: defaultTargetPlatform == TargetPlatform.iOS
           ? l10n.selectionAiTranslateIos
           : l10n.selectionTranslate,
-      onPressed: () => _translate(snapshot, anchor),
+      onPressed: () => _translate(snapshot),
     );
     final selectAll =
         items
@@ -588,17 +481,6 @@ class _AppSelectionAreaState extends State<AppSelectionArea>
           type: ContextMenuButtonType.selectAll,
           onPressed: () => region.selectAll(SelectionChangedCause.toolbar),
         );
-    if (selectionUsesDesktop) {
-      if (!_contextClick) return const SizedBox.shrink();
-      return AppTextSelectionToolbar(
-        anchors: anchors,
-        buttonItems: [copy, markdown, rich, quote, translate, selectAll],
-        separatorsBefore: {quote, selectAll},
-        shortcuts: {quote: quoteKeyboardHint},
-        selectionContext: region.context,
-        onDismiss: () => region.hideToolbar(false),
-      );
-    }
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       // SelectableRegion exposes system actions rather than EditableTextState.
       // Preserve every supplied item; keep our native translation bridge too.
@@ -665,16 +547,8 @@ class _AppSelectionAreaState extends State<AppSelectionArea>
   void _selectionChanged(SelectedContent? content) {
     _selectedText = content?.plainText ?? '';
     updateKeepAlive();
-    if (_selectedText.isEmpty) {
-      _hideQuickToolbar();
-      return;
-    }
+    if (_selectedText.isEmpty) return;
     _regionFocus.finishTouch(applyRequest: true);
-    if (selectionUsesDesktop && HardwareKeyboard.instance.isShiftPressed) {
-      _keyboardSelecting = true;
-      _hideQuickToolbar();
-    }
-    _scheduleQuickToolbar();
   }
 
   Widget _buildSelectionArea(BuildContext context) {
@@ -692,14 +566,9 @@ class _AppSelectionAreaState extends State<AppSelectionArea>
         child: child,
       );
     }
-    final controls = switch (Theme.of(context).platform) {
-      TargetPlatform.android ||
-      TargetPlatform.fuchsia => materialTextSelectionHandleControls,
-      TargetPlatform.linux ||
-      TargetPlatform.windows => desktopTextSelectionHandleControls,
-      TargetPlatform.iOS => cupertinoTextSelectionHandleControls,
-      TargetPlatform.macOS => cupertinoDesktopTextSelectionHandleControls,
-    };
+    final controls = Theme.of(context).platform == TargetPlatform.iOS
+        ? cupertinoTextSelectionHandleControls
+        : materialTextSelectionHandleControls;
     return _ScrollPreservingSelectableRegion(
       key: _scrollRegionKey,
       selectionFocus: _regionFocus,
@@ -732,65 +601,10 @@ class _AppSelectionAreaState extends State<AppSelectionArea>
       controller: _markdownSelection,
       child: Actions(
         actions: {CopySelectionTextIntent: _copyAction},
-        child: OverlayPortal(
-          controller: _quickToolbar,
-          overlayChildBuilder: (overlayContext) {
-            final anchor = _quickAnchor;
-            if (anchor == null) return const SizedBox.shrink();
-            final overlay =
-                Overlay.of(overlayContext).context.findRenderObject()
-                    as RenderBox;
-            final origin = overlay.localToGlobal(Offset.zero);
-            final viewport =
-                (_selectionKey.currentState?.globalViewport ??
-                        (Offset.zero & MediaQuery.sizeOf(overlayContext)))
-                    .shift(-origin);
-            return Positioned.fill(
-              child: CustomSingleChildLayout(
-                delegate: SelectionToolbarPositionDelegate(
-                  anchor: anchor.shift(-origin),
-                  viewport: viewport,
-                ),
-                child: TapRegion(
-                  onTapOutside: (_) => _hideQuickToolbar(),
-                  child: SelectionQuickToolbar(
-                    onQuote: () => _runQuickAction(_quote),
-                    onTranslate: () => _runQuickAction(
-                      (snapshot) => _translate(snapshot, anchor),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-          child: Focus(
-            onKeyEvent: _keyEvent,
-            canRequestFocus: false,
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (_) {
-                _hideQuickToolbar();
-                return false;
-              },
-              child: Listener(
-                onPointerDown: (event) {
-                  _contextClick = event.buttons == kSecondaryMouseButton;
-                  _pointerSelecting = !_contextClick;
-                  _keyboardSelecting = false;
-                  _hideQuickToolbar();
-                },
-                onPointerUp: (_) {
-                  _pointerSelecting = false;
-                  _keyboardSelecting = false;
-                  _scheduleQuickToolbar();
-                },
-                onPointerCancel: (_) {
-                  _pointerSelecting = false;
-                  _hideQuickToolbar();
-                },
-                child: _buildSelectionArea(context),
-              ),
-            ),
-          ),
+        child: Focus(
+          onKeyEvent: _keyEvent,
+          canRequestFocus: false,
+          child: _buildSelectionArea(context),
         ),
       ),
     );

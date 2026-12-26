@@ -11,13 +11,11 @@ import '../../../core/services/chat/chat_service.dart';
 import '../../../core/services/model_spec/model_spec_resolver.dart';
 import '../../../core/services/usage/usage_recorder.dart';
 import '../../../core/utils/model_cost.dart';
-import '../../../desktop/model_spec_edit_dialog.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/adaptive_form.dart';
 import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/ios_tactile.dart';
-import '../../../utils/platform_utils.dart';
 import '../../model/pages/model_spec_edit_page.dart';
 import '../models/stats_models.dart';
 import '../services/stats_aggregation_service.dart';
@@ -179,9 +177,7 @@ class _StatsPageState extends State<StatsPage> {
     final l10n = AppLocalizations.of(context)!;
     final confirmed = await showAdaptiveForm<bool>(
       context,
-      desktop: PlatformUtils.isDesktopTarget,
       builder: (context) => AdaptiveForm(
-        desktop: PlatformUtils.isDesktopTarget,
         title: l10n.statsPageReprice,
         actions: FormSheetActions(
           cancelLabel: l10n.statsPageCustomRangeCancel,
@@ -201,21 +197,12 @@ class _StatsPageState extends State<StatsPage> {
   }
 
   Future<void> _setPrice(StatsModelRow model) async {
-    // The platform decides, not the width: a narrow desktop window still
-    // edits in a dialog.
-    final saved = PlatformUtils.isDesktopTarget
-        ? await showDesktopModelSpecEditDialog(
-            context,
-            providerKey: model.providerId,
-            modelKey: model.modelId,
-            openPricing: true,
-          )
-        : await showModelSpecEditPage(
-            context,
-            providerKey: model.providerId,
-            modelKey: model.modelId,
-            openPricing: true,
-          );
+    final saved = await showModelSpecEditPage(
+      context,
+      providerKey: model.providerId,
+      modelKey: model.modelId,
+      openPricing: true,
+    );
     // Requests recorded before the model had a price take it now.
     if (saved == true && mounted) {
       await _reprice(missingOf: (model.providerId, model.modelId));

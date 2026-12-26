@@ -1,6 +1,5 @@
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/media/media_model_overrides.dart';
-import 'package:Kelivo/desktop/widgets/desktop_select_dropdown.dart';
 import 'package:Kelivo/features/model/widgets/model_spec_form/media_options_section.dart';
 import 'package:Kelivo/features/model/widgets/model_spec_form/model_spec_form_controller.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
@@ -82,7 +81,7 @@ void main() {
       expect(find.text('Maximum per request'), findsOneWidget);
       expect(find.widgetWithIcon(IosIconButton, Lucide.Plus), findsNWidgets(2));
     },
-    variant: TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.macOS}),
+    variant: TargetPlatformVariant({TargetPlatform.android}),
   );
 
   testWidgets(
@@ -135,7 +134,7 @@ void main() {
       expect(reopened.mediaCapabilities.usesReferenceImages, isFalse);
       expect(reopened.mediaCapabilities.configurableReferences, 16);
     },
-    variant: TargetPlatformVariant({TargetPlatform.windows}),
+    variant: TargetPlatformVariant({TargetPlatform.android}),
   );
 
   testWidgets(
@@ -167,37 +166,26 @@ void main() {
     },
   );
 
-  for (final desktop in [true, false]) {
-    testWidgets(
-      'selecting an image protocol in the ${desktop ? "desktop dropdown" : "mobile sheet"}',
-      (tester) async {
-        final controller = await _showMediaOptions(
-          tester,
-          ProviderConfig.defaultsFor('OpenAI'),
-          'gpt-image-1',
-        );
-        final dropdown = find.byType(DesktopSelectDropdown<MediaApiProtocol>);
-        expect(dropdown, desktop ? findsOneWidget : findsNothing);
-        final automaticRoute = find.text('Auto · OpenAI Images');
-        expect(automaticRoute, findsOneWidget);
-        await tester.tap(desktop ? dropdown : automaticRoute);
-        await tester.pumpAndSettle();
-        expect(
-          find.byType(BottomSheet),
-          desktop ? findsNothing : findsOneWidget,
-        );
-        expect(find.text('OpenAI Videos / Sora'), findsNothing);
-        final option = find.text('Gemini generateContent');
-        await tester.ensureVisible(option);
-        await tester.tap(option);
-        await tester.pumpAndSettle();
-        expect(controller.mediaProtocol, MediaApiProtocol.geminiImage);
-        expect(find.text('Gemini generateContent'), findsOneWidget);
-        expect(find.byType(BottomSheet), findsNothing);
-      },
-      variant: TargetPlatformVariant({
-        desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
-      }),
+  testWidgets('selecting an image protocol in the mobile sheet', (
+    tester,
+  ) async {
+    final controller = await _showMediaOptions(
+      tester,
+      ProviderConfig.defaultsFor('OpenAI'),
+      'gpt-image-1',
     );
-  }
+    final automaticRoute = find.text('Auto · OpenAI Images');
+    expect(automaticRoute, findsOneWidget);
+    await tester.tap(automaticRoute);
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('OpenAI Videos / Sora'), findsNothing);
+    final option = find.text('Gemini generateContent');
+    await tester.ensureVisible(option);
+    await tester.tap(option);
+    await tester.pumpAndSettle();
+    expect(controller.mediaProtocol, MediaApiProtocol.geminiImage);
+    expect(find.text('Gemini generateContent'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+  }, variant: TargetPlatformVariant({TargetPlatform.android}));
 }

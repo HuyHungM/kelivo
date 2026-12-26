@@ -1,13 +1,11 @@
 import 'genui_control_region.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:Kelivo/desktop/widgets/desktop_select_dropdown.dart';
+import 'package:Kelivo/shared/widgets/select_option.dart';
 import 'package:Kelivo/features/intelligent_ui/runtime/ui_resolved_node.dart';
 import 'package:Kelivo/features/intelligent_ui/runtime/ui_surface_controller.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/shared/responsive/screen_type_helper.dart';
 import 'package:Kelivo/shared/widgets/form_sheet.dart';
 import 'package:Kelivo/shared/widgets/ios_checkbox.dart';
 import 'package:Kelivo/shared/widgets/ios_text_button.dart';
@@ -37,7 +35,7 @@ class _GenUiChoiceInputState extends State<GenUiChoiceInput> {
   GenUiInteractions? _scope;
   VoidCallback? _unsubscribe, _unregister;
   bool _open = false;
-  ModalRoute<DesktopSelectOption<Object?>>? _sheetRoute;
+  ModalRoute<SelectOption<Object?>>? _sheetRoute;
   bool get _enabled =>
       _scope!.controller.surface.accepts(widget.token) &&
       _scope!.controller.tree.enabled[widget.id] == true;
@@ -45,9 +43,9 @@ class _GenUiChoiceInputState extends State<GenUiChoiceInput> {
   Map<String, Object?> get _props =>
       _scope?.controller.surface.nodes[widget.id]?.properties ??
       widget.node.properties;
-  List<DesktopSelectOption<Object?>> get _options => [
+  List<SelectOption<Object?>> get _options => [
     for (final entry in _props['options'] as List)
-      DesktopSelectOption(
+      SelectOption(
         value: (entry as Map)['value'],
         label: entry['label'] as String,
       ),
@@ -111,10 +109,10 @@ class _GenUiChoiceInputState extends State<GenUiChoiceInput> {
     final value = _props['bind'];
     _scope!.controller.surface.noteInteraction(token: token);
     setState(() => _open = true);
-    final selected = await showFormSheet<DesktopSelectOption<Object?>>(
+    final selected = await showFormSheet<SelectOption<Object?>>(
       context,
       builder: (context) {
-        _sheetRoute = ModalRoute.of<DesktopSelectOption<Object?>>(context);
+        _sheetRoute = ModalRoute.of<SelectOption<Object?>>(context);
         return GenUiThemeScope(
           child: _ChoiceSheet(label: label, options: options, value: value),
         );
@@ -243,103 +241,74 @@ class _GenUiChoiceInputState extends State<GenUiChoiceInput> {
         ),
       );
     } else {
-      final desktop =
-          ResponsiveHelper.isDesktop(context) ||
-          const {
-            TargetPlatform.macOS,
-            TargetPlatform.windows,
-            TargetPlatform.linux,
-          }.contains(defaultTargetPlatform);
-      if (desktop) {
-        control = GenUiFieldSurface(
-          decoration: decoration,
-          child: DesktopSelectDropdown<Object?>(
-            value: _props['bind'],
-            options: options,
-            onSelected: _set,
-            enabled: _interactive,
-            focusNode: _focus,
-            placeholder: selectedLabel,
-            semanticLabel: label,
-            semanticHint: hint,
-            minHeight: 44,
-            maxLabelWidth: double.infinity,
-            embedded: true,
-            triggerFillColor: theme.transparent,
-            triggerForegroundColor: theme.ink,
-            menuBackgroundColor: theme.popover,
+      control = FocusableActionDetector(
+        focusNode: _focus,
+        enabled: _interactive,
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
+        },
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _showChoices();
+              return null;
+            },
           ),
-        );
-      } else {
-        control = FocusableActionDetector(
-          focusNode: _focus,
+        },
+        child: Semantics(
+          button: true,
+          label: label,
+          value: selectedLabel,
+          hint: hint,
           enabled: _interactive,
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
-          },
-          actions: {
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                _showChoices();
-                return null;
-              },
-            ),
-          },
-          child: Semantics(
-            button: true,
-            label: label,
-            value: selectedLabel,
-            hint: hint,
-            enabled: _interactive,
-            expanded: _open,
-            onTap: _interactive ? _showChoices : null,
-            child: ExcludeSemantics(
-              child: IosCardPress(
-                onTap: _interactive ? _showChoices : null,
-                haptics: false,
-                baseColor: theme.transparent,
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 160),
-                child: GenUiFieldSurface(
-                  decoration: decoration,
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: theme.sm,
-                      vertical: theme.xs,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            selectedLabel,
-                            style: theme.input.copyWith(
-                              color: !_enabled
-                                  ? theme.disabledInk
-                                  : selectedIndex < 0
-                                  ? theme.captionInk
-                                  : theme.ink,
-                            ),
+          expanded: _open,
+          onTap: _interactive ? _showChoices : null,
+          child: ExcludeSemantics(
+            child: IosCardPress(
+              onTap: _interactive ? _showChoices : null,
+              haptics: false,
+              baseColor: theme.transparent,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 160),
+              child: GenUiFieldSurface(
+                decoration: decoration,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: theme.sm,
+                    vertical: theme.xs,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          selectedLabel,
+                          style: theme.input.copyWith(
+                            color: !_enabled
+                                ? theme.disabledInk
+                                : selectedIndex < 0
+                                ? theme.captionInk
+                                : theme.ink,
                           ),
                         ),
-                        SizedBox(width: theme.xs),
-                        Icon(
-                          LucideIcons.chevronDown,
-                          size: 16,
-                          color: theme.captionInk,
-                        ),
-                      ],
-                    ),
+                      ),
+                      SizedBox(width: theme.xs),
+                      Icon(
+                        LucideIcons.chevronDown,
+                        size: 16,
+                        color: theme.captionInk,
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
-        );
-      }
+        ),
+      );
     }
     return GenUiFieldFrame(
       label: label,
@@ -421,7 +390,7 @@ class _ChoiceSheet extends StatelessWidget {
     required this.value,
   });
   final String label;
-  final List<DesktopSelectOption<Object?>> options;
+  final List<SelectOption<Object?>> options;
   final Object? value;
   @override
   Widget build(BuildContext context) => FocusScope(
@@ -465,7 +434,7 @@ class _ChoiceSheetRow extends StatefulWidget {
     required this.selected,
     required this.autofocus,
   });
-  final DesktopSelectOption<Object?> option;
+  final SelectOption<Object?> option;
   final bool selected, autofocus;
   @override
   State<_ChoiceSheetRow> createState() => _ChoiceSheetRowState();

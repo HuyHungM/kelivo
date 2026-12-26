@@ -95,6 +95,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> finishImageReads(WidgetTester tester) async {
+    final cache = PaintingBinding.instance.imageCache;
+    await drain(tester, done: () => cache.pendingImageCount == 0);
+    expect(cache.pendingImageCount, 0);
+  }
+
   Future<
     (
       ChatInputBarController,
@@ -411,7 +417,13 @@ void main() {
       final viewer = tester.widget<ImageViewerPage>(
         find.byType(ImageViewerPage),
       );
-      expect(viewer.images, [paths[0], paths[2]]);
+      expect(
+        viewer.images,
+        [
+          paths[0],
+          paths[2],
+        ].map((path) => path.replaceAll(Platform.pathSeparator, '/')),
+      );
       expect(viewer.initialIndex, 1);
       await tester.tap(find.byTooltip('Close preview'));
       await tester.pumpAndSettle();
@@ -425,6 +437,7 @@ void main() {
       expect(find.byType(ImageViewerPage), findsNothing);
       expect(media.snapshotDraft(text.text).images.length, 2);
       expect(sent.value, 0);
+      await finishImageReads(tester);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -487,6 +500,7 @@ void main() {
       expect(find.byType(ImageViewerPage), findsNothing);
       expect(media.snapshotDraft(text.text).sameValue(draft), isTrue);
       expect(sent.value, 0);
+      await finishImageReads(tester);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -539,6 +553,63 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  testWidgets('missing original survives remount with its edited output', (
+    tester,
+  ) async {
+    final (media, text, _, sent) = await open(tester);
+    final app = tester.widget<MultiProvider>(find.byType(MultiProvider));
+    final source = File(paths[0]);
+    final bytes = source.readAsBytesSync();
+    final output = File(paths[1]);
+    final outputBytes = output.readAsBytesSync();
+    const edits = ImageEditDocument(quarterTurns: 3);
+    media.restoreDraft(
+      ComposerDraftInput(
+        images: [
+          DraftImage(
+            path: output.path,
+            sourcePath: source.path,
+            edits: edits,
+            quality: ImageUploadQuality.original,
+          ),
+        ],
+      ),
+    );
+    await finishImageReads(tester);
+    final before = media.snapshotDraft(text.text).images.single;
+    expect(before.edits.sameValue(edits), isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    source.deleteSync();
+    await tester.pumpWidget(app);
+    await finishImageReads(tester);
+    expect(media.hasUnreadyImages, isFalse);
+    expect(media.snapshotInput(text.text).imagePaths, [before.path]);
+    final restored = media.snapshotDraft(text.text).images.single;
+    expect(restored.sourcePath, before.sourcePath);
+    expect(restored.sameValue(before), isTrue);
+    await tester.tap(find.byKey(const ValueKey('chat-input-image-preview:0')));
+    await drain(tester);
+    final viewer = tester.widget<ImageViewerPage>(find.byType(ImageViewerPage));
+    expect(viewer.draft!.originalAvailable(0), isFalse);
+    source.writeAsBytesSync(bytes);
+    expect(viewer.draft!.originalAvailable(0), isTrue);
+    await tester.tap(find.text('Edit'));
+    await drain(tester);
+    final image = tester
+        .widget<ImageEditorPage>(find.byType(ImageEditorPage))
+        .images
+        .single;
+    expect(image.sourcePath, before.sourcePath);
+    expect(image.document.sameValue(edits), isTrue);
+    expect(find.text('Revert'), findsOneWidget);
+    expect(source.readAsBytesSync(), bytes);
+    expect(output.readAsBytesSync(), outputBytes);
+    expect(sent.value, 0);
+    await finishImageReads(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'retry sends the re-rendered mosaic and keeps the selected quality',
     (tester) async {
@@ -599,6 +670,7 @@ void main() {
       }
       expect(redacted, greaterThan(1000));
       expect(rendered.getPixel(5, 5).r, 255);
+      await finishImageReads(tester);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -654,7 +726,10 @@ void main() {
       final saved = draft.images.single;
       expect(saved.path, isNot(paths[0]));
       expect(saved.quality, ImageUploadQuality.saver);
-      expect(saved.sourcePath, paths[0]);
+      expect(
+        saved.sourcePath,
+        paths[0].replaceAll(Platform.pathSeparator, '/'),
+      );
       expect(saved.sourceIsOriginal, isFalse);
       media.restoreDraft(draft);
       await tester.pumpAndSettle();
@@ -795,8 +870,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         media.snapshotDraft(text.text).images.single.sourcePath,
-        source.path,
+        source.path.replaceAll(Platform.pathSeparator, '/'),
       );
+      await finishImageReads(tester);
       await tester.tap(find.byKey(const ValueKey('chat-input-image-remove:0')));
       await drain(tester, done: () => !source.existsSync());
       expect(source.existsSync(), isFalse);

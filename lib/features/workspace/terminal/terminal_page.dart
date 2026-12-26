@@ -14,7 +14,6 @@ import 'package:Kelivo/core/services/workspace/file_link_resolver.dart';
 import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/features/workspace/terminal/terminal_session_manager.dart';
-import 'package:Kelivo/features/workspace/terminal/widgets/system_terminal_card.dart';
 import 'package:Kelivo/features/workspace/terminal/widgets/terminal_key_bar.dart';
 import 'package:Kelivo/features/workspace/terminal/widgets/terminal_tab_strip.dart';
 import 'package:Kelivo/features/workspace/widgets/files/workspace_prompts.dart';
@@ -26,8 +25,8 @@ import 'package:Kelivo/shared/widgets/ios_tile_button.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
 
-/// Full-screen in-app terminal. On desktop without a PTY, shows a system
-/// terminal fallback card instead of the emulator.
+/// Full-screen in-app terminal. Without a PTY, shows a system terminal
+/// fallback card instead of the emulator.
 class TerminalPage extends StatefulWidget {
   const TerminalPage({
     super.key,
@@ -162,17 +161,26 @@ class _TerminalPageState extends State<TerminalPage> {
     if (runtime == null || !runtime.supportsPty) return;
     final manager = context.read<TerminalSessionManager>();
     final template = _active;
-    final session = await manager.open(
-      runtime: runtime,
-      mounts: template?.mounts ?? widget.mounts,
-      cwd: template?.cwd ?? widget.cwd,
-      title: widget.title,
-      hostDir: template?.hostDir ?? widget.hostDir,
-      conversationId: template?.conversationId ?? widget.conversationId,
-      workspaceId: template?.workspaceId ?? widget.workspaceId,
-    );
-    if (!mounted) return;
-    setState(() => _activeId = session.id);
+    try {
+      final session = await manager.open(
+        runtime: runtime,
+        mounts: template?.mounts ?? widget.mounts,
+        cwd: template?.cwd ?? widget.cwd,
+        title: widget.title,
+        hostDir: template?.hostDir ?? widget.hostDir,
+        conversationId: template?.conversationId ?? widget.conversationId,
+        workspaceId: template?.workspaceId ?? widget.workspaceId,
+      );
+      if (!mounted) return;
+      setState(() => _activeId = session.id);
+    } catch (error) {
+      if (!mounted) return;
+      showAppSnackBar(
+        context,
+        message: error.toString(),
+        type: NotificationType.error,
+      );
+    }
   }
 
   Future<void> _closeSession(String id) async {
@@ -274,13 +282,8 @@ class _TerminalPageState extends State<TerminalPage> {
     final session = _active;
     if (session == null) return;
     final actions = _overflowActions(l10n);
-    final box = _moreAnchorKey.currentContext?.findRenderObject() as RenderBox?;
-    final anchor = box == null
-        ? Offset.zero
-        : box.localToGlobal(box.size.center(Offset.zero));
-    await showAdaptiveActionMenu(
+    await showMobileActionSheet(
       context,
-      anchor: anchor,
       title: l10n.terminalMore,
       items: [
         for (final action in actions)
@@ -408,22 +411,6 @@ class _TerminalPageState extends State<TerminalPage> {
     showAppSnackBar(context, message: uri.toString());
   }
 
-  Future<void> _openSystemTerminal() async {
-    final runtime = context.read<WorkspaceRuntimeProvider>().runtime;
-    final hostDir = widget.hostDir ?? _active?.hostDir;
-    if (runtime == null || hostDir == null || hostDir.isEmpty) {
-      final l10n = AppLocalizations.of(context)!;
-      showAppSnackBar(context, message: l10n.terminalNotAvailable);
-      return;
-    }
-    try {
-      await runtime.openInSystemTerminal(hostDir);
-    } catch (error) {
-      if (!mounted) return;
-      showAppSnackBar(context, message: error.toString());
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -432,9 +419,6 @@ class _TerminalPageState extends State<TerminalPage> {
     final runtime = context.watch<WorkspaceRuntimeProvider>().runtime;
     final supportsPty = runtime?.supportsPty ?? false;
     final session = _active;
-    final hostDir = widget.hostDir ?? session?.hostDir ?? widget.cwd;
-    final canOpenSystem =
-        runtime != null && runtime.supportsSystemTerminal && hostDir.isNotEmpty;
 
     return Scaffold(
       backgroundColor: cs.surface,
@@ -481,14 +465,9 @@ class _TerminalPageState extends State<TerminalPage> {
               onClose: (id) => unawaited(_closeSession(id)),
             ),
           Expanded(
-            child: !supportsPty || session == null
-                ? SystemTerminalCard(
-                    hostDir: hostDir,
-                    onOpen: canOpenSystem
-                        ? () => unawaited(_openSystemTerminal())
-                        : null,
-                  )
-                : _buildEmulator(session),
+            child: supportsPty && session != null
+                ? _buildEmulator(session)
+                : const SizedBox.shrink(),
           ),
           if (supportsPty && session != null)
             TerminalKeyBar(

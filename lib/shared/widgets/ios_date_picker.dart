@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:intl/intl.dart';
 import '../../icons/lucide_adapter.dart';
 import '../../theme/app_font_weights.dart';
@@ -19,30 +17,7 @@ Future<DateTime?> showIosDatePicker(
   required DateTime initialDate,
   String? title,
 }) {
-  final useDialog = switch (defaultTargetPlatform) {
-    TargetPlatform.macOS ||
-    TargetPlatform.windows ||
-    TargetPlatform.linux => true,
-    _ => MediaQuery.sizeOf(context).width >= 720,
-  };
   final normalizedInitial = _calendarDate(initialDate);
-  if (useDialog) {
-    return showDialog<DateTime>(
-      context: context,
-      builder: (context) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        backgroundColor: Colors.transparent,
-        child: _IosDatePickerPanel(
-          firstDate: firstDate,
-          lastDate: lastDate,
-          initialDate: normalizedInitial,
-          title: title,
-          desktop: true,
-        ),
-      ),
-    );
-  }
-
   return showModalBottomSheet<DateTime>(
     context: context,
     isScrollControlled: true,
@@ -62,14 +37,12 @@ class _IosDatePickerPanel extends StatefulWidget {
     required this.lastDate,
     required this.initialDate,
     this.title,
-    this.desktop = false,
   });
 
   final String? title;
   final DateTime firstDate;
   final DateTime lastDate;
   final DateTime initialDate;
-  final bool desktop;
 
   @override
   State<_IosDatePickerPanel> createState() => _IosDatePickerPanelState();
@@ -93,135 +66,134 @@ class _IosDatePickerPanelState extends State<_IosDatePickerPanel> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final content = Container(
-      width: widget.desktop ? 360 : double.infinity,
-      margin: widget.desktop
-          ? EdgeInsets.zero
-          : EdgeInsets.only(left: 12, right: 12, bottom: 12 + bottomInset),
+      width: double.infinity,
+      margin: EdgeInsets.only(left: 12, right: 12, bottom: 12 + bottomInset),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(widget.desktop ? 18 : 22),
+        borderRadius: BorderRadius.circular(22),
       ),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      child: Column(
-        key: const ValueKey('ios-date-picker-calendar'),
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (widget.title case final title?)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: cs.onSurface,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+      child: SingleChildScrollView(
+        child: Column(
+          key: const ValueKey('ios-date-picker-calendar'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.title case final title?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: cs.onSurface,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
-            ),
 
-          Row(
-            children: [
-              IosIconButton(
-                key: const ValueKey('ios-date-picker-prev-year'),
-                icon: Lucide.ChevronLeft,
-                size: 18,
-                padding: const EdgeInsets.all(7),
-                onTap: _mode == _CalendarPickerMode.day
-                    ? (_canShowPreviousMonth() ? () => _shiftMonth(-1) : null)
-                    : (_canShowPreviousYear() ? () => _shiftYear(-1) : null),
-              ),
-              Expanded(
-                child: Center(
-                  child: IosCardPress(
-                    key: const ValueKey('ios-date-picker-title'),
-                    onTap: () => setState(() {
-                      _mode = _mode == _CalendarPickerMode.day
-                          ? _CalendarPickerMode.month
-                          : _CalendarPickerMode.day;
-                    }),
-                    borderRadius: BorderRadius.circular(13),
-                    baseColor: cs.onSurface.withValues(
-                      alpha: isDark ? 0.08 : 0.06,
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 7,
-                    ),
-                    child: Text(
-                      _mode == _CalendarPickerMode.day
-                          ? DateFormat('yyyy-MM').format(_visibleMonth)
-                          : DateFormat('yyyy').format(_visibleMonth),
-                      style: TextStyle(
-                        color: cs.onSurface.withValues(alpha: 0.9),
-                        fontSize: 15,
-                        fontWeight: AppFontWeights.heavy,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              IosIconButton(
-                key: const ValueKey('ios-date-picker-next-year'),
-                icon: Lucide.ChevronRight,
-                size: 18,
-                padding: const EdgeInsets.all(7),
-                onTap: _mode == _CalendarPickerMode.day
-                    ? (_canShowNextMonth() ? () => _shiftMonth(1) : null)
-                    : (_canShowNextYear() ? () => _shiftYear(1) : null),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (_mode == _CalendarPickerMode.day) ...[
             Row(
               children: [
-                for (final label in _weekdayLabels(context))
-                  Expanded(
-                    child: Center(
+                IosIconButton(
+                  key: const ValueKey('ios-date-picker-prev-year'),
+                  icon: Lucide.ChevronLeft,
+                  size: 18,
+                  padding: const EdgeInsets.all(7),
+                  onTap: _mode == _CalendarPickerMode.day
+                      ? (_canShowPreviousMonth() ? () => _shiftMonth(-1) : null)
+                      : (_canShowPreviousYear() ? () => _shiftYear(-1) : null),
+                ),
+                Expanded(
+                  child: Center(
+                    child: IosCardPress(
+                      key: const ValueKey('ios-date-picker-title'),
+                      onTap: () => setState(() {
+                        _mode = _mode == _CalendarPickerMode.day
+                            ? _CalendarPickerMode.month
+                            : _CalendarPickerMode.day;
+                      }),
+                      borderRadius: BorderRadius.circular(13),
+                      baseColor: cs.onSurface.withValues(
+                        alpha: isDark ? 0.08 : 0.06,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 7,
+                      ),
                       child: Text(
-                        label,
+                        _mode == _CalendarPickerMode.day
+                            ? DateFormat('yyyy-MM').format(_visibleMonth)
+                            : DateFormat('yyyy').format(_visibleMonth),
                         style: TextStyle(
-                          color: cs.onSurface.withValues(alpha: 0.42),
-                          fontSize: 11,
-                          fontWeight: AppFontWeights.emphasis,
+                          color: cs.onSurface.withValues(alpha: 0.9),
+                          fontSize: 15,
+                          fontWeight: AppFontWeights.heavy,
                         ),
                       ),
                     ),
                   ),
+                ),
+                IosIconButton(
+                  key: const ValueKey('ios-date-picker-next-year'),
+                  icon: Lucide.ChevronRight,
+                  size: 18,
+                  padding: const EdgeInsets.all(7),
+                  onTap: _mode == _CalendarPickerMode.day
+                      ? (_canShowNextMonth() ? () => _shiftMonth(1) : null)
+                      : (_canShowNextYear() ? () => _shiftYear(1) : null),
+                ),
               ],
             ),
-            const SizedBox(height: 7),
-            _MonthGrid(
-              visibleMonth: _visibleMonth,
-              selectedDate: _selectedDate,
-              firstDate: _calendarDate(widget.firstDate),
-              lastDate: _calendarDate(widget.lastDate),
-              onSelected: (date) {
-                _selectedDate = date;
-                Navigator.of(context).pop(date);
-              },
-            ),
-          ] else
-            _YearMonthGrid(
-              visibleMonth: _visibleMonth,
-              selectedDate: _selectedDate,
-              firstDate: _calendarDate(widget.firstDate),
-              lastDate: _calendarDate(widget.lastDate),
-              onSelected: (month) {
-                setState(() {
-                  _visibleMonth = DateTime(_visibleMonth.year, month);
-                  _mode = _CalendarPickerMode.day;
-                });
-              },
-            ),
-        ],
+            const SizedBox(height: 10),
+            if (_mode == _CalendarPickerMode.day) ...[
+              Row(
+                children: [
+                  for (final label in _weekdayLabels(context))
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            color: cs.onSurface.withValues(alpha: 0.42),
+                            fontSize: 11,
+                            fontWeight: AppFontWeights.emphasis,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              _MonthGrid(
+                visibleMonth: _visibleMonth,
+                selectedDate: _selectedDate,
+                firstDate: _calendarDate(widget.firstDate),
+                lastDate: _calendarDate(widget.lastDate),
+                onSelected: (date) {
+                  _selectedDate = date;
+                  Navigator.of(context).pop(date);
+                },
+              ),
+            ] else
+              _YearMonthGrid(
+                visibleMonth: _visibleMonth,
+                selectedDate: _selectedDate,
+                firstDate: _calendarDate(widget.firstDate),
+                lastDate: _calendarDate(widget.lastDate),
+                onSelected: (month) {
+                  setState(() {
+                    _visibleMonth = DateTime(_visibleMonth.year, month);
+                    _mode = _CalendarPickerMode.day;
+                  });
+                },
+              ),
+          ],
+        ),
       ),
     );
 
-    if (widget.desktop) return content;
     return SafeArea(top: false, child: content);
   }
 

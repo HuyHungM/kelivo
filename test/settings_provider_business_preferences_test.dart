@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -12,13 +15,19 @@ import 'package:Kelivo/core/database/business_restore_service.dart';
 import 'package:Kelivo/core/database/business_settings_router.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/asr/asr_service_options.dart';
+import 'package:Kelivo/core/services/logging/context_logger.dart';
+import 'package:Kelivo/core/services/logging/flutter_logger.dart';
+import 'package:Kelivo/core/services/network/request_logger.dart';
 import 'package:Kelivo/core/services/search/search_service.dart';
+
+import 'support/commit_gate.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late AppDatabase database;
   late BusinessRepository repository;
+  late CommitGate gate;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({
@@ -27,7 +36,12 @@ void main() {
       // A business value in prefs must no longer win over SQLite.
       'theme_mode_v1': 'light',
     });
-    database = AppDatabase(NativeDatabase.memory());
+    gate = CommitGate();
+    database = AppDatabase(
+      NativeDatabase.memory(
+        setup: AppDatabase.installSearchFunctions,
+      ).interceptWith(gate),
+    );
     repository = BusinessRepository(database);
     await repository.replaceSnapshot(
       BusinessSettingsRouter.normalizeAndRoute({
@@ -43,6 +57,239 @@ void main() {
   tearDown(() async {
     await database.close();
   });
+
+  for (final seeded in [true, false]) {
+    test(
+      'mobile settings leave desktop preferences inert (seeded: $seeded)',
+      () async {
+        const tray = 'display_desktop_show_tray_v1';
+        const minimize = 'display_desktop_minimize_to_tray_on_close_v1';
+        const local = {
+          'desktop_autostart_hidden_v1': true,
+          'window_maximized_v1': true,
+          'window_width_v1': 1490.0,
+        };
+        SharedPreferences.setMockInitialValues(seeded ? local : {});
+        final custom = ProviderConfig.defaultsFor(
+          'OpenAI Custom',
+        ).copyWith(models: ['saved-model']);
+        await repository.replaceSnapshot(
+          BusinessSettingsRouter.normalizeAndRoute({
+            if (seeded) tray: false,
+            if (seeded) minimize: true,
+            'provider_configs_v1': jsonEncode({custom.id: custom.toJson()}),
+            'providers_order_v1': [custom.id],
+          }),
+        );
+        final calls = <String>[];
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        for (final name in ['app.desktop_startup', 'window_manager']) {
+          final channel = MethodChannel(name);
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            return null;
+          });
+          addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        }
+        final settings = SettingsProvider(BusinessPreferences(repository));
+        await settings.loaded;
+        await settings.setThemeMode(ThemeMode.dark);
+        settings.dispose();
+        final prefs = BusinessPreferences(repository);
+        final reloaded = SettingsProvider(prefs);
+        addTearDown(reloaded.dispose);
+        await reloaded.loaded;
+        expect(reloaded.themeMode, ThemeMode.dark);
+        expect(reloaded.getProviderConfig(custom.id).toJson(), custom.toJson());
+        expect(calls, isEmpty);
+        final device = await SharedPreferences.getInstance();
+        for (final entry in local.entries) {
+          expect(
+            BusinessKeyRegistry.classify(entry.key),
+            BusinessKeyDisposition.localOnly,
+          );
+          expect(device.get(entry.key), seeded ? entry.value : null);
+        }
+        expect([
+          prefs.getBool(tray),
+          prefs.getBool(minimize),
+        ], seeded ? [false, true] : [null, null]);
+      },
+    );
+  }
+
+  test('mobile background default yields to the saved preference', () async {
+    final settings = SettingsProvider(BusinessPreferences(repository));
+    addTearDown(settings.dispose);
+    await settings.loaded;
+    expect(settings.usePureBackground, isFalse);
+    await settings.setUsePureBackground(true);
+    final reloaded = SettingsProvider(BusinessPreferences(repository));
+    addTearDown(reloaded.dispose);
+    await reloaded.loaded;
+    expect(reloaded.usePureBackground, isTrue);
+  });
+
+  test(
+    'disposing during initial preference load still completes loaded',
+    () async {
+      final settings = SettingsProvider(BusinessPreferences(repository));
+      settings.dispose();
+      await settings.loaded;
+    },
+  );
+
+  test('an accepted launch count write survives root disposal', () async {
+    final settings = SettingsProvider(BusinessPreferences(repository));
+    await settings.loaded;
+    final pending = settings.incrementAppLaunchCount();
+    settings.dispose();
+    await pending;
+    final prefs = BusinessPreferences(repository);
+    await prefs.load();
+    expect(prefs.getInt('app_launch_count_v1'), 5);
+  });
+
+  test('a late reply cannot start a balance observer after disposal', () async {
+    final settings = SettingsProvider(BusinessPreferences(repository));
+    await settings.loaded;
+    await settings.setProviderConfig(
+      'Demo',
+      ProviderConfig.defaultsFor('Demo').copyWith(
+        enabled: true,
+        balanceEnabled: true,
+        balanceRefreshOnReply: true,
+      ),
+    );
+    settings.dispose();
+    settings.refreshBalanceAfterReply('Demo');
+  });
+
+  test(
+    'queued logging choices persist without changing loggers after disposal',
+    () async {
+      final settings = SettingsProvider(BusinessPreferences(repository));
+      await settings.loaded;
+      await settings.setRequestLogEnabled(false);
+      await settings.setContextLogEnabled(false);
+      expect(
+        [RequestLogger.enabled, ContextLogger.enabled, FlutterLogger.enabled],
+        [false, false, false],
+      );
+      final pending = [
+        settings.setRequestLogEnabled(true),
+        settings.setContextLogEnabled(true),
+        settings.setFlutterLogEnabled(true),
+      ];
+      settings.dispose();
+      await Future.wait(pending);
+      final saved = BusinessPreferences(repository);
+      await saved.load();
+      expect(saved.getBool('request_log_enabled_v1'), isTrue);
+      expect(saved.getBool('context_log_enabled_v1'), isTrue);
+      expect(
+        (await SharedPreferences.getInstance()).getBool(
+          'flutter_log_enabled_v1',
+        ),
+        isTrue,
+      );
+      expect(
+        [RequestLogger.enabled, ContextLogger.enabled, FlutterLogger.enabled],
+        [false, false, false],
+      );
+    },
+  );
+
+  test(
+    'a suspended load cannot override the next root’s saved logging choices',
+    () async {
+      final oldPrefs = BusinessPreferences(repository);
+      await oldPrefs.load();
+      final settings = SettingsProvider(BusinessPreferences(repository));
+      await settings.loaded;
+      await settings.setRequestLogEnabled(false);
+      await settings.setContextLogEnabled(false);
+      settings.dispose();
+      final currentPrefs = BusinessPreferences(repository);
+      await currentPrefs.load();
+      gate.afterCommit = true;
+      final writing = Completer<void>(), resume = Completer<void>();
+      gate.onNextCommit = () async {
+        writing.complete();
+        await resume.future;
+      };
+      final old = SettingsProvider(oldPrefs);
+      await writing.future.timeout(const Duration(seconds: 5));
+      old.dispose();
+      final current = SettingsProvider(currentPrefs);
+      addTearDown(current.dispose);
+      try {
+        await current.loaded.timeout(const Duration(seconds: 5));
+        expect([RequestLogger.enabled, ContextLogger.enabled], [false, false]);
+      } finally {
+        resume.complete();
+      }
+      try {
+        await old.loaded;
+      } finally {
+        expect([RequestLogger.enabled, ContextLogger.enabled], [false, false]);
+      }
+    },
+  );
+
+  for (final seedProviders in [false, true]) {
+    test(
+      'new grouping wins across a disposed startup: seeded=$seedProviders',
+      () async {
+        final prefs = BusinessPreferences(repository);
+        await prefs.load();
+        if (seedProviders) {
+          final seed = SettingsProvider(prefs);
+          await seed.loaded;
+          seed.dispose();
+        }
+        await prefs.setMany({
+          'provider_groups_v1': jsonEncode([
+            {'id': 'group', 'name': 'Saved', 'createdAt': 1},
+          ]),
+          'provider_group_map_v1': jsonEncode({'OpenRouter': 'obsolete'}),
+          'provider_group_collapsed_v1': jsonEncode({'group': false}),
+        });
+        final writing = Completer<void>(), resume = Completer<void>();
+        final old = SettingsProvider(
+          prefs,
+          onProviderModelsRetired: (_) async {
+            // The first provider commit follows retirement of the old presets.
+            gate.onNextCommit = () async {
+              writing.complete();
+              await resume.future;
+            };
+          },
+        );
+        await writing.future.timeout(const Duration(seconds: 5));
+        old.dispose();
+        final newer = prefs.setMany({
+          'provider_group_map_v1': jsonEncode({'OpenRouter': 'group'}),
+          'provider_group_collapsed_v1': jsonEncode({'group': true}),
+        });
+        resume.complete();
+        await Future.wait([old.loaded, newer]);
+        final saved = BusinessPreferences(repository);
+        await saved.load();
+        expect(
+          jsonDecode(saved.getString('provider_configs_v1')!),
+          contains('OpenRouter'),
+        );
+        expect(jsonDecode(saved.getString('provider_group_map_v1')!), {
+          'OpenRouter': 'group',
+        });
+        expect(jsonDecode(saved.getString('provider_group_collapsed_v1')!), {
+          'group': true,
+        });
+      },
+    );
+  }
 
   test(
     'loads business values from SQLite and local-only values from prefs',
@@ -151,13 +398,13 @@ void main() {
     await Future.wait([
       settings.setModelSelectorGroupsCollapsed([id, null], collapsed: true),
       settings.setModelSelectorGroupsCollapsed([id], collapsed: false),
-      settings.setModelSelectorGroupsCollapsed(['OpenAI'], collapsed: true),
+      settings.setModelSelectorGroupsCollapsed(['OpenRouter'], collapsed: true),
     ]);
     expect(notifications, 0);
     final reloaded = SettingsProvider(BusinessPreferences(repository));
     addTearDown(reloaded.dispose);
     await reloaded.loaded;
-    expect(reloaded.collapsedModelSelectorGroups, {null, 'OpenAI'});
+    expect(reloaded.collapsedModelSelectorGroups, {null, 'OpenRouter'});
 
     await reloaded.setModelSelectorGroupsCollapsed([id], collapsed: true);
     await reloaded.setProviderConfig(
@@ -170,7 +417,7 @@ void main() {
     final fresh = SettingsProvider(BusinessPreferences(repository));
     addTearDown(fresh.dispose);
     await fresh.loaded;
-    expect(fresh.collapsedModelSelectorGroups, {null, 'OpenAI'});
+    expect(fresh.collapsedModelSelectorGroups, {null, 'OpenRouter'});
   });
 
   test(
@@ -183,12 +430,12 @@ void main() {
       final settings = SettingsProvider(prefs);
       addTearDown(settings.dispose);
       await settings.loaded;
-      expect(await repository.getPreference(key), ['OpenAI', '']);
+      expect(await repository.getPreference(key), ['']);
       await settings.setProviderConfig(id, ProviderConfig.defaultsFor(id));
       final fresh = SettingsProvider(BusinessPreferences(repository));
       addTearDown(fresh.dispose);
       await fresh.loaded;
-      expect(fresh.collapsedModelSelectorGroups, {'OpenAI', null});
+      expect(fresh.collapsedModelSelectorGroups, {null});
     },
   );
 
@@ -201,358 +448,337 @@ void main() {
     await expectLater(
       prefs.runWithRestoreWriteFence(() async {
         await settings.setModelSelectorGroupsCollapsed([
-          'OpenAI',
+          'OpenRouter',
         ], collapsed: true);
         expect(await repository.getPreference(key), isNull);
         throw StateError('cancel test restore');
       }),
       throwsStateError,
     );
-    await settings.setModelSelectorGroupsCollapsed(['OpenAI'], collapsed: true);
-    expect(await repository.getPreference(key), ['OpenAI']);
+    await settings.setModelSelectorGroupsCollapsed([
+      'OpenRouter',
+    ], collapsed: true);
+    expect(await repository.getPreference(key), ['OpenRouter']);
   });
 
-  test('fresh built-in provider reordering survives a cold reload', () async {
-    final settings = SettingsProvider(BusinessPreferences(repository));
-    await settings.loaded;
-
-    // These built-ins are intentionally not part of the first-run persisted
-    // provider-config seed. Their row order must still survive a restart.
-    await settings.setProvidersOrder(<String>['Gemini', 'OpenAI']);
-    expect(settings.providersOrder.take(2), <String>['Gemini', 'OpenAI']);
-
-    final reloaded = SettingsProvider(BusinessPreferences(repository));
-    await reloaded.loaded;
-
-    expect(reloaded.providersOrder.take(2), <String>['Gemini', 'OpenAI']);
-  });
-
-  test('fresh installs show sponsors without selecting a model', () async {
+  test('rebuilt providers survive cold reload', () async {
     final settings = SettingsProvider(BusinessPreferences(repository));
     addTearDown(settings.dispose);
     await settings.loaded;
 
-    expect(settings.currentModelKey, isNull);
-    expect(settings.providerConfigs['Sean AI']?.enabled, isTrue);
-    expect(settings.providerConfigs['Sean AI']?.enabledModels, hasLength(4));
-    expect(SettingsProvider.isBuiltInProvider('Tensdaq'), isFalse);
-    expect(settings.providerConfigs, isNot(contains('Tensdaq')));
-    expect(settings.providersOrder, isNot(contains('Tensdaq')));
-    expect(SettingsProvider.isBuiltInProvider('砂糖酒馆'), isTrue);
-    expect(SettingsProvider.isBuiltInProvider('LAYSO AI'), isTrue);
-    expect(
-      settings.providersOrder.skipWhile((key) => key != 'AIhubmix').take(4),
-      ['AIhubmix', 'LAYSO AI', 'x6.ai', '随想AI中转站'],
-    );
+    expect(settings.providersOrder.take(2), <String>[
+      'OpenRouter',
+      'OpenCode Free',
+    ]);
+    await settings.setProvidersOrder(<String>['OpenCode Free', 'OpenRouter']);
+    expect(settings.providersOrder.take(2), <String>[
+      'OpenCode Free',
+      'OpenRouter',
+    ]);
 
     final reloaded = SettingsProvider(BusinessPreferences(repository));
     addTearDown(reloaded.dispose);
     await reloaded.loaded;
 
-    expect(reloaded.currentModelKey, isNull);
+    expect(reloaded.providersOrder.take(2), <String>[
+      'OpenCode Free',
+      'OpenRouter',
+    ]);
   });
 
   test(
-    'adds missing sponsors in place and preserves existing choices',
+    'OpenRouter, both OpenCode providers and Nous Research are seeded',
     () async {
-      final openai = ProviderConfig.defaultsFor(
-        'OpenAI',
-      ).copyWith(models: ['gpt-4o']);
-      await repository.replaceSnapshot(
-        BusinessSettingsRouter.normalizeAndRoute({
-          'provider_configs_v1': jsonEncode({'OpenAI': openai.toJson()}),
-          'providers_order_v1': [
-            'AIhubmix',
-            '随想AI中转站',
-            'OpenAI',
-            '10dian-API',
-            'Gemini',
-          ],
-          'selected_model_v1': 'OpenAI::gpt-4o',
-        }),
-      );
       final settings = SettingsProvider(BusinessPreferences(repository));
       addTearDown(settings.dispose);
       await settings.loaded;
 
-      const sponsorOrder = [
-        'AIhubmix',
-        'LAYSO AI',
-        'x6.ai',
-        '随想AI中转站',
-        'Mumu API',
-        '芯云',
-        'OpenAI',
-        '10dian-API',
-        'Sean AI',
-        'Gemini',
-      ];
-      expect(settings.providersOrder.take(sponsorOrder.length), sponsorOrder);
-      expect(settings.currentModelKey, 'OpenAI::gpt-4o');
-      expect(settings.providerConfigs['Sean AI']?.enabledModels.length, 4);
-
-      final sean = settings
-          .getProviderConfig('Sean AI')
-          .copyWith(enabled: false);
-      await settings.setProviderConfig('Sean AI', sean);
-      final reloaded = SettingsProvider(BusinessPreferences(repository));
-      addTearDown(reloaded.dispose);
-      await reloaded.loaded;
-
-      expect(reloaded.providersOrder.take(sponsorOrder.length), sponsorOrder);
-      expect(reloaded.currentModelKey, 'OpenAI::gpt-4o');
-      expect(reloaded.providerConfigs['Sean AI']?.enabled, isFalse);
-    },
-  );
-
-  test(
-    'adds LAYSO AI before a reordered x6.ai and drops the unused Tensdaq preset',
-    () async {
-      final preset = ProviderConfig.defaultsFor(
-        'Tensdaq',
-      ).copyWith(enabled: true, baseUrl: 'https://tensdaq-api.x-aio.com/v1');
-      await repository.replaceSnapshot(
-        BusinessSettingsRouter.normalizeAndRoute({
-          'provider_configs_v1': jsonEncode({'Tensdaq': preset.toJson()}),
-          'providers_order_v1': ['x6.ai', 'Tensdaq', 'OpenAI', 'AIhubmix'],
-        }),
-      );
-      final settings = SettingsProvider(BusinessPreferences(repository));
-      addTearDown(settings.dispose);
-      await settings.loaded;
-
-      expect(settings.providersOrder.take(4), [
-        'LAYSO AI',
-        'x6.ai',
-        'OpenAI',
-        'AIhubmix',
-      ]);
-      expect(settings.providersOrder, isNot(contains('Tensdaq')));
-      expect(settings.providerConfigs, isNot(contains('Tensdaq')));
-
-      final customized = preset.copyWith(
-        apiKey: 'user-key',
-        models: ['gpt-4o'],
-      );
-      await settings.setProviderConfig('Tensdaq', customized);
-      await settings.setProvidersOrder(['x6.ai', 'Tensdaq', 'LAYSO AI']);
-      final reloaded = SettingsProvider(BusinessPreferences(repository));
-      addTearDown(reloaded.dispose);
-      await reloaded.loaded;
-
-      expect(reloaded.providersOrder.take(3), ['x6.ai', 'Tensdaq', 'LAYSO AI']);
-      expect(
-        reloaded.getProviderConfig('Tensdaq').toJson(),
-        customized.toJson(),
-      );
-    },
-  );
-
-  test(
-    'replaces retired KelivoIN settings and persists the new provider',
-    () async {
-      final retired = ProviderConfig.defaultsFor('KelivoIN').copyWith(
-        baseUrl: 'https://text.pollinations.ai/openai',
-        apiKey: 'kelivo',
-        models: ['mistral', 'qwen-coder'],
-        modelOverrides: {
-          'mistral': {
-            'abilities': ['tool'],
-          },
-          'qwen-coder': {
-            'abilities': ['tool'],
-          },
-        },
-      );
-      final other = ProviderConfig.defaultsFor(
-        'OpenAI',
-      ).copyWith(apiKey: 'user-key', models: ['gpt-4o']);
-      await repository.replaceSnapshot(
-        BusinessSettingsRouter.normalizeAndRoute({
-          'provider_configs_v1': jsonEncode({
-            'KelivoIN': retired.toJson(),
-            'OpenAI': other.toJson(),
-          }),
-          'selected_model_v1': 'KelivoIN::mistral',
-          'title_model_v1': 'KelivoIN::qwen-coder',
-          'summary_model_v1': 'OpenAI::gpt-4o',
-          'pinned_models_v1': ['KelivoIN::mistral', 'OpenAI::gpt-4o'],
-          'reasoning_choice_by_model_v1': jsonEncode({
-            'KelivoIN::mistral': {'level': 'high'},
-            'OpenAI::gpt-4o': {'level': 'off'},
-          }),
-        }),
-      );
-
-      final settings = SettingsProvider(BusinessPreferences(repository));
-      await settings.loaded;
-      final expected = ProviderConfig.defaultsFor('KelivoIN');
-      expect(
-        settings.getProviderConfig('KelivoIN').toJson(),
-        expected.toJson(),
-      );
-      expect(settings.getProviderConfig('OpenAI').toJson(), other.toJson());
       expect(settings.currentModelKey, isNull);
-      expect(settings.titleModelProvider, isNull);
-      expect(settings.summaryModelProvider, 'OpenAI');
-      expect(settings.pinnedModels, {'OpenAI::gpt-4o'});
-      expect(settings.reasoningChoiceFor('KelivoIN', 'mistral'), isNull);
-      expect(settings.reasoningChoiceFor('OpenAI', 'gpt-4o'), isNotNull);
-
-      final saved = BusinessPreferences(repository);
-      await saved.load();
-      final configs =
-          jsonDecode(saved.getString('provider_configs_v1')!) as Map;
-      expect(configs['KelivoIN'], expected.toJson());
-      expect(saved.getString('selected_model_v1'), isNull);
-      expect(saved.getString('title_model_v1'), isNull);
+      expect(SettingsProvider.isBuiltInProvider('OpenRouter'), isTrue);
+      expect(SettingsProvider.isBuiltInProvider('OpenCode Free'), isTrue);
+      expect(SettingsProvider.isBuiltInProvider('OpenCode Zen'), isTrue);
+      expect(SettingsProvider.isBuiltInProvider('Nous Research'), isTrue);
+      for (final key in [
+        'OpenAI',
+        'Gemini',
+        'Claude',
+        'Grok',
+        'fal',
+        'Sean AI',
+      ]) {
+        expect(SettingsProvider.isBuiltInProvider(key), isFalse, reason: key);
+        expect(settings.providerConfigs, isNot(contains(key)), reason: key);
+      }
+      expect(settings.providerConfigs['OpenCode Free']?.enabled, isTrue);
+      expect(settings.providerConfigs['OpenCode Free']?.apiKey, 'public');
+      expect(settings.providerConfigs['OpenCode Zen']?.enabled, isFalse);
+      expect(settings.providerConfigs['OpenCode Zen']?.apiKey, isEmpty);
+      expect(settings.providerConfigs['Nous Research']?.enabled, isFalse);
+      expect(settings.providersOrder, [
+        'OpenRouter',
+        'OpenCode Free',
+        'OpenCode Zen',
+        'Nous Research',
+      ]);
 
       final reloaded = SettingsProvider(BusinessPreferences(repository));
+      addTearDown(reloaded.dispose);
       await reloaded.loaded;
+
+      expect(reloaded.providersOrder, [
+        'OpenRouter',
+        'OpenCode Free',
+        'OpenCode Zen',
+        'Nous Research',
+      ]);
       expect(
-        reloaded.getProviderConfig('KelivoIN').toJson(),
-        expected.toJson(),
+        reloaded.providerConfigs['Nous Research']?.oauthProvider?.name,
+        'nous',
       );
     },
   );
 
   test(
-    'keeps current KelivoIN customizations and other custom endpoints',
+    'loading adds Zen and Nous without changing saved order or groups',
     () async {
-      for (final baseUrl in [
-        'https://api.psycheas.top/v1',
-        'https://custom.test/v1',
-      ]) {
-        final customized = ProviderConfig.defaultsFor(
-          'KelivoIN',
-        ).copyWith(baseUrl: baseUrl, models: ['auto'], enabled: false);
-        await repository.replaceSnapshot(
-          BusinessSettingsRouter.normalizeAndRoute({
-            'provider_configs_v1': jsonEncode({
-              'KelivoIN': customized.toJson(),
-            }),
-            'selected_model_v1': 'KelivoIN::auto',
+      final custom = ProviderConfig.defaultsFor(
+        'OpenAI Custom',
+      ).copyWith(apiKey: 'custom-key', models: ['saved-model']);
+      const savedOrder = ['OpenAI Custom', 'OpenCode Free', 'OpenRouter'];
+      await repository.replaceSnapshot(
+        BusinessSettingsRouter.normalizeAndRoute({
+          'provider_configs_v1': jsonEncode({'OpenAI Custom': custom.toJson()}),
+          'providers_order_v1': savedOrder,
+          'provider_groups_v1': jsonEncode([
+            {'id': 'group-a', 'name': 'Custom', 'createdAt': 1},
+          ]),
+          'provider_group_map_v1': jsonEncode({
+            'OpenAI Custom': 'group-a',
+            'OpenCode Free': 'group-a',
           }),
-        );
+          'provider_group_collapsed_v1': jsonEncode({'group-a': true}),
+          'provider_ungrouped_position_v1': 1,
+        }),
+      );
+
+      for (var reload = 0; reload < 2; reload++) {
         final settings = SettingsProvider(BusinessPreferences(repository));
+        addTearDown(settings.dispose);
         await settings.loaded;
+
+        expect(settings.providersOrder, [
+          ...savedOrder,
+          'OpenCode Zen',
+          'Nous Research',
+        ]);
         expect(
-          settings.getProviderConfig('KelivoIN').toJson(),
-          customized.toJson(),
+          settings.getProviderConfig('OpenAI Custom').toJson(),
+          custom.toJson(),
         );
-        expect(settings.currentModelKey, 'KelivoIN::auto');
+        expect(settings.providerGroups.map((group) => group.id), ['group-a']);
+        expect(settings.groupIdForProvider('OpenAI Custom'), 'group-a');
+        expect(settings.groupIdForProvider('OpenCode Free'), 'group-a');
+        expect(settings.groupIdForProvider('OpenCode Zen'), isNull);
+        expect(settings.groupIdForProvider('Nous Research'), isNull);
+        expect(settings.isGroupCollapsed('group-a'), isTrue);
+        expect(settings.providerUngroupedDisplayIndex, 1);
       }
     },
   );
 
   test(
-    'creation adapters show only fal by default and retain customized providers on reload',
+    'saved retained and prefixed custom configurations survive reload',
     () async {
-      const former = ['Replicate', 'ModelScope', 'BytePlus'];
-      expect(former.where(SettingsProvider.isBuiltInProvider), isEmpty);
-      expect(SettingsProvider.isBuiltInProvider('fal'), isTrue);
-      final custom = ProviderConfig.defaultsFor(
-        'ModelScope',
-      ).copyWith(models: ['my-model']);
-      final settings = SettingsProvider(BusinessPreferences(repository));
-      await settings.loaded;
-      expect(settings.providersOrder, isNot(contains('Replicate')));
-      await settings.setProviderConfig(
-        'Replicate',
-        ProviderConfig.defaultsFor('Replicate'),
+      final configs = {
+        'Nous Research': ProviderConfig.defaultsFor('Nous Research'),
+        for (final key in [
+          'OpenRouter',
+          'OpenCode Free',
+          'OpenCode Zen',
+          'OpenAI Custom',
+          'OpenAI KelivoIN',
+        ])
+          key: ProviderConfig.defaultsFor(key).copyWith(
+            apiKey: 'saved-$key',
+            enabled: false,
+            models: ['saved-model'],
+            modelOverrides: const {
+              'saved-model': {'type': 'chat'},
+            },
+          ),
+      };
+      final order = [
+        'OpenAI KelivoIN',
+        'OpenCode Free',
+        'OpenAI Custom',
+        'OpenRouter',
+        'OpenCode Zen',
+        'Nous Research',
+      ];
+      await repository.replaceSnapshot(
+        BusinessSettingsRouter.normalizeAndRoute({
+          'provider_configs_v1': jsonEncode({
+            for (final entry in configs.entries)
+              entry.key: entry.value.toJson(),
+          }),
+          'providers_order_v1': order,
+        }),
       );
-      await settings.setProviderConfig('ModelScope', custom);
-      final loaded = SettingsProvider(BusinessPreferences(repository));
-      await loaded.loaded;
-      expect(loaded.providerConfigs.containsKey('Replicate'), isFalse);
-      expect(loaded.providersOrder, contains('ModelScope'));
-      expect(loaded.getProviderConfig('ModelScope').models, ['my-model']);
-      expect(loaded.providersOrder, isNot(contains('BytePlus')));
-      settings.dispose();
-      loaded.dispose();
+      for (var reload = 0; reload < 2; reload++) {
+        final settings = SettingsProvider(BusinessPreferences(repository));
+        addTearDown(settings.dispose);
+        await settings.loaded;
+        expect(settings.providersOrder, order);
+        expect(settings.providerConfigs.keys.toSet(), configs.keys.toSet());
+        for (final entry in configs.entries) {
+          expect(
+            settings.getProviderConfig(entry.key).toJson(),
+            entry.value.toJson(),
+          );
+        }
+      }
     },
   );
 
   test(
-    'migrated order-only provider state survives startup seeding and reload',
+    'drops retired built-in configs on load and keeps custom providers',
     () async {
-      const legacyOrder = <String>[
-        'Gemini',
+      final retired = ProviderConfig.defaultsFor(
         'OpenAI',
-        'SiliconFlow',
+      ).copyWith(apiKey: 'user-key', models: ['gpt-4o']);
+      final seeded = ProviderConfig.defaultsFor('KelivoIN');
+      final custom = ProviderConfig.defaultsFor(
+        'OpenAI Custom',
+      ).copyWith(apiKey: 'custom-key', models: ['my-model']);
+      await repository.replaceSnapshot(
+        BusinessSettingsRouter.normalizeAndRoute({
+          'provider_configs_v1': jsonEncode({
+            'OpenAI': retired.toJson(),
+            'KelivoIN': seeded.toJson(),
+            'OpenAI Custom': custom.toJson(),
+          }),
+          'providers_order_v1': ['OpenAI', 'KelivoIN', 'OpenAI Custom'],
+          'selected_model_v1': 'OpenAI::gpt-4o',
+          'title_model_v1': 'OpenAI::gpt-4o',
+          'translate_model_v1': 'OpenAI::gpt-4o',
+          'pinned_models_v1': ['OpenAI::gpt-4o', 'OpenAI Custom::my-model'],
+          'reasoning_choice_by_model_v1': jsonEncode({
+            'OpenAI::gpt-4o': {'level': 'high'},
+            'OpenAI Custom::my-model': {'level': 'off'},
+          }),
+          BusinessKeyRegistry.subagentModelsKey: jsonEncode([
+            ['OpenAI', 'gpt-4o'],
+            ['OpenAI Custom', 'my-model'],
+          ]),
+        }),
+      );
+
+      final settings = SettingsProvider(BusinessPreferences(repository));
+      addTearDown(settings.dispose);
+      await settings.loaded;
+
+      expect(settings.providerConfigs, isNot(contains('OpenAI')));
+      expect(settings.providerConfigs, isNot(contains('KelivoIN')));
+      expect(
+        settings.getProviderConfig('OpenAI Custom').toJson(),
+        custom.toJson(),
+      );
+      expect(settings.providersOrder, [
+        'OpenAI Custom',
         'OpenRouter',
-        'KelivoIN',
-        'Tensdaq',
-        'DeepSeek',
-        'AIhubmix',
-        'Aliyun',
-        'Zhipu AI',
-        'Claude',
-        'Grok',
-        'ByteDance',
-      ];
-      final migratedOrder = <String>[
-        for (final key in legacyOrder)
-          if (key != 'Tensdaq') ...[
-            key,
-            if (key == 'AIhubmix') ...['LAYSO AI', 'x6.ai'],
-          ],
+        'OpenCode Free',
+        'OpenCode Zen',
+        'Nous Research',
+      ]);
+      expect(settings.currentModelKey, isNull);
+      expect(settings.titleModelKey, isNull);
+      expect(settings.translateModelKey, isNull);
+      expect(settings.pinnedModels, {'OpenAI Custom::my-model'});
+      expect(settings.reasoningChoiceFor('OpenAI', 'gpt-4o'), isNull);
+      expect(
+        settings.reasoningChoiceFor('OpenAI Custom', 'my-model'),
+        isNotNull,
+      );
+      expect(settings.subagentModels, [
+        (providerKey: 'OpenAI Custom', modelId: 'my-model'),
+      ]);
+
+      final saved = BusinessPreferences(repository);
+      await saved.load();
+      final configs =
+          jsonDecode(saved.getString('provider_configs_v1')!) as Map;
+      expect(configs, isNot(contains('OpenAI')));
+      expect(configs, contains('OpenAI Custom'));
+      expect(configs, contains('OpenRouter'));
+      expect(configs, contains('OpenCode Free'));
+      expect(configs, contains('OpenCode Zen'));
+      expect(configs, contains('Nous Research'));
+      expect(saved.getString('selected_model_v1'), isNull);
+      expect(saved.getString('title_model_v1'), isNull);
+      expect(saved.getString('translate_model_v1'), isNull);
+    },
+  );
+
+  test(
+    'retirement visits every exact key even with no saved retired settings',
+    () async {
+      const retiredKeys = {
+        'OpenAI',
+        'Gemini',
         'STA1N API',
+        'KelivoIN',
         '10dian-API',
         'Sean AI',
+        'DeepSeek',
+        'SiliconFlow',
+        'AIhubmix',
+        'LAYSO AI',
+        'x6.ai',
         '随想AI中转站',
         'Mumu API',
         '芯云',
         'MaruCode',
         '砂糖酒馆',
         'Vercel',
+        'Aliyun',
+        'Zhipu AI',
+        'Claude',
+        'Grok',
+        'ByteDance',
         'fal',
-      ];
+        'Replicate',
+        'ModelScope',
+        'BytePlus',
+        'Tensdaq',
+      };
+      final custom = ProviderConfig.defaultsFor(
+        'OpenAI KelivoIN',
+      ).copyWith(apiKey: 'custom-key', models: ['saved']);
       await repository.replaceSnapshot(
         BusinessSettingsRouter.normalizeAndRoute({
-          'providers_order_v1': legacyOrder,
+          'provider_configs_v1': jsonEncode({
+            'OpenAI KelivoIN': custom.toJson(),
+          }),
+          'selected_model_v1': 'OpenAI KelivoIN::saved',
         }),
       );
-
-      final settings = SettingsProvider(BusinessPreferences(repository));
-      await settings.loaded;
-      expect(settings.providersOrder, migratedOrder);
-
-      final vercel = settings.getProviderConfig('Vercel');
-      expect(vercel.name, 'Vercel AI Gateway');
-      expect(vercel.enabled, isFalse);
-      expect(vercel.providerType, ProviderKind.openai);
-      expect(vercel.baseUrl, 'https://ai-gateway.vercel.sh/v1');
-      expect(vercel.balanceEnabled, isFalse);
-      expect(vercel.balanceApiPath, '/credits');
-      expect(vercel.balanceResultPath, 'balance');
-
-      final layso = settings.getProviderConfig('LAYSO AI');
-      expect(layso.enabled, isFalse);
-      expect(layso.apiKey, isEmpty);
-      expect(layso.providerType, ProviderKind.openai);
-      expect(layso.baseUrl, 'https://api.layso.ai/v1');
-      expect(layso.chatPath, '/chat/completions');
-
-      final x6 = settings.getProviderConfig('x6.ai');
-      expect(x6.enabled, isFalse);
-      expect(x6.apiKey, isEmpty);
-      expect(x6.providerType, ProviderKind.openai);
-      expect(x6.baseUrl, 'https://api.x6.ai/v1');
-
-      final suixiang = settings.getProviderConfig('随想AI中转站');
-      expect(suixiang.enabled, isFalse);
-      expect(suixiang.providerType, ProviderKind.openai);
-      expect(suixiang.baseUrl, 'https://sui-xiang.com/v1');
-
-      final maruCode = settings.getProviderConfig('MaruCode');
-      expect(maruCode.enabled, isFalse);
-      expect(maruCode.providerType, ProviderKind.openai);
-      expect(maruCode.baseUrl, 'https://api.muteki.site/v1');
-
-      final reloaded = SettingsProvider(BusinessPreferences(repository));
-      await reloaded.loaded;
-      expect(reloaded.providersOrder, migratedOrder);
+      for (var reload = 0; reload < 2; reload++) {
+        final visited = <String>[];
+        final settings = SettingsProvider(
+          BusinessPreferences(repository),
+          onProviderModelsRetired: (key) async {
+            visited.add(key);
+          },
+        );
+        addTearDown(settings.dispose);
+        await settings.loaded;
+        expect(visited, unorderedEquals(retiredKeys));
+        expect(settings.currentModelKey, 'OpenAI KelivoIN::saved');
+        expect(
+          settings.getProviderConfig('OpenAI KelivoIN').toJson(),
+          custom.toJson(),
+        );
+      }
     },
   );
 

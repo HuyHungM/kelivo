@@ -4,12 +4,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/models/media_creation.dart';
 import '../../../../core/models/media_pricing.dart';
 import '../../../../core/services/model_catalog/model_catalog_service.dart';
-import '../../../../desktop/widgets/desktop_select_dropdown.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/widgets/action_sheet.dart';
 import '../../../../shared/widgets/ios_form_text_field.dart';
 import '../../../../shared/widgets/ios_settings_rows.dart';
-import '../../../../utils/platform_utils.dart';
 import '../../../media/widgets/creation_controls.dart';
 import 'model_spec_form_controller.dart';
 
@@ -42,10 +40,7 @@ class MediaPricingSection extends StatelessWidget {
       builder: (context, _) {
         final unit = controller.mediaPriceUnit;
         final reference = controller.catalogMediaPrice;
-        final desktop = PlatformUtils.isDesktopTarget;
-        final referencePadding = desktop
-            ? EdgeInsets.zero
-            : const EdgeInsets.symmetric(horizontal: 12);
+        const referencePadding = EdgeInsets.symmetric(horizontal: 12);
         String referenceLabel() {
           if (reference == null) return l10n.statsPageUnpriced;
           final amounts = [
@@ -60,75 +55,47 @@ class MediaPricingSection extends StatelessWidget {
         }
 
         return Padding(
-          padding: desktop
-              ? const EdgeInsets.all(12)
-              : const EdgeInsets.only(bottom: 4),
+          padding: const EdgeInsets.only(bottom: 4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (desktop) ...[
-                Text(
-                  l10n.mediaPricingUnit,
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 8),
-                DesktopSelectDropdown<String>(
-                  key: const ValueKey('media-pricing-unit'),
-                  value: unit?.name ?? 'auto',
-                  semanticLabel: l10n.mediaPricingUnit,
-                  options: [
-                    for (final option in units)
-                      DesktopSelectOption(
-                        value: option?.name ?? 'auto',
-                        label: label(option),
+              Semantics(
+                key: const ValueKey('media-pricing-unit'),
+                button: true,
+                child: IosNavRow(
+                  label: l10n.mediaPricingUnit,
+                  labelTrailing: Expanded(
+                    flex: 2,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        start: 8,
+                        end: 6,
                       ),
-                  ],
-                  onSelected: (value) => controller.selectMediaPriceUnit(
-                    MediaPriceUnit.values.asNameMap()[value],
-                  ),
-                ),
-              ] else
-                Semantics(
-                  key: const ValueKey('media-pricing-unit'),
-                  button: true,
-                  child: IosNavRow(
-                    label: l10n.mediaPricingUnit,
-                    labelTrailing: Expanded(
-                      flex: 2,
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                          start: 8,
-                          end: 6,
-                        ),
-                        child: Text(
-                          label(unit),
-                          textAlign: TextAlign.end,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
-                              ),
+                      child: Text(
+                        label(unit),
+                        textAlign: TextAlign.end,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ),
-                    focusable: true,
-                    onTap: () => showMobileActionSheet(
-                      context,
-                      title: l10n.mediaPricingUnit,
-                      items: [
-                        for (final option in units)
-                          ActionSheetItem(
-                            icon: LucideIcons.coins,
-                            label: label(option),
-                            checked: option == unit,
-                            onTap: () =>
-                                controller.selectMediaPriceUnit(option),
-                          ),
-                      ],
-                    ),
+                  ),
+                  focusable: true,
+                  onTap: () => showMobileActionSheet(
+                    context,
+                    title: l10n.mediaPricingUnit,
+                    items: [
+                      for (final option in units)
+                        ActionSheetItem(
+                          icon: LucideIcons.coins,
+                          label: label(option),
+                          checked: option == unit,
+                          onTap: () => controller.selectMediaPriceUnit(option),
+                        ),
+                    ],
                   ),
                 ),
+              ),
               if (unit != null) ...[
                 if (unit == MediaPriceUnit.millionTokens)
                   IosFormTextField(
@@ -163,10 +130,7 @@ class MediaPricingSection extends StatelessWidget {
                   onChanged: (_) => controller.mediaPriceChanged(),
                 ),
               ],
-              if (desktop)
-                const SizedBox(height: 8)
-              else
-                const IosRowDivider(indent: 12),
+              const IosRowDivider(indent: 12),
               Padding(
                 padding: referencePadding,
                 child: Wrap(

@@ -19,26 +19,17 @@ import '../../../support/business_test_harness.dart';
 import '../../../support/file_browser_test_helpers.dart';
 
 void main() {
-  test('resolveRootfsBrowserDir appends data on iOS', () async {
-    final alpine = Directory('/tmp/alpine-rootfs');
-    final usage = await resolveRootfsUsageDir(
-      rootfsDir: '/tmp/Documents/environment/rootfs',
-      platform: TargetPlatform.iOS,
-      iosAlpineRootfsDirOverride: () async => alpine,
-    );
-    final dir = Directory(p.join(usage.path, 'data'));
-    expect(dir.path, p.join(alpine.path, 'data'));
-    expect(p.basename(dir.path), 'data');
-    expect(p.basename(p.dirname(dir.path)), 'alpine-rootfs');
-  });
-
-  test('resolveRootfsBrowserDir keeps the host rootfs on Android', () async {
+  test('the browser uses the host rootfs as the Android guest root', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final dir = await resolveRootfsBrowserDir(
+    final dir = await resolveRootfsUsageDir(
       rootfsDir: '/tmp/environment/rootfs',
     );
     expect(dir.path, '/tmp/environment/rootfs');
+    expect(
+      workspaceEnvGuestPath('${dir.path}/etc/os-release', dir.path),
+      '/etc/os-release',
+    );
   });
 
   test('workspaceEnvGuestPath maps host files onto guest /', () {

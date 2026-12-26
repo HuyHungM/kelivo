@@ -1,7 +1,6 @@
 import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/shared/widgets/form_sheet.dart';
 import 'package:Kelivo/shared/widgets/ios_form_text_field.dart';
 import 'package:Kelivo/shared/widgets/ios_tile_button.dart';
@@ -20,18 +19,6 @@ Future<String?> showWorkspaceNamePrompt({
   required String confirmLabel,
   String initial = '',
 }) {
-  if (useDesktopWorkspaceLayout(context)) {
-    return showAppDialog<String>(
-      context,
-      child: _NamePromptDialog(
-        title: title,
-        label: label,
-        hint: hint,
-        confirmLabel: confirmLabel,
-        initial: initial,
-      ),
-    );
-  }
   return showFormSheet<String>(
     context,
     builder: (ctx) => _NamePromptSheet(
@@ -108,96 +95,6 @@ class _NamePromptSheetState extends State<_NamePromptSheet> {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _NamePromptDialog extends StatefulWidget {
-  const _NamePromptDialog({
-    required this.title,
-    required this.label,
-    required this.hint,
-    required this.confirmLabel,
-    required this.initial,
-  });
-
-  final String title;
-  final String label;
-  final String hint;
-  final String confirmLabel;
-  final String initial;
-
-  @override
-  State<_NamePromptDialog> createState() => _NamePromptDialogState();
-}
-
-class _NamePromptDialogState extends State<_NamePromptDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initial,
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final name = _controller.text.trim();
-    if (name.isEmpty) return;
-    Navigator.of(context).pop(name);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, 16 + bottomInset),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              widget.title,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: AppFontWeights.emphasis,
-              ),
-            ),
-            const SizedBox(height: 12),
-            IosFormTextField(
-              label: widget.label,
-              controller: _controller,
-              hintText: widget.hint,
-              autofocus: true,
-              textInputAction: TextInputAction.done,
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: IosTileButton(
-                    icon: Lucide.X,
-                    label: l10n.workspaceFilesCancel,
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: IosTileButton(
-                    key: const ValueKey<String>('workspace-prompt-confirm'),
-                    icon: Lucide.Check,
-                    label: widget.confirmLabel,
-                    onTap: _submit,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

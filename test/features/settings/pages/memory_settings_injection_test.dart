@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/desktop/setting/memory_settings_pane.dart';
 import 'package:Kelivo/features/settings/pages/memory_settings_page.dart';
 import 'package:Kelivo/features/settings/widgets/memory_ui.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
@@ -13,17 +12,13 @@ import 'package:Kelivo/shared/widgets/ios_switch.dart';
 import '../../../support/business_test_harness.dart';
 
 void main() {
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1200.0]) {
     testWidgets(
-      'global memory settings retain only the shared item limit (desktop=$desktop)',
+      'global memory settings retain only the shared item limit at width $width',
       (tester) async {
-        debugDefaultTargetPlatformOverride = desktop
-            ? TargetPlatform.linux
-            : TargetPlatform.android;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
-          tester.view.physicalSize = desktop
-              ? const Size(1100, 900)
-              : const Size(390, 844);
+          tester.view.physicalSize = Size(width, width < 1200 ? 844 : 900);
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.resetPhysicalSize);
           addTearDown(tester.view.resetDevicePixelRatio);
@@ -31,12 +26,9 @@ void main() {
           final settings = SettingsProvider(storage.preferences);
           addTearDown(settings.dispose);
           await settings.loaded;
-          final locale = desktop
-              ? const Locale('en')
-              : const Locale.fromSubtags(
-                  languageCode: 'zh',
-                  scriptCode: 'Hant',
-                );
+          final locale = width < 1200
+              ? const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant')
+              : const Locale('en');
           final l10n = await AppLocalizations.delegate.load(locale);
           await tester.pumpWidget(
             ChangeNotifierProvider.value(
@@ -45,11 +37,7 @@ void main() {
                 locale: locale,
                 localizationsDelegates: AppLocalizations.localizationsDelegates,
                 supportedLocales: AppLocalizations.supportedLocales,
-                home: Scaffold(
-                  body: desktop
-                      ? const DesktopMemorySettingsPane()
-                      : const MemorySettingsContent(),
-                ),
+                home: const Scaffold(body: MemorySettingsContent()),
               ),
             ),
           );

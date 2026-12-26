@@ -47,7 +47,7 @@ void main() {
 
     test('reset follows the current chat model', () async {
       final harness = await createBusinessTestHarness(
-        initial: {'title_model_v1': 'OpenAI::gpt-4o-mini'},
+        initial: {'title_model_v1': 'OpenAI Custom::gpt-4o-mini'},
       );
       final settings = SettingsProvider(harness.preferences);
 
@@ -68,7 +68,7 @@ void main() {
 
     test('can explicitly disable title generation', () async {
       final harness = await createBusinessTestHarness(
-        initial: {'title_model_v1': 'OpenAI::gpt-4o-mini'},
+        initial: {'title_model_v1': 'OpenAI Custom::gpt-4o-mini'},
       );
       final settings = SettingsProvider(harness.preferences);
 

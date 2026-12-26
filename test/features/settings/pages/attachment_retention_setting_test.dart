@@ -80,9 +80,9 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     testWidgets(
-      'retention accepts zero, persists days and rejects invalid values desktop=$desktop',
+      'retention accepts zero, persists days and rejects invalid values wide=$wide',
       (tester) async {
         SharedPreferences.setMockInitialValues({});
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -95,7 +95,7 @@ void main() {
             null,
           ),
         );
-        tester.view.physicalSize = Size(desktop ? 1100 : 400, 900);
+        tester.view.physicalSize = Size(wide ? 1200 : 400, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final fixture = (await tester.runAsync(StorageImagesFixture.create))!;
@@ -152,7 +152,7 @@ void main() {
               .enabled,
           isFalse,
         );
-        if (!desktop) {
+        if (!wide) {
           tester.view.physicalSize = const Size(400, 400);
           tester.view.viewInsets = const FakeViewPadding(bottom: 180);
           await tester.pumpAndSettle();
@@ -183,7 +183,7 @@ void main() {
           fixture.preferences.getInt(AttachmentRetention.preferenceKey),
           0,
         );
-        tester.view.physicalSize = Size(desktop ? 1100 : 400, 900);
+        tester.view.physicalSize = Size(wide ? 1200 : 400, 900);
         tester.view.viewInsets = const FakeViewPadding();
         await tester.pumpAndSettle();
         await tester.tap(
@@ -217,62 +217,54 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
       },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
-      ),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
-    testWidgets(
-      'cleanup settings live in the storage toolbar desktop=$desktop',
-      (tester) async {
-        SharedPreferences.setMockInitialValues({});
-        tester.view.physicalSize = Size(desktop ? 1100 : 400, 900);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final fixture = (await tester.runAsync(StorageImagesFixture.create))!;
-        addTearDown(fixture.dispose);
-        await tester.pumpWidget(
-          ChangeNotifierProvider(
-            create: (_) => SettingsProvider(fixture.preferences),
-            child: MaterialApp(
-              locale: const Locale('zh'),
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: StorageSpacePage(embedded: desktop),
-            ),
+    testWidgets('cleanup settings live in the storage toolbar wide=$wide', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = Size(wide ? 1200 : 400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final fixture = (await tester.runAsync(StorageImagesFixture.create))!;
+      addTearDown(fixture.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider(
+          create: (_) => SettingsProvider(fixture.preferences),
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const StorageSpacePage(),
           ),
+        ),
+      );
+      final button = find.byKey(const ValueKey('attachment-cleanup-settings'));
+      for (var i = 0; i < 200 && find.text('文件').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
-        final button = find.byKey(
-          const ValueKey('attachment-cleanup-settings'),
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(button, findsOneWidget);
+      expect(
+        tester.getCenter(button).dx,
+        greaterThan((wide ? 1200 : 400) * .65),
+      );
+      expect(tester.getCenter(button).dy, lessThan(120));
+      await tester.tap(find.text('文件').first);
+      for (var i = 0; i < 200 && find.text('共 0 项').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
-        for (var i = 0; i < 200 && find.text('文件').evaluate().isEmpty; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-          await tester.pump(const Duration(milliseconds: 20));
-        }
-        expect(button, findsOneWidget);
-        expect(
-          tester.getCenter(button).dx,
-          greaterThan((desktop ? 1100 : 400) * .65),
-        );
-        expect(tester.getCenter(button).dy, lessThan(120));
-        await tester.tap(find.text('文件').first);
-        for (var i = 0; i < 200 && find.text('共 0 项').evaluate().isEmpty; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-          await tester.pump(const Duration(milliseconds: 20));
-        }
-        await tester.pumpAndSettle();
-        expect(button, desktop ? findsOneWidget : findsNothing);
-        expect(find.text('清理未使用'), findsNothing);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-      },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.android,
-      ),
-    );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      expect(find.text('清理未使用'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 }

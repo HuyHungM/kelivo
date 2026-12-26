@@ -1,40 +1,24 @@
 import 'features/update/pages/update_details.dart';
-import 'features/update/widgets/update_restart_overlay.dart';
 import 'core/services/media/media_file_store.dart';
 import 'core/services/media/media_generation_runner.dart';
 import 'features/media/providers/media_creation_controller.dart';
-import 'features/side_panel/desktop_side_panel_controller.dart';
-import 'core/services/scheduled_tasks_service.dart';
 import 'core/services/usage/usage_recorder.dart';
 import 'core/services/auth/provider_oauth_service.dart';
 import 'package:Kelivo/core/services/sandbox/workspace_channel.dart';
 import 'package:Kelivo/core/providers/external_mounts_provider.dart';
 import 'package:Kelivo/core/services/sandbox/environment_dependencies.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart'
-    show debugPrint, kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'dart:async';
 
 import 'features/safe_launch/safe_launch.dart';
 import 'features/safe_launch/safe_launch_page.dart';
-import 'dart:ui' show AppExitResponse;
 import 'l10n/app_localizations.dart';
 import 'features/home/pages/home_page.dart';
 import 'features/migration/hive_to_sqlite_migration_page.dart';
 import 'features/migration/hive_to_sqlite_migration_service.dart';
-import 'desktop/desktop_home_page.dart';
 import 'package:flutter/services.dart';
 import 'package:visibility_detector/visibility_detector.dart';
-import 'package:window_manager/window_manager.dart';
-import 'desktop/desktop_window_controller.dart';
-import 'desktop/desktop_startup_service.dart';
-import 'core/services/linux_window_service.dart';
-import 'desktop/desktop_tray_controller.dart';
-import 'desktop/windows_paste_fix.dart';
 import 'shared/text_input/android_ime_selection.dart';
-import 'shared/text_input/desktop_ime_connection.dart';
-// import 'package:logging/logging.dart' as logging;
-// Theme is now managed in SettingsProvider
 import 'theme/theme_factory.dart';
 import 'theme/palettes.dart';
 import 'theme/custom_theme.dart';
@@ -61,13 +45,10 @@ import 'core/providers/local_snapshot_provider.dart';
 import 'features/backup/local_snapshot_scheduler.dart';
 import 'features/backup/external_backup_auto_scheduler.dart';
 import 'core/providers/external_backup_auto_provider.dart';
-import 'core/services/backup/backup_secure_password_store.dart';
-import 'core/services/backup/backup_partials.dart';
 import 'core/services/memory/memory_pipeline.dart';
 import 'core/services/memory/memory_repository.dart';
 import 'core/providers/s3_backup_provider.dart';
 import 'core/providers/backup_reminder_provider.dart';
-import 'core/providers/hotkey_provider.dart';
 import 'core/providers/workspace_provider.dart';
 import 'core/services/workspace/workspace_binding_actions.dart';
 import 'core/providers/environment_provider.dart';
@@ -87,7 +68,6 @@ import 'core/database/extension_entity_store.dart';
 import 'core/database/database_installation_gate.dart';
 import 'core/database/schema_migrations.dart';
 import 'core/database/empty_database_recovery_guard.dart';
-import 'core/database/private_data_storage.dart';
 import 'core/database/app_database.dart';
 import 'core/database/business_migration_engine.dart';
 import 'core/database/business_preferences.dart';
@@ -99,7 +79,6 @@ import 'core/services/backup/local_snapshot_schedule.dart';
 import 'core/services/chat/chat_service.dart';
 import 'features/home/services/context_usage_service.dart';
 import 'core/services/model_catalog/model_catalog_service.dart';
-import 'core/services/app_exit_flush.dart';
 import 'core/services/backup/restore_archive_pruner.dart';
 import 'core/services/backup/restore_business_lease.dart';
 import 'core/services/backup/restore_startup_gate.dart';
@@ -112,23 +91,13 @@ import 'utils/app_directories.dart';
 import 'utils/platform_utils.dart';
 import 'utils/sandbox_path_resolver.dart';
 import 'shared/widgets/app_overlays.dart';
-import 'shared/widgets/floating_ipad_padding.dart';
 import 'shared/widgets/snackbar.dart';
 import 'shared/widgets/restore_failure_screen.dart';
 import 'shared/widgets/restore_progress_screen.dart';
 import 'shared/widgets/startup_progress_screen.dart';
-import 'shared/widgets/windows_data_directory_startup.dart';
-import 'core/services/storage/windows_data_directory.dart';
 import 'shared/widgets/restore_outcome_notice.dart';
 import 'shared/widgets/update_required_screen.dart';
-import 'package:system_fonts/system_fonts.dart';
-import 'dart:io'
-    show
-        Directory,
-        File,
-        FileSystemException,
-        Platform,
-        stderr; // kept for global override usage inside provider
+import 'dart:io' show Directory, File, FileSystemException, stderr;
 import 'core/services/mobile_background.dart';
 import 'core/services/notification_service.dart';
 import 'features/home/controllers/chat_actions.dart';
@@ -139,116 +108,167 @@ import 'core/services/workspace/workspace_file_access.dart';
 import 'core/services/workspace/workspace_paths.dart';
 import 'core/services/conversation_tool_permissions.dart';
 
-final RouteObserver<ModalRoute<dynamic>> routeObserver =
-    RouteObserver<ModalRoute<dynamic>>();
-bool _didCheckUpdates = false; // one-time update check flag
-bool _didEnsureAssistants = false; // ensure defaults after l10n ready
-bool _didWireWorkspace = false;
+VoidCallback _wireWorkspaceServices(BuildContext ctx) {
+  final chat = ctx.read<ChatService>();
+  final workspaces = ctx.read<WorkspaceProvider>();
+  final assistants = ctx.read<AssistantProvider>();
+  final resources = BrowserWorkspaceResources.instance;
+  Future<Directory>? storageSkills;
+  late final String? Function(String) binding;
+  bool active() => ctx.mounted && resources.bindingForSession == binding;
 
-void _wireWorkspaceServices(BuildContext ctx) {
-  try {
-    final chat = ctx.read<ChatService>();
-    final workspaces = ctx.read<WorkspaceProvider>();
-    final assistants = ctx.read<AssistantProvider>();
-    Future<Directory>? storageSkills;
-    BrowserWorkspaceResources.instance.bindingForSession = (sessionId) {
-      final conversation = chat.getConversation(sessionId);
-      return conversation == null
-          ? null
-          : '${WorkspaceBinding.fromExtras(conversation.extras).workspaceId}\n${conversation.assistantId}';
-    };
-    BrowserWorkspaceResources
-        .instance
-        .authorizeData = (sessionId, relativePath, write) async {
-      if (!ctx.mounted) throw StateError('browser_workspace_not_bound');
-      final mounts = ctx.read<ExternalMountsProvider>();
-      final conversation = chat.getConversation(sessionId);
-      final state = ConversationToolPermissions.forChat(chat).read(sessionId);
-      final workspace = state?.workspaceId == null
-          ? null
-          : workspaces.byId(state!.workspaceId!);
-      if (conversation == null || workspace == null) {
-        throw StateError('browser_workspace_not_bound');
-      }
-      final tool = write ? 'write_file' : 'read_file';
-      final root = await workspaces.hostRootFor(workspace);
-      final skills = await (storageSkills ??=
-          AppDirectories.getSkillsDirectory());
-      await mounts.loaded;
-      // Uses the existing path-zone rules without starting a shell/VM or
-      // repeatedly resolving directory bookmarks for each auto-save.
-      final paths = WorkspacePaths.sandboxed(
-        workspaceHostRoot: root,
-        sessionHostDir: (await AppDirectories.sessionDir(
-          conversation.fileSessionId,
-        )).path,
-        skillsHostDir: skills.path,
-        externalMounts: mounts.activeMounts,
-      );
-      await WorkspaceFileAccess(
-        paths: paths,
-        arguments: const {},
-        permission: ToolCallPermission(
-          toolName: tool,
-          toolCallId: '',
-          conversationId: sessionId,
-          workspaceId: workspace.id,
-          assistantId: state!.assistantId,
-          readState: () =>
-              ConversationToolPermissions.forChat(chat).read(sessionId),
-          isEnabled: () =>
-              workspaces.byId(workspace.id)?.isToolEnabled(tool) == true,
-        ),
-      ).resolve(relativePath, paths.modelRoot, write: write);
-    };
-    BrowserWorkspaceResources.instance.rootForSession = (sessionId) async {
-      await workspaces.loaded;
-      final conversation = chat.getConversation(sessionId);
-      if (conversation == null) return null;
-      final binding = WorkspaceBinding.fromExtras(conversation.extras);
-      final workspace = binding.workspaceId == null
-          ? null
-          : workspaces.byId(binding.workspaceId!);
-      if (workspace == null) return null;
-      return Directory(await workspaces.hostRootFor(workspace));
-    };
-    BrowserWorkspaceResources.instance.sessionRootForSession =
-        (sessionId) async {
-          final conversation = chat.getConversation(sessionId);
-          if (conversation == null) return null;
-          return AppDirectories.sessionDir(conversation.fileSessionId);
-        };
-    chat.newConversationExtras = (assistantId) {
-      if (assistantId == null) {
-        return const <String, dynamic>{};
-      }
-      return workspaceExtrasForNewConversation(
-        assistant: assistants.getById(assistantId),
-        workspaceById: workspaces.byId,
-      );
-    };
-    WorkspaceNavigation.onOpenEnvironmentPage = openEnvironmentPage;
-    WorkspaceNavigation.onOpenTerminal = (navContext, {command}) {
-      openTerminal(
+  binding = (sessionId) {
+    if (!active()) return null;
+    final conversation = chat.getConversation(sessionId);
+    return conversation == null
+        ? null
+        : '${WorkspaceBinding.fromExtras(conversation.extras).workspaceId}\n${conversation.assistantId}';
+  };
+
+  Future<void> authorize(
+    String sessionId,
+    String relativePath,
+    bool write,
+  ) async {
+    if (!active()) throw StateError('browser_workspace_not_bound');
+    final mounts = ctx.read<ExternalMountsProvider>();
+    final conversation = chat.getConversation(sessionId);
+    final state = ConversationToolPermissions.forChat(chat).read(sessionId);
+    final workspace = state?.workspaceId == null
+        ? null
+        : workspaces.byId(state!.workspaceId!);
+    if (conversation == null || workspace == null) {
+      throw StateError('browser_workspace_not_bound');
+    }
+    final tool = write ? 'write_file' : 'read_file';
+    final root = await workspaces.hostRootFor(workspace);
+    final skills = await (storageSkills ??=
+        AppDirectories.getSkillsDirectory());
+    await mounts.loaded;
+    final session = await AppDirectories.sessionDir(conversation.fileSessionId);
+    if (!active()) throw StateError('browser_workspace_not_bound');
+    // Uses the existing path-zone rules without starting a shell/VM or
+    // repeatedly resolving directory bookmarks for each auto-save.
+    final paths = WorkspacePaths.sandboxed(
+      workspaceHostRoot: root,
+      sessionHostDir: session.path,
+      skillsHostDir: skills.path,
+      externalMounts: mounts.activeMounts,
+    );
+    await WorkspaceFileAccess(
+      paths: paths,
+      arguments: const {},
+      permission: ToolCallPermission(
+        toolName: tool,
+        toolCallId: '',
+        conversationId: sessionId,
+        workspaceId: workspace.id,
+        assistantId: state!.assistantId,
+        readState: () => active()
+            ? ConversationToolPermissions.forChat(chat).read(sessionId)
+            : null,
+        isEnabled: () =>
+            active() &&
+            workspaces.byId(workspace.id)?.isToolEnabled(tool) == true,
+      ),
+    ).resolve(relativePath, paths.modelRoot, write: write);
+    if (!active()) throw StateError('browser_workspace_not_bound');
+  }
+
+  Future<Directory?> workspaceRoot(String sessionId) async {
+    if (!active()) return null;
+    await workspaces.loaded;
+    if (!active()) return null;
+    final conversation = chat.getConversation(sessionId);
+    if (conversation == null) return null;
+    final binding = WorkspaceBinding.fromExtras(conversation.extras);
+    final workspace = binding.workspaceId == null
+        ? null
+        : workspaces.byId(binding.workspaceId!);
+    if (workspace == null) return null;
+    final root = await workspaces.hostRootFor(workspace);
+    return active() ? Directory(root) : null;
+  }
+
+  Future<Directory?> sessionRoot(String sessionId) async {
+    if (!active()) return null;
+    final conversation = chat.getConversation(sessionId);
+    if (conversation == null) return null;
+    final directory = await AppDirectories.sessionDir(
+      conversation.fileSessionId,
+    );
+    return active() ? directory : null;
+  }
+
+  Map<String, dynamic> extras(String? assistantId) {
+    if (assistantId == null || !active()) {
+      return const <String, dynamic>{};
+    }
+    return workspaceExtrasForNewConversation(
+      assistant: assistants.getById(assistantId),
+      workspaceById: workspaces.byId,
+    );
+  }
+
+  void environment(BuildContext navContext) {
+    if (active()) openEnvironmentPage(navContext);
+  }
+
+  void terminal(BuildContext navContext, {String? command}) {
+    if (!active()) return;
+    openTerminal(
+      navContext,
+      conversationId: chat.currentConversationId,
+      command: command,
+    );
+  }
+
+  void files(BuildContext navContext, {String? path}) {
+    if (!active()) return;
+    final id = chat.currentConversationId;
+    if (id != null) {
+      showConversationFilesPanel(navContext, conversationId: id);
+    } else {
+      Navigator.of(
         navContext,
-        conversationId: chat.currentConversationId,
-        command: command,
-      );
-    };
-    WorkspaceNavigation.onOpenWorkspaceFiles = (navContext, {path}) {
-      final id = chat.currentConversationId;
-      if (id != null) {
-        showConversationFilesPanel(navContext, conversationId: id);
-      } else {
-        Navigator.of(
-          navContext,
-        ).push(MaterialPageRoute<void>(builder: (_) => const WorkspacesPage()));
-      }
-    };
-  } catch (_) {}
+      ).push(MaterialPageRoute<void>(builder: (_) => const WorkspacesPage()));
+    }
+  }
+
+  resources
+    ..bindingForSession = binding
+    ..authorizeData = authorize
+    ..rootForSession = workspaceRoot
+    ..sessionRootForSession = sessionRoot;
+  chat.newConversationExtras = extras;
+  WorkspaceNavigation.onOpenEnvironmentPage = environment;
+  WorkspaceNavigation.onOpenTerminal = terminal;
+  WorkspaceNavigation.onOpenWorkspaceFiles = files;
+  return () {
+    if (chat.newConversationExtras == extras) chat.newConversationExtras = null;
+    if (resources.bindingForSession == binding) {
+      resources.bindingForSession = null;
+    }
+    if (resources.authorizeData == authorize) resources.authorizeData = null;
+    if (resources.rootForSession == workspaceRoot) {
+      resources.rootForSession = null;
+    }
+    if (resources.sessionRootForSession == sessionRoot) {
+      resources.sessionRootForSession = null;
+    }
+    if (WorkspaceNavigation.onOpenEnvironmentPage == environment) {
+      WorkspaceNavigation.onOpenEnvironmentPage = null;
+    }
+    if (WorkspaceNavigation.onOpenTerminal == terminal) {
+      WorkspaceNavigation.onOpenTerminal = null;
+    }
+    if (WorkspaceNavigation.onOpenWorkspaceFiles == files) {
+      WorkspaceNavigation.onOpenWorkspaceFiles = null;
+    }
+  };
 }
 
-Future<void> main(List<String> arguments) async {
+Future<void> main(List<String> _) async {
   await runZoned(
     () async {
       SafeLaunchStartup? safeStartup;
@@ -257,77 +277,24 @@ Future<void> main(List<String> arguments) async {
 
       try {
         WidgetsFlutterBinding.ensureInitialized();
-        if (PlatformUtils.isMobile) {
-          await SafeLaunchShortcut.install();
-          if (SafeLaunchShortcut.takePending()) {
-            final startup = safeStartup = SafeLaunchStartup();
-            showSafeMenu(startup);
-            await startup.requested;
-          }
+        await SafeLaunchShortcut.install();
+        if (SafeLaunchShortcut.takePending()) {
+          final startup = safeStartup = SafeLaunchStartup();
+          showSafeMenu(startup);
+          await startup.requested;
         }
         // Balance polling follows the badge's visibility after each frame.
         VisibilityDetectorController.instance.updateInterval = Duration.zero;
-        await DesktopStartupService.prepareLaunch(arguments);
-        WindowsPasteFix.instance.install();
         AndroidImeSelection.instance.install();
         // A completion can launch the app after the user changes their settings.
         // Register for taps without prompting for permissions.
-        if (Platform.isAndroid || Platform.isIOS) {
-          try {
-            await NotificationService.ensureInitialized();
-          } catch (_) {}
-        } else if (DesktopStartupService.isDesktop) {
-          unawaited(NotificationService.ensureInitialized().catchError((_) {}));
-        }
+        try {
+          await NotificationService.ensureInitialized();
+        } catch (_) {}
         FlutterLogger.installGlobalHandlers();
-        // The Linux runner starts hidden so decorations can be restored first.
-        // Show before the restore gate so progress and failure screens stay visible.
-        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
-          await _initDesktopWindow();
-        }
-        if (defaultTargetPlatform == TargetPlatform.windows) {
-          await initializeWindowsDataDirectory(showWindow: _showStartupWindow);
-        }
         final appDataDirectory = await AppDirectories.getAppDataDirectory();
         final upgradeProgress = _DatabaseUpgradePresentation();
         final onUpgrade = safeStartup == null ? upgradeProgress.show : null;
-        final retained = await AppDirectories.documentsDirectoryFor(
-          appDataDirectory,
-        );
-        if (retained != null) {
-          try {
-            await PrivateDataStorage.prepare(
-              source: retained,
-              target: appDataDirectory,
-              onUpgradeStage: onUpgrade,
-              onCopying: safeStartup != null
-                  ? null
-                  : () => runApp(
-                      _StartupProgressApp.restore(
-                        progress: ValueNotifier<RestoreStartupProgress>((
-                          stage: RestoreStartupStage.protectingData,
-                          detail: null,
-                        )),
-                      ),
-                    ),
-            );
-            upgradeProgress.finish();
-          } catch (error, stackTrace) {
-            runApp(
-              _RestoreFailureApp(
-                report: StartupFailureReport.capture(
-                  stage: StartupFailureStage.databaseAdmission,
-                  error: error,
-                  step: 'private_storage_activation',
-                  stackTrace: stackTrace,
-                ),
-                appDataDirectory: appDataDirectory,
-                privateStorageSource: retained,
-              ),
-            );
-            return;
-          }
-        }
         late final RestoreReceipt? restoreOutcome;
         final restoreDiagnostics = RestoreStartupDiagnostics();
         RestoreBusinessLease? businessLease;
@@ -350,7 +317,6 @@ Future<void> main(List<String> arguments) async {
                 ))
               : null;
           if (restoreProgress != null && safeStartup == null) {
-            await _showStartupWindow();
             runApp(_StartupProgressApp.restore(progress: restoreProgress));
           }
           try {
@@ -381,7 +347,6 @@ Future<void> main(List<String> arguments) async {
             break;
           } catch (error, stackTrace) {
             stderr.writeln('[RestoreStartupGate] $error\n$stackTrace');
-            await _showStartupWindow();
             final report = StartupFailureReport.capture(
               stage: StartupFailureStage.restoreGate,
               error: error,
@@ -423,18 +388,6 @@ Future<void> main(List<String> arguments) async {
           PaintingBinding.instance.imageCache.maximumSizeBytes =
               48 << 20; // ~48MB
         } catch (_) {}
-        // Desktop (Windows) window setup: hide native title bar for custom Flutter bar
-        if (defaultTargetPlatform != TargetPlatform.linux) {
-          await _initDesktopWindow();
-        }
-        // Avoid preloading all system fonts at launch (huge memory on desktop)
-        // Debug logging and global error handlers were enabled previously for diagnosis.
-        // They are commented out now per request to reduce log noise.
-        // FlutterError.onError = (FlutterErrorDetails details) { ... };
-        // WidgetsBinding.instance.platformDispatcher.onError = (Object error, StackTrace stack) { ... };
-        // logging.Logger.root.level = logging.Level.ALL;
-        // logging.Logger.root.onRecord.listen((rec) { ... });
-        // Cache current Documents directory to fix sandboxed absolute paths on iOS
         await SandboxPathResolver.init();
         ChatDatabaseLease? processDatabaseLease;
         BusinessPreferences? businessPreferences;
@@ -454,7 +407,6 @@ Future<void> main(List<String> arguments) async {
                   ),
             );
             if (migrationDecision.needsMigration) {
-              await _showStartupWindow();
               runApp(
                 MigrationApp(
                   service: HiveToSqliteMigrationService(
@@ -507,9 +459,6 @@ Future<void> main(List<String> arguments) async {
                     legacyPreferences: legacyPreferences,
                     loadPreferences: safeStartup == null,
                   );
-              if (Platform.isWindows) {
-                await BackupPartials.installationId(loadedBusinessPreferences);
-              }
               processDatabaseLease = databaseLease;
               businessPreferences = loadedBusinessPreferences;
             } catch (_) {
@@ -526,7 +475,6 @@ Future<void> main(List<String> arguments) async {
                 error,
               );
               if (recovery == _AdmissionRecovery.remigrate) {
-                await _showStartupWindow();
                 runApp(
                   MigrationApp(
                     service: HiveToSqliteMigrationService(
@@ -539,7 +487,6 @@ Future<void> main(List<String> arguments) async {
                 return;
               }
             }
-            await _showStartupWindow();
             runApp(
               _RestoreFailureApp(
                 report: StartupFailureReport.capture(
@@ -555,18 +502,7 @@ Future<void> main(List<String> arguments) async {
             return;
           }
         }
-        if (defaultTargetPlatform == TargetPlatform.windows) {
-          try {
-            await (await WindowsDataDirectory.instance).confirmStartup();
-          } catch (error) {
-            // Keep the retained source when confirmation cannot be persisted.
-            stderr.writeln('[DataDirectoryConfirmation] $error');
-          }
-        }
-        // Desktop exit hook: stop producers, drain writes, then close SQLite.
-        if (PlatformUtils.isMobile &&
-            SafeLaunchShortcut.takePending() &&
-            safeStartup == null) {
+        if (SafeLaunchShortcut.takePending() && safeStartup == null) {
           safeStartup = SafeLaunchStartup();
           showSafeMenu(safeStartup);
         }
@@ -594,8 +530,6 @@ Future<void> main(List<String> arguments) async {
             } on FileSystemException catch (error) {
               stderr.writeln('[CreationCleanup] ${error.message}');
             }
-            _installExitFlush(preferences, chatService, mediaRunner);
-            ScheduledTasksService.configureDevice(preferences);
             // Best-effort trim of archived restore runs after a few cold starts.
             unawaited(_pruneRestoreArchive(appDataDirectory));
             unawaited(ModelCatalogService.instance.maybeAutoRefresh());
@@ -628,18 +562,13 @@ Future<void> main(List<String> arguments) async {
           await openApp(null);
         }
       } catch (error, stackTrace) {
-        if (!DesktopStartupService.isDesktop && safeStartup == null) {
-          Error.throwWithStackTrace(error, stackTrace);
-        }
-        stderr.writeln('[DesktopStartup] $error\n$stackTrace');
-        await _showStartupWindow();
+        if (safeStartup == null) rethrow;
+        stderr.writeln('[SafeLaunch] $error\n$stackTrace');
         runApp(
           _RestoreFailureApp(
             report: StartupFailureReport.capture(
               stage: StartupFailureStage.databaseAdmission,
-              step: safeStartup == null
-                  ? 'desktop_initialization'
-                  : 'safe_launch',
+              step: 'safe_launch',
               error: error,
               stackTrace: stackTrace,
             ),
@@ -717,40 +646,11 @@ class _DatabaseUpgradePresentation {
     final notifier = ValueNotifier(stage);
     _progress = notifier;
     runApp(_StartupProgressApp.databaseUpgrade(progress: notifier));
-    unawaited(_showStartupWindow(respectHiddenLaunch: true));
   }
 
   void finish() {
     _progress?.value = DatabaseUpgradeStage.opening;
     _progress = null;
-  }
-}
-
-Future<void> _showStartupWindow({bool respectHiddenLaunch = false}) async {
-  if (!DesktopStartupService.isDesktop) return;
-  try {
-    if (respectHiddenLaunch &&
-        await DesktopStartupService.hideProgressWindow()) {
-      return;
-    }
-    DesktopStartupService.cancelDeferredLaunch();
-    await windowManager.ensureInitialized();
-    if (respectHiddenLaunch && await windowManager.isVisible()) return;
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
-      await windowManager.show();
-      await windowManager.focus();
-      return;
-    }
-    await windowManager.waitUntilReadyToShow(
-      const WindowOptions(title: 'Kelivo'),
-      () async {
-        await windowManager.show();
-        await windowManager.focus();
-      },
-    );
-  } catch (error) {
-    stderr.writeln('[StartupWindow] $error');
   }
 }
 
@@ -787,13 +687,11 @@ class _RestoreFailureApp extends StatelessWidget {
     required this.report,
     this.appDataDirectory,
     this.businessLease,
-    this.privateStorageSource,
     this.retryRestore,
   });
 
   final StartupFailureReport report;
   final Directory? appDataDirectory;
-  final Directory? privateStorageSource;
   final RestoreBusinessLease? businessLease;
   final Future<void> Function()? retryRestore;
 
@@ -814,87 +712,10 @@ class _RestoreFailureApp extends StatelessWidget {
               restart: PlatformUtils.restartApp,
               retryRestore: retryRestore,
               appDataDirectory: appDataDirectory,
-              privateStorageSource: privateStorageSource,
               businessLease: businessLease,
             ),
     );
   }
-}
-
-Future<void> _initDesktopWindow() async {
-  if (kIsWeb) return;
-  try {
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      await windowManager.ensureInitialized();
-      await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
-    }
-    final linuxHideTitleBar =
-        LinuxWindowService.isSupported &&
-        ((await SharedPreferences.getInstance()).getBool(
-              LinuxWindowService.hideTitleBarKey,
-            ) ??
-            false);
-    // Initialize and show desktop window with persisted size/position
-    await DesktopWindowController.instance.initializeAndShow(
-      title: 'Kelivo',
-      linuxHideTitleBar: linuxHideTitleBar,
-      show: !DesktopStartupService.deferWindow,
-    );
-  } catch (_) {
-    // Native runners can start hidden; a failed geometry restore must still
-    // leave a visible window on every desktop platform.
-    await _showStartupWindow();
-  }
-}
-
-// Removed eager system font preloading to reduce memory footprint at launch.
-
-AppLifecycleListener? _exitFlushListener;
-
-/// Desktop-only: mobile process kills cannot be intercepted, and SQLite WAL
-/// already protects committed transactions. On desktop, close the worker
-/// before engine shutdown so native finalizers do not race isolate teardown.
-void _installExitFlush(
-  BusinessPreferences businessPreferences,
-  ChatService chatService,
-  MediaGenerationRunner mediaRunner,
-) {
-  if (kIsWeb) return;
-  final isDesktop =
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.linux;
-  if (!isDesktop || _exitFlushListener != null) return;
-  AppExitFlush.register(DesktopSidePanelController.instance.flush);
-  AppExitFlush.register(businessPreferences.flushPendingWrites);
-  AppExitFlush.register(ChatActions.flushActiveGenerationProgress);
-  AppExitFlush.configureShutdown(
-    prepare: () async {
-      try {
-        await Future.wait([
-          ScheduledTasksService.instance.stopForExit(),
-          ChatActions.prepareForExit(),
-          mediaRunner.shutdown(),
-        ]);
-      } finally {
-        await UsageRecorder.instance.detach();
-        await chatService.close();
-      }
-    },
-    close: () async {
-      try {
-        await businessPreferences.close();
-      } finally {
-        await ChatDatabaseGateway.instance.shutdown();
-      }
-    },
-  );
-  _exitFlushListener = AppLifecycleListener(
-    onExitRequested: () async {
-      await AppExitFlush.shutdown();
-      return AppExitResponse.exit;
-    },
-  );
 }
 
 Future<void> _pruneRestoreArchive(Directory appDataDirectory) async {
@@ -942,6 +763,12 @@ class _WorkspaceStackHolder extends ChangeNotifier {
   MirrorService? mirrors;
   EnvironmentDependencies? dependencies;
 
+  @override
+  void dispose() {
+    dependencies?.dispose();
+    super.dispose();
+  }
+
   void apply(WorkspaceStack stack) {
     environmentManager = stack.environmentManager;
     mirrors = stack.mirrors;
@@ -973,6 +800,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
+      key: ObjectKey(chatService),
       providers: [
         Provider<BusinessRepository>.value(
           value: databaseLease.businessRepository,
@@ -1005,27 +833,16 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (ctx) {
             final assistants = ctx.read<AssistantProvider>();
-            DesktopSidePanelController.instance.bindPreferences(
-              businessPreferences,
-            );
-            if (DesktopStartupService.isDesktop) {
-              DesktopSidePanelController.instance.bindChat(chatService);
-            }
             final settings = SettingsProvider(
               businessPreferences,
               mediaOutputsSaved: mediaRunner.mediaOutputsSaved,
-              backupPasswordStore: BackupSecurePasswordStore(
-                namespace: Platform.isWindows
-                    ? businessPreferences.getString(
-                        BackupPartials.installationKey,
-                      )
-                    : null,
-              ),
               onProviderModelsRetired:
                   assistants.clearModelSelectionsForProvider,
             );
             unawaited(
-              settings.loaded.then((_) => settings.incrementAppLaunchCount()),
+              settings.loaded.then((_) async {
+                if (ctx.mounted) await settings.incrementAppLaunchCount();
+              }),
             );
             unawaited(
               ProviderOAuthService.instance.syncOutdatedModels(settings),
@@ -1114,8 +931,12 @@ class MyApp extends StatelessWidget {
             provider.initialization = (() async {
               try {
                 final stack = await createWorkspaceStack(env: env);
-                applyWorkspaceStack(provider, stack);
+                if (!ctx.mounted) {
+                  stack.dependencies?.dispose();
+                  return;
+                }
                 extras.apply(stack);
+                applyWorkspaceStack(provider, stack);
               } catch (error, stackTrace) {
                 debugPrint(
                   'Failed to create workspace stack: $error\n$stackTrace',
@@ -1191,8 +1012,6 @@ class MyApp extends StatelessWidget {
             );
           },
         ),
-        // Desktop hotkeys provider
-        ChangeNotifierProvider(create: (_) => HotkeyProvider()),
         ChangeNotifierProvider(
           create: (ctx) => BackupProvider(
             chatService: ctx.read<ChatService>(),
@@ -1239,364 +1058,255 @@ class MyApp extends StatelessWidget {
           ),
         ),
       ],
-      child: Builder(
-        builder: (context) {
-          final settings = context.watch<SettingsProvider>();
-          // Apply global proxy overrides when settings change
-          settings.applyGlobalProxyOverridesIfNeeded();
-          // Lazily ensure system fonts only if user selected a system family (desktop only)
-          // Load ONLY selected families to avoid huge memory from loading all system fonts.
-          WidgetsBinding.instance.addPostFrameCallback((_) async {
-            try {
-              final isDesktop =
-                  !kIsWeb &&
-                  (defaultTargetPlatform == TargetPlatform.windows ||
-                      defaultTargetPlatform == TargetPlatform.macOS ||
-                      defaultTargetPlatform == TargetPlatform.linux);
-              if (!isDesktop) return;
-              // Selected system app/code fonts (not local alias)
-              final wantsAppSystem =
-                  (settings.appFontFamily?.isNotEmpty == true) &&
-                  (settings.appFontLocalAlias == null ||
-                      settings.appFontLocalAlias!.isEmpty);
-              final wantsCodeSystem =
-                  (settings.codeFontFamily?.isNotEmpty == true) &&
-                  (settings.codeFontLocalAlias == null ||
-                      settings.codeFontLocalAlias!.isEmpty);
-              if (wantsAppSystem || wantsCodeSystem) {
-                final sf = SystemFonts();
-                if (wantsAppSystem) {
-                  final fam = settings.appFontFamily!;
-                  try {
-                    await sf.loadFont(fam);
-                  } catch (_) {}
-                }
-                if (wantsCodeSystem) {
-                  final fam = settings.codeFontFamily!;
-                  try {
-                    if (fam != settings.appFontFamily) await sf.loadFont(fam);
-                  } catch (_) {}
-                }
-              }
-            } catch (_) {}
-          });
-          if (!_didCheckUpdates) {
-            _didCheckUpdates = true;
-            WidgetsBinding.instance.addPostFrameCallback((_) async {
-              await settings.loaded;
-              if (!context.mounted) return;
-              final updates = context.read<UpdateProvider>();
-              try {
-                await updates.initialize();
-                final ctx = rootNavigatorKey.currentState?.overlay?.context;
-                if (ctx != null &&
-                    ctx.mounted &&
-                    updates.previousVersion != null) {
-                  final l = AppLocalizations.of(ctx)!;
-                  showAppSnackBar(
-                    ctx,
-                    message: l.appUpdateInstalled(updates.currentVersion),
-                    type: NotificationType.success,
-                    duration: const Duration(seconds: 6),
-                    actionLabel: l.appUpdateWhatsNew,
-                    onAction: () {
-                      final current =
-                          rootNavigatorKey.currentState?.overlay?.context;
-                      if (current != null) {
-                        showUpdateDetails(current, whatsNew: true);
-                      }
-                    },
-                  );
-                }
-                if (settings.autoCheckAppUpdates) {
-                  await updates.checkForUpdates(
-                    country: WidgetsBinding
-                        .instance
-                        .platformDispatcher
-                        .locale
-                        .countryCode,
-                  );
-                }
-              } catch (e) {
-                debugPrint('Update initialization: $e');
-              }
-            });
-          }
-          return DynamicColorBuilder(
-            builder: (lightDynamic, darkDynamic) {
-              // if (lightDynamic != null) {
-              //   debugPrint('[DynamicColor] Light dynamic detected. primary=${lightDynamic.primary.value.toRadixString(16)} surface=${lightDynamic.surface.value.toRadixString(16)}');
-              // } else {
-              //   debugPrint('[DynamicColor] Light dynamic not available');
-              // }
-              // if (darkDynamic != null) {
-              //   debugPrint('[DynamicColor] Dark dynamic detected. primary=${darkDynamic.primary.value.toRadixString(16)} surface=${darkDynamic.surface.value.toRadixString(16)}');
-              // } else {
-              //   debugPrint('[DynamicColor] Dark dynamic not available');
-              // }
-              final isAndroid =
-                  Theme.of(context).platform == TargetPlatform.android;
-              // Update dynamic color capability for settings UI (avoid notify during build)
-              final dynSupported =
-                  isAndroid && (lightDynamic != null || darkDynamic != null);
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                try {
-                  settings.setDynamicColorSupported(dynSupported);
-                } catch (_) {}
-              });
-
-              // Initialize desktop hotkeys on supported platforms
-              WidgetsBinding.instance.addPostFrameCallback((_) async {
-                try {
-                  final isDesktop =
-                      !kIsWeb &&
-                      (defaultTargetPlatform == TargetPlatform.windows ||
-                          defaultTargetPlatform == TargetPlatform.macOS ||
-                          defaultTargetPlatform == TargetPlatform.linux);
-                  if (isDesktop) {
-                    await context.read<HotkeyProvider>().initialize();
-                  }
-                } catch (_) {}
-              });
-
-              final useDyn = isAndroid && settings.useDynamicColor;
-              final custom = settings.selectedCustomTheme;
-              final palette =
-                  settings.themePaletteId == ThemePalettes.customPaletteId &&
-                      custom != null
-                  ? buildCustomThemePalette(custom)
-                  : ThemePalettes.byId(settings.themePaletteId);
-
-              final light = buildLightThemeForScheme(
-                palette.light,
-                dynamicScheme: useDyn ? lightDynamic : null,
-                pureBackground: settings.usePureBackground,
-                layeredSurfaces: settings.useLayeredSurfaces,
-              );
-              final dark = buildDarkThemeForScheme(
-                palette.dark,
-                dynamicScheme: useDyn ? darkDynamic : null,
-                pureBackground: settings.usePureBackground,
-                layeredSurfaces: settings.useLayeredSurfaces,
-              );
-              // Resolve effective app font family (system/local alias)
-              String? effectiveAppFontFamily() {
-                final fam = settings.appFontFamily;
-                if (fam == null || fam.isEmpty) return null;
-                return fam;
-              }
-
-              final effectiveAppFont = effectiveAppFontFamily();
-
-              // Apply user-selected app font to theme text styles and app bar
-              ThemeData applyAppFont(ThemeData base) {
-                if (effectiveAppFont == null || effectiveAppFont.isEmpty) {
-                  return base;
-                }
-                TextStyle? withFamily(TextStyle? s) =>
-                    s?.copyWith(fontFamily: effectiveAppFont);
-                TextTheme apply(TextTheme t) => t.copyWith(
-                  displayLarge: withFamily(t.displayLarge),
-                  displayMedium: withFamily(t.displayMedium),
-                  displaySmall: withFamily(t.displaySmall),
-                  headlineLarge: withFamily(t.headlineLarge),
-                  headlineMedium: withFamily(t.headlineMedium),
-                  headlineSmall: withFamily(t.headlineSmall),
-                  titleLarge: withFamily(t.titleLarge),
-                  titleMedium: withFamily(t.titleMedium),
-                  titleSmall: withFamily(t.titleSmall),
-                  bodyLarge: withFamily(t.bodyLarge),
-                  bodyMedium: withFamily(t.bodyMedium),
-                  bodySmall: withFamily(t.bodySmall),
-                  labelLarge: withFamily(t.labelLarge),
-                  labelMedium: withFamily(t.labelMedium),
-                  labelSmall: withFamily(t.labelSmall),
-                );
-                final bar = base.appBarTheme;
-                final appBar = bar.copyWith(
-                  titleTextStyle: (bar.titleTextStyle ?? const TextStyle())
-                      .copyWith(fontFamily: effectiveAppFont),
-                  toolbarTextStyle: (bar.toolbarTextStyle ?? const TextStyle())
-                      .copyWith(fontFamily: effectiveAppFont),
-                );
-                // Apply as default family to all text in ThemeData
-                return base.copyWith(
-                  textTheme: apply(base.textTheme),
-                  primaryTextTheme: apply(base.primaryTextTheme),
-                  appBarTheme: appBar,
-                );
-              }
-
-              final themedLight = applyAppFont(light);
-              final themedDark = applyAppFont(dark);
-              // Log top-level colors likely used by widgets (card/bg/shadow approximations)
-              // debugPrint('[Theme/App] Light scaffoldBg=${light.colorScheme.surface.value.toRadixString(16)} card≈${light.colorScheme.surface.value.toRadixString(16)} shadow=${light.colorScheme.shadow.value.toRadixString(16)}');
-              // debugPrint('[Theme/App] Dark scaffoldBg=${dark.colorScheme.surface.value.toRadixString(16)} card≈${dark.colorScheme.surface.value.toRadixString(16)} shadow=${dark.colorScheme.shadow.value.toRadixString(16)}');
-              return MaterialApp(
-                debugShowCheckedModeBanner: false,
-                title: 'Kelivo',
-                navigatorKey: rootNavigatorKey,
-                // App UI language; null = follow system (respects iOS per-app language)
-                locale: settings.appLocaleForMaterialApp,
-                supportedLocales: AppLocalizations.supportedLocales,
-                localizationsDelegates: AppLocalizations.localizationsDelegates,
-                theme: themedLight,
-                darkTheme: themedDark,
-                themeMode: settings.themeMode,
-                navigatorObservers: <NavigatorObserver>[routeObserver],
-                home: RestoreOutcomeNotice(
-                  outcome: restoreOutcome,
-                  child: _selectHome(safeChat),
-                ),
-                builder: (ctx, child) {
-                  final appTheme = Theme.of(ctx);
-                  final bright = appTheme.brightness;
-                  final overlay = bright == Brightness.dark
-                      ? const SystemUiOverlayStyle(
-                          statusBarColor: Colors.transparent,
-                          statusBarIconBrightness: Brightness.light,
-                          statusBarBrightness: Brightness.dark,
-                          systemNavigationBarColor: Colors.transparent,
-                          systemNavigationBarIconBrightness: Brightness.light,
-                          systemNavigationBarDividerColor: Colors.transparent,
-                          systemNavigationBarContrastEnforced: false,
-                        )
-                      : const SystemUiOverlayStyle(
-                          statusBarColor: Colors.transparent,
-                          statusBarIconBrightness: Brightness.dark,
-                          statusBarBrightness: Brightness.light,
-                          systemNavigationBarColor: Colors.transparent,
-                          systemNavigationBarIconBrightness: Brightness.dark,
-                          systemNavigationBarDividerColor: Colors.transparent,
-                          systemNavigationBarContrastEnforced: false,
-                        );
-                  // Ensure localized defaults (assistants and chat default title) after first frame
-                  if (!_didEnsureAssistants) {
-                    _didEnsureAssistants = true;
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      try {
-                        ctx.read<AssistantProvider>().ensureDefaults(ctx);
-                      } catch (_) {}
-                      try {
-                        ctx.read<ChatService>().setDefaultConversationTitle(
-                          AppLocalizations.of(
-                            ctx,
-                          )!.chatServiceDefaultConversationTitle,
-                        );
-                      } catch (_) {}
-                      try {
-                        ctx.read<UserProvider>().setDefaultNameIfUnset(
-                          AppLocalizations.of(ctx)!.userProviderDefaultUserName,
-                        );
-                      } catch (_) {}
-                    });
-                  }
-                  if (!_didWireWorkspace) {
-                    _didWireWorkspace = true;
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      _wireWorkspaceServices(ctx);
-                    });
-                  }
-
-                  // Desktop tray + close behaviour (minimize to tray) sync
-                  final l10n = AppLocalizations.of(ctx);
-                  if (l10n != null) {
-                    final backgroundSettings = ctx.watch<SettingsProvider>();
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (!ctx.mounted) return;
-                      final coordinator = MobileBackgroundCoordinator.instance;
-                      coordinator.pauseSpeech = () async {
-                        final tts = ctx.read<TtsProvider>();
-                        if (tts.playbackState.isActive || tts.isSpeaking) {
-                          await tts.pause();
-                        }
-                      };
-                      unawaited(
-                        coordinator.configureFromSettings(
-                          backgroundSettings,
-                          l10n,
-                          overlayProgressColor: appTheme.colorScheme.primary,
-                        ),
-                      );
-                    });
-                    WidgetsBinding.instance.addPostFrameCallback((_) async {
-                      try {
-                        final isDesktop =
-                            !kIsWeb &&
-                            (defaultTargetPlatform == TargetPlatform.windows ||
-                                defaultTargetPlatform == TargetPlatform.macOS ||
-                                defaultTargetPlatform == TargetPlatform.linux);
-                        if (!isDesktop) return;
-                        final sp = ctx.read<SettingsProvider>();
-                        await sp.loaded;
-                        final tray = DesktopTrayController.instance;
-                        await tray.syncFromSettings(
-                          l10n,
-                          showTray: sp.desktopShowTray,
-                          minimizeToTrayOnClose:
-                              sp.desktopMinimizeToTrayOnClose,
-                        );
-                        if (DesktopStartupService.finishLaunch(
-                          hideToTray: sp.desktopAutostartHidden,
-                          trayReady:
-                              sp.desktopShowTray &&
-                              tray.isReady &&
-                              (!DesktopStartupService.deferWindow ||
-                                  await DesktopStartupService.hasTrayHost()),
-                        )) {
-                          await windowManager.show();
-                          await windowManager.focus();
-                        }
-                      } catch (_) {
-                        if (DesktopStartupService.deferWindow) {
-                          await _showStartupWindow();
-                        }
-                      }
-                    });
-                  }
-
-                  final appWithOverlays = FloatingIpadPadding(
-                    child: LocalSnapshotScheduler(
-                      child: ExternalBackupAutoScheduler(
-                        child: UpdateRestartOverlay(
-                          child: AppOverlays(
-                            child: PlatformUtils.isMobile
-                                ? SafeLaunchHost(child: child!)
-                                : child ?? const SizedBox.shrink(),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                  final inputScope = DesktopImeConnection.wrap(appWithOverlays);
-                  // Enforce app font as a default across the tree for Texts without explicit family
-                  return AnnotatedRegion<SystemUiOverlayStyle>(
-                    value: overlay,
-                    child: effectiveAppFont == null
-                        ? inputScope
-                        : DefaultTextStyle.merge(
-                            style: TextStyle(fontFamily: effectiveAppFont),
-                            child: inputScope,
-                          ),
-                  );
-                },
-              );
-            },
-          );
-        },
-      ),
+      child: _AppView(safeChat: safeChat, restoreOutcome: restoreOutcome),
     );
   }
 }
 
-Widget _selectHome(SafeChatStart? safeChat) {
-  // Mobile remains the default platform. Desktop is an added platform.
-  if (kIsWeb) return const HomePage();
-  final isDesktop =
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-  return isDesktop ? const DesktopHomePage() : HomePage(safeChat: safeChat);
+class _AppView extends StatefulWidget {
+  const _AppView({required this.safeChat, required this.restoreOutcome});
+  final SafeChatStart? safeChat;
+  final RestoreReceiptState? restoreOutcome;
+
+  @override
+  State<_AppView> createState() => _AppViewState();
 }
 
-// Overrides logic is implemented within SettingsProvider now.
+class _AppViewState extends State<_AppView> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  final _routeObserver = RouteObserver<ModalRoute<dynamic>>();
+  late final VoidCallback _detachWorkspace;
+  bool _didEnsureAssistants = false;
+
+  @override
+  void initState() {
+    super.initState();
+    rootNavigatorKey = _navigatorKey;
+    _detachWorkspace = _wireWorkspaceServices(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdates());
+  }
+
+  @override
+  void dispose() {
+    _detachWorkspace();
+    super.dispose();
+  }
+
+  Future<void> _checkUpdates() async {
+    if (!mounted) return;
+    final settings = context.read<SettingsProvider>();
+    await settings.loaded;
+    if (!mounted) return;
+    final updates = context.read<UpdateProvider>();
+    try {
+      await updates.initialize();
+      if (!mounted) return;
+      final ctx = _navigatorKey.currentState?.overlay?.context;
+      if (ctx != null && ctx.mounted && updates.previousVersion != null) {
+        final l = AppLocalizations.of(ctx)!;
+        showAppSnackBar(
+          ctx,
+          message: l.appUpdateInstalled(updates.currentVersion),
+          type: NotificationType.success,
+          duration: const Duration(seconds: 6),
+          actionLabel: l.appUpdateWhatsNew,
+          onAction: () {
+            if (!mounted) return;
+            final current = _navigatorKey.currentState?.overlay?.context;
+            if (current != null) {
+              showUpdateDetails(current, whatsNew: true);
+            }
+          },
+        );
+      }
+      if (settings.autoCheckAppUpdates) {
+        await updates.checkForUpdates();
+      }
+    } catch (e) {
+      debugPrint('Update initialization: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
+    settings.applyGlobalProxyOverridesIfNeeded();
+    return DynamicColorBuilder(
+      builder: (lightDynamic, darkDynamic) {
+        // Update dynamic color capability for settings UI (avoid notify during build)
+        final dynSupported = lightDynamic != null || darkDynamic != null;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) settings.setDynamicColorSupported(dynSupported);
+        });
+
+        final useDyn = settings.useDynamicColor;
+        final custom = settings.selectedCustomTheme;
+        final palette =
+            settings.themePaletteId == ThemePalettes.customPaletteId &&
+                custom != null
+            ? buildCustomThemePalette(custom)
+            : ThemePalettes.byId(settings.themePaletteId);
+
+        final light = buildLightThemeForScheme(
+          palette.light,
+          dynamicScheme: useDyn ? lightDynamic : null,
+          pureBackground: settings.usePureBackground,
+          layeredSurfaces: settings.useLayeredSurfaces,
+        );
+        final dark = buildDarkThemeForScheme(
+          palette.dark,
+          dynamicScheme: useDyn ? darkDynamic : null,
+          pureBackground: settings.usePureBackground,
+          layeredSurfaces: settings.useLayeredSurfaces,
+        );
+        // Resolve effective app font family (system/local alias)
+        String? effectiveAppFontFamily() {
+          final fam = settings.appFontFamily;
+          if (fam == null || fam.isEmpty) return null;
+          return fam;
+        }
+
+        final effectiveAppFont = effectiveAppFontFamily();
+
+        // Apply user-selected app font to theme text styles and app bar
+        ThemeData applyAppFont(ThemeData base) {
+          if (effectiveAppFont == null || effectiveAppFont.isEmpty) {
+            return base;
+          }
+          TextStyle? withFamily(TextStyle? s) =>
+              s?.copyWith(fontFamily: effectiveAppFont);
+          TextTheme apply(TextTheme t) => t.copyWith(
+            displayLarge: withFamily(t.displayLarge),
+            displayMedium: withFamily(t.displayMedium),
+            displaySmall: withFamily(t.displaySmall),
+            headlineLarge: withFamily(t.headlineLarge),
+            headlineMedium: withFamily(t.headlineMedium),
+            headlineSmall: withFamily(t.headlineSmall),
+            titleLarge: withFamily(t.titleLarge),
+            titleMedium: withFamily(t.titleMedium),
+            titleSmall: withFamily(t.titleSmall),
+            bodyLarge: withFamily(t.bodyLarge),
+            bodyMedium: withFamily(t.bodyMedium),
+            bodySmall: withFamily(t.bodySmall),
+            labelLarge: withFamily(t.labelLarge),
+            labelMedium: withFamily(t.labelMedium),
+            labelSmall: withFamily(t.labelSmall),
+          );
+          final bar = base.appBarTheme;
+          final appBar = bar.copyWith(
+            titleTextStyle: (bar.titleTextStyle ?? const TextStyle()).copyWith(
+              fontFamily: effectiveAppFont,
+            ),
+            toolbarTextStyle: (bar.toolbarTextStyle ?? const TextStyle())
+                .copyWith(fontFamily: effectiveAppFont),
+          );
+          // Apply as default family to all text in ThemeData
+          return base.copyWith(
+            textTheme: apply(base.textTheme),
+            primaryTextTheme: apply(base.primaryTextTheme),
+            appBarTheme: appBar,
+          );
+        }
+
+        final themedLight = applyAppFont(light);
+        final themedDark = applyAppFont(dark);
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: 'Kelivo',
+          navigatorKey: _navigatorKey,
+          // A null locale follows the system language.
+          locale: settings.appLocaleForMaterialApp,
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          theme: themedLight,
+          darkTheme: themedDark,
+          themeMode: settings.themeMode,
+          navigatorObservers: <NavigatorObserver>[_routeObserver],
+          home: RestoreOutcomeNotice(
+            outcome: widget.restoreOutcome,
+            child: HomePage(
+              safeChat: widget.safeChat,
+              routeObserver: _routeObserver,
+            ),
+          ),
+          builder: (ctx, child) {
+            final appTheme = Theme.of(ctx);
+            final bright = appTheme.brightness;
+            final overlay = bright == Brightness.dark
+                ? const SystemUiOverlayStyle(
+                    statusBarColor: Colors.transparent,
+                    statusBarIconBrightness: Brightness.light,
+                    statusBarBrightness: Brightness.dark,
+                    systemNavigationBarColor: Colors.transparent,
+                    systemNavigationBarIconBrightness: Brightness.light,
+                    systemNavigationBarDividerColor: Colors.transparent,
+                    systemNavigationBarContrastEnforced: false,
+                  )
+                : const SystemUiOverlayStyle(
+                    statusBarColor: Colors.transparent,
+                    statusBarIconBrightness: Brightness.dark,
+                    statusBarBrightness: Brightness.light,
+                    systemNavigationBarColor: Colors.transparent,
+                    systemNavigationBarIconBrightness: Brightness.dark,
+                    systemNavigationBarDividerColor: Colors.transparent,
+                    systemNavigationBarContrastEnforced: false,
+                  );
+            // Ensure localized defaults (assistants and chat default title) after first frame
+            if (!_didEnsureAssistants) {
+              _didEnsureAssistants = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted || !ctx.mounted) return;
+                try {
+                  ctx.read<AssistantProvider>().ensureDefaults(ctx);
+                } catch (_) {}
+                try {
+                  ctx.read<ChatService>().setDefaultConversationTitle(
+                    AppLocalizations.of(
+                      ctx,
+                    )!.chatServiceDefaultConversationTitle,
+                  );
+                } catch (_) {}
+                try {
+                  ctx.read<UserProvider>().setDefaultNameIfUnset(
+                    AppLocalizations.of(ctx)!.userProviderDefaultUserName,
+                  );
+                } catch (_) {}
+              });
+            }
+            final l10n = AppLocalizations.of(ctx);
+            if (l10n != null) {
+              final backgroundSettings = ctx.watch<SettingsProvider>();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!ctx.mounted) return;
+                final coordinator = MobileBackgroundCoordinator.instance;
+                unawaited(
+                  coordinator.configureFromSettings(
+                    backgroundSettings,
+                    l10n,
+                    overlayProgressColor: appTheme.colorScheme.primary,
+                  ),
+                );
+              });
+            }
+
+            final appWithOverlays = LocalSnapshotScheduler(
+              child: ExternalBackupAutoScheduler(
+                child: AppOverlays(child: SafeLaunchHost(child: child!)),
+              ),
+            );
+            // Enforce app font as a default across the tree for Texts without explicit family
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlay,
+              child: effectiveAppFont == null
+                  ? appWithOverlays
+                  : DefaultTextStyle.merge(
+                      style: TextStyle(fontFamily: effectiveAppFont),
+                      child: appWithOverlays,
+                    ),
+            );
+          },
+        );
+      },
+    );
+  }
+}

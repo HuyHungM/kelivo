@@ -28,6 +28,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../support/business_test_harness.dart';
 import '../../../../support/markdown_render_helpers.dart';
+import 'paged_preview_fixture.dart';
 
 const _pngBytes = <int>[
   0x89,
@@ -179,7 +180,7 @@ List<int> _pngBytesOf({required int width, required int height}) {
   return image_lib.encodePng(image);
 }
 
-void _setDesktopView(WidgetTester tester) {
+void _setWideView(WidgetTester tester) {
   tester.view.physicalSize = const Size(1400, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -301,6 +302,7 @@ void main() {
     expect(find.byKey(CodeFilePreview.codeKey), findsNothing);
     expect(find.byType(SelectableText).evaluate().length, lessThan(10));
     expect(tester.takeException(), isNull);
+    await unmountPagedPreview(tester, file);
   });
 
   testWidgets('showFilePreview opens markdown with a source/rendered toggle', (
@@ -333,11 +335,11 @@ void main() {
     expect(find.byType(MarkdownWithCodeHighlight), findsOneWidget);
   });
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     testWidgets(
-      'markdown preview splits long documents through source toggles: desktop=$desktop',
+      'markdown preview splits long documents through source toggles: wide=$wide',
       (tester) async {
-        tester.view.physicalSize = desktop
+        tester.view.physicalSize = wide
             ? const Size(1400, 900)
             : const Size(400, 900);
         tester.view.devicePixelRatio = 1;
@@ -468,7 +470,6 @@ void main() {
     expect(find.byKey(BinaryFilePreview.openWithKey), findsOneWidget);
     expect(find.byKey(BinaryFilePreview.shareKey), findsOneWidget);
     expect(find.byKey(BinaryFilePreview.exportKey), findsOneWidget);
-    expect(find.byKey(BinaryFilePreview.revealKey), findsNothing);
     expect(find.byKey(FilePreviewFrame.exportActionKey), findsOneWidget);
     expect(find.byIcon(Lucide.Copy), findsNothing);
     expect(find.text('Copy path'), findsNothing);
@@ -518,16 +519,16 @@ void main() {
   });
 
   testWidgets(
-    'wide mobile previews retain dialogs without desktop-only reveal actions',
+    'wide mobile previews use pages without wide-only reveal actions',
     (tester) async {
-      _setDesktopView(tester);
+      _setWideView(tester);
       final zip = File(p.join(tempDir.path, 'archive.zip'))
         ..writeAsBytesSync(const [0x50, 0x4B, 0x03, 0x04]);
       await _openPreview(tester, zip, kind: FilePreviewKind.binary);
       await tester.pumpAndSettle();
-      expect(find.byType(AppDialogHeader), findsOneWidget);
+      expect(find.byType(AppDialogHeader), findsNothing);
+      expect(find.byType(FilePreviewFrame), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
-      expect(find.byKey(BinaryFilePreview.revealKey), findsNothing);
       expect(find.byIcon(Lucide.FolderOpen), findsNothing);
       expect(find.byKey(BinaryFilePreview.openWithKey), findsOneWidget);
       expect(find.byKey(BinaryFilePreview.shareKey), findsOneWidget);
@@ -540,46 +541,44 @@ void main() {
     }),
   );
 
-  testWidgets('binary zip preview uses an archive glyph and desktop actions', (
-    tester,
-  ) async {
-    _setDesktopView(tester);
-    final zip = File(p.join(tempDir.path, 'archive.zip'))
-      ..writeAsBytesSync(const [0x50, 0x4B, 0x03, 0x04]);
+  testWidgets(
+    'binary zip preview uses an archive glyph and wide mobile actions',
+    (tester) async {
+      _setWideView(tester);
+      final zip = File(p.join(tempDir.path, 'archive.zip'))
+        ..writeAsBytesSync(const [0x50, 0x4B, 0x03, 0x04]);
 
-    await tester.pumpWidget(
-      _previewHarness(child: BinaryFilePreview(file: zip)),
-    );
+      await tester.pumpWidget(
+        _previewHarness(child: BinaryFilePreview(file: zip)),
+      );
 
-    expect(find.byIcon(Lucide.FileArchive), findsOneWidget);
-    expect(find.byKey(BinaryFilePreview.openWithKey), findsOneWidget);
-    expect(find.byKey(BinaryFilePreview.shareKey), findsOneWidget);
-    expect(find.byKey(BinaryFilePreview.exportKey), findsOneWidget);
-    expect(find.byKey(BinaryFilePreview.revealKey), findsOneWidget);
-    expect(find.text('Open with…'), findsOneWidget);
-    expect(find.text('Share'), findsOneWidget);
-    expect(find.text('Export'), findsOneWidget);
-    final revealLabel = Platform.isMacOS
-        ? 'Show in Finder'
-        : Platform.isWindows
-        ? 'Show in File Explorer'
-        : 'Show in Files';
-    expect(find.text(revealLabel), findsOneWidget);
-    final openRect = tester.getRect(find.byKey(BinaryFilePreview.openWithKey));
-    final shareRect = tester.getRect(find.byKey(BinaryFilePreview.shareKey));
-    final exportRect = tester.getRect(find.byKey(BinaryFilePreview.exportKey));
-    final revealRect = tester.getRect(find.byKey(BinaryFilePreview.revealKey));
-    expect(openRect.height, closeTo(shareRect.height, 1));
-    expect(exportRect.height, closeTo(revealRect.height, 1));
-    final desktopButtons = tester
-        .widgetList<IosTileButton>(find.byType(IosTileButton))
-        .toList();
-    expect(desktopButtons, hasLength(4));
-    expect(
-      desktopButtons.every((button) => button.backgroundColor == null),
-      isTrue,
-    );
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+      expect(find.byIcon(Lucide.FileArchive), findsOneWidget);
+      expect(find.byKey(BinaryFilePreview.openWithKey), findsOneWidget);
+      expect(find.byKey(BinaryFilePreview.shareKey), findsOneWidget);
+      expect(find.byKey(BinaryFilePreview.exportKey), findsOneWidget);
+      expect(find.text('Open with…'), findsOneWidget);
+      expect(find.text('Share'), findsOneWidget);
+      expect(find.text('Export'), findsOneWidget);
+      final openRect = tester.getRect(
+        find.byKey(BinaryFilePreview.openWithKey),
+      );
+      final shareRect = tester.getRect(find.byKey(BinaryFilePreview.shareKey));
+      final exportRect = tester.getRect(
+        find.byKey(BinaryFilePreview.exportKey),
+      );
+      expect(openRect.height, closeTo(shareRect.height, 1));
+      expect(shareRect.height, closeTo(exportRect.height, 1));
+      final buttons = tester
+          .widgetList<IosTileButton>(find.byType(IosTileButton))
+          .toList();
+      expect(buttons, hasLength(3));
+      expect(buttons.every((button) => button.backgroundColor == null), isTrue);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
 
   testWidgets('html preview has export and one browser action', (tester) async {
     final html = File(p.join(tempDir.path, '2048.html'))
@@ -617,19 +616,21 @@ void main() {
     expect(uri.path, '/page.html');
   });
 
-  testWidgets('desktop preview opens via dialog, not a bottom sheet', (
-    tester,
-  ) async {
-    _setDesktopView(tester);
+  testWidgets(
+    'wide mobile preview opens a page, not a dialog or bottom sheet',
+    (tester) async {
+      _setWideView(tester);
 
-    final code = File(p.join(tempDir.path, 'main.dart'))
-      ..writeAsStringSync('void main() {}\n');
-    await _openPreview(tester, code, kind: FilePreviewKind.code);
-    expect(find.byType(AppDialogHeader), findsOneWidget);
-    expect(find.byType(CodeFilePreview), findsOneWidget);
-    expect(find.byType(CustomBottomSheet), findsNothing);
-    expect(find.byType(BottomSheet), findsNothing);
-  });
+      final code = File(p.join(tempDir.path, 'main.dart'))
+        ..writeAsStringSync('void main() {}\n');
+      await _openPreview(tester, code, kind: FilePreviewKind.code);
+      expect(find.byType(AppDialogHeader), findsNothing);
+      expect(find.byType(FilePreviewFrame), findsOneWidget);
+      expect(find.byType(CodeFilePreview), findsOneWidget);
+      expect(find.byType(CustomBottomSheet), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
+    },
+  );
 
   testWidgets('showFilePreview opens images in ImageViewerPage', (
     tester,
@@ -641,24 +642,25 @@ void main() {
     expect(find.byType(ImageViewerPage), findsOneWidget);
   });
 
-  testWidgets('desktop image preview has a single close and no page counter', (
-    tester,
-  ) async {
-    _setDesktopView(tester);
-    final image = File(p.join(tempDir.path, 'pic.png'))
-      ..writeAsBytesSync(_pngBytes);
+  testWidgets(
+    'wide mobile image preview uses the viewer without a page counter',
+    (tester) async {
+      _setWideView(tester);
+      final image = File(p.join(tempDir.path, 'pic.png'))
+        ..writeAsBytesSync(_pngBytes);
 
-    await _openPreview(tester, image, kind: FilePreviewKind.image);
-    expect(find.byType(AppDialogHeader), findsOneWidget);
-    expect(find.byType(ImageFilePreview), findsOneWidget);
-    expect(find.byType(ImageViewerPage), findsNothing);
-    expect(find.byIcon(Lucide.X), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey<String>('image-viewer-counter')),
-      findsNothing,
-    );
-    expect(find.text('1/1'), findsNothing);
-  });
+      await _openPreview(tester, image, kind: FilePreviewKind.image);
+      expect(find.byType(AppDialogHeader), findsNothing);
+      expect(find.byType(ImageFilePreview), findsNothing);
+      expect(find.byType(ImageViewerPage), findsOneWidget);
+      expect(find.byIcon(Lucide.X), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('image-viewer-counter')),
+        findsNothing,
+      );
+      expect(find.text('1/1'), findsNothing);
+    },
+  );
 
   testWidgets('64x64 image stays natural size; large image scales down', (
     tester,

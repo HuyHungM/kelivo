@@ -77,7 +77,7 @@ class _DelegationTabState extends State<_DelegationTab> {
     final assistants = provider.assistants;
     final eligible = Delegation.eligibleAssistants(a, assistants);
     final cs = Theme.of(context).colorScheme;
-    final side = PlatformUtils.isDesktopTarget ? 20.0 : 16.0;
+    const side = 16.0;
     const inset = EdgeInsets.symmetric(horizontal: 16, vertical: 8);
     const divider = IosRowDivider(indent: 16);
     return ListView(
@@ -147,7 +147,7 @@ class _DelegationTabState extends State<_DelegationTab> {
                       IosIconButton(
                         icon: LucideIcons.minus,
                         size: 14,
-                        minSize: PlatformUtils.isMobileTarget ? 40 : 30,
+                        minSize: 40,
                         enabled: settings.subagentConcurrency > 1,
                         onTap: () => settings.setSubagentConcurrency(
                           settings.subagentConcurrency - 1,
@@ -169,7 +169,7 @@ class _DelegationTabState extends State<_DelegationTab> {
                       IosIconButton(
                         icon: LucideIcons.plus,
                         size: 14,
-                        minSize: PlatformUtils.isMobileTarget ? 40 : 30,
+                        minSize: 40,
                         enabled: settings.subagentConcurrency < 8,
                         onTap: () => settings.setSubagentConcurrency(
                           settings.subagentConcurrency + 1,
@@ -214,34 +214,6 @@ class _DelegationTabState extends State<_DelegationTab> {
                   vertical: 12,
                 ),
               ),
-              if (PlatformUtils.isDesktopTarget) ...[
-                divider,
-                IosSwitchRow(
-                  label: l.backgroundNotifications,
-                  subtitle: l.subagentNotificationHelp,
-                  padding: inset,
-                  focusable: true,
-                  value: settings.mobileBackground.notificationsEnabled,
-                  onChanged: (enabled) async {
-                    if (enabled &&
-                        !await NotificationService.requestDesktopCompletionPermission()) {
-                      if (context.mounted) {
-                        showAppSnackBar(
-                          context,
-                          message: l.backgroundPermissionDenied,
-                          type: NotificationType.warning,
-                        );
-                      }
-                      return;
-                    }
-                    await settings.setMobileBackground(
-                      settings.mobileBackground.copyWith(
-                        notificationsEnabled: enabled,
-                      ),
-                    );
-                  },
-                ),
-              ],
             ],
           ),
           IosSectionFooter(text: l.subagentRoundsHelp),

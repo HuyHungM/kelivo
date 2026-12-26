@@ -6,7 +6,6 @@ import 'package:path/path.dart' as p;
 
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/shared/utils/format_bytes.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'package:Kelivo/shared/widgets/ios_tile_button.dart';
@@ -24,9 +23,6 @@ class BinaryFilePreview extends StatelessWidget {
   static const Key openWithKey = ValueKey<String>('file-preview-open-with');
   static const Key shareKey = ValueKey<String>('file-preview-share');
   static const Key exportKey = ValueKey<String>('file-preview-export');
-  static const Key revealKey = ValueKey<String>('file-preview-reveal');
-
-  static const double desktopCardMaxWidth = 440;
 
   final File file;
 
@@ -34,7 +30,6 @@ class BinaryFilePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
-    final desktop = useDesktopWorkspaceLayout(context);
     final stat = file.statSync();
     final modified = stat.modified.toLocal();
     final loc = MaterialLocalizations.of(context);
@@ -48,9 +43,7 @@ class BinaryFilePreview extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
         child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: desktop ? desktopCardMaxWidth : double.infinity,
-          ),
+          constraints: const BoxConstraints(maxWidth: double.infinity),
           child: SectionCard(
             variant: SectionCardVariant.emphasized,
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
@@ -132,15 +125,6 @@ class BinaryFilePreview extends StatelessWidget {
                       label: l10n.workspaceFilesExportItem,
                       onTap: () => unawaited(exportPreviewFile(context, file)),
                     ),
-                    if (canRevealPreviewFileInFileManager)
-                      IosTileButton(
-                        key: revealKey,
-                        icon: Lucide.FolderOpen,
-                        label: revealInFileManagerLabel(l10n),
-                        onTap: () => unawaited(
-                          revealPreviewFileInFileManager(context, file),
-                        ),
-                      ),
                   ],
                 ),
               ],

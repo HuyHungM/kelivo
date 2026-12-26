@@ -7,6 +7,7 @@ import 'package:Kelivo/features/home/controllers/chat_controller.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:Kelivo/core/services/network/request_logger.dart';
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:Kelivo/core/models/context_operation.dart';
@@ -15,8 +16,6 @@ import 'package:Kelivo/core/models/native_compaction.dart';
 import 'package:Kelivo/core/models/image_context.dart';
 import 'package:Kelivo/core/models/instruction_injection.dart';
 import 'package:Kelivo/core/models/world_book.dart';
-import 'package:Kelivo/core/models/scheduled_task.dart';
-import 'package:Kelivo/core/services/scheduled_task_text_executor.dart';
 import 'package:Kelivo/core/services/memory/memory_prompts.dart';
 import 'package:Kelivo/core/models/memory_entry.dart';
 import 'package:Kelivo/core/models/message_part.dart';
@@ -266,6 +265,8 @@ void main() {
     paths = PathProviderPlatform.instance;
     PathProviderPlatform.instance = _CompressionPaths(directory.path);
     chat = _Chat(repository);
+    // Drain startup asset work before the harness closes its shared database.
+    addTearDown(chat.close);
     await chat.init();
     memories = MemoryProviderV2(
       repository: MemoryRepository(harness.preferences),
@@ -319,13 +320,13 @@ void main() {
   });
 
   tearDown(() async {
-    await chat.close();
     memories.dispose();
     books.dispose();
     injections.dispose();
     user.dispose();
     settings.dispose();
     assistants.dispose();
+    await RequestLogger.setEnabled(false);
     PathProviderPlatform.instance = paths;
     await directory.delete(recursive: true);
   });
@@ -770,90 +771,6 @@ void main() {
         expect(native['output'][1], textWire('user', timestamped));
         expect(native['output'][2]['encrypted_content'], 'opaque-history');
         expect(history.first.content, edited);
-      });
-    },
-  );
-
-  testWidgets(
-    'scheduled context respects changes to summary World Book matching',
-    (tester) async {
-      await mount(tester);
-      await tester.runAsync(() async {
-        await seedUser('Original message');
-        await repository.appendContextOperation(
-          'one',
-          ContextOperation(
-            id: 'prior',
-            kind: ContextOperationKind.compress,
-            sourceGroups: const ['user'],
-            anchorGroupId: 'user',
-            appliedAfterGroupId: 'user',
-            dependencies: const [],
-            createdAt: DateTime(2026),
-            summary: 'SUMMARY_ONLY',
-          ),
-          expectedFingerprint: ContextHistory.fingerprint(
-            chat.storedMessages,
-            const [],
-          ),
-        );
-        await books.addBook(
-          const WorldBook(
-            id: 'book',
-            entries: [
-              WorldBookEntry(
-                id: 'match',
-                keywords: ['SUMMARY_ONLY'],
-                content: 'BOOK_MATCH',
-              ),
-            ],
-          ),
-        );
-        await books.setActiveBookIds(['book'], assistantId: 'assistant');
-        final executor = ScheduledTaskTextExecutor(
-          chat: chat,
-          settings: settings,
-          assistants: assistants,
-          promptConfiguration: (_) => null,
-          busy: (_) => false,
-          buildContext: (_, assistant, conversation, model) =>
-              builder.buildDetachedTextContext(
-                assistant: assistant,
-                conversation: conversation,
-                modelId: model,
-                settings: settings,
-              ),
-        );
-        const task = ScheduledTask(
-          id: 'scheduled',
-          name: 'Follow-up',
-          prompt: 'Continue',
-          assistantId: 'assistant',
-          mode: ScheduledTaskMode.followUp,
-          conversationId: 'one',
-          hour: 12,
-          minute: 0,
-        );
-        final initial = await executor.revision(task);
-        for (final scan in [true, false]) {
-          await chat.setCompressionOverrides('one', {
-            'summaryInWorldBookScan': scan,
-          });
-          final messages = await executor.buildContext(
-            task,
-            assistants.getById('assistant')!,
-            chat.getConversation('one'),
-            'opaque',
-          );
-          final text = jsonEncode(messages);
-          expect(text, contains('SUMMARY_ONLY'));
-          expect(text.contains('BOOK_MATCH'), scan);
-          expect(text, isNot(contains('_contextSummary')));
-          expect(
-            executor.sameConfiguration(initial, await executor.revision(task)),
-            !scan,
-          );
-        }
       });
     },
   );

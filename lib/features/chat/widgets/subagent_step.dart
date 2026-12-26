@@ -462,21 +462,7 @@ class _SubagentRowState extends State<_SubagentRow> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (PlatformUtils.isDesktopTarget)
-          ListenableBuilder(
-            listenable: DesktopSidePanelController.instance,
-            child: row,
-            builder: (_, child) {
-              final panel = DesktopSidePanelController.instance;
-              final selected =
-                  panel.isOpen &&
-                  panel.conversationId == data['parent'] &&
-                  panel.activeTab.id == 'subagent:${c.id}';
-              return pressable(child!, selected);
-            },
-          )
-        else
-          pressable(row, false),
+        pressable(row, false),
         for (final request in widget.approvals)
           _TimelineStepBody(
             isLast: widget.isLast,

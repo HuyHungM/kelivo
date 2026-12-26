@@ -39,6 +39,7 @@ import '../model_override_payload_parser.dart';
 import '../model_spec/model_spec_resolver.dart';
 import 'builtin_tools.dart';
 import 'chat_api_helpers.dart';
+import 'opencode_free.dart';
 import 'provider_request_headers.dart';
 import 'providers/claude_official.dart';
 import 'providers/google_gemini.dart';
@@ -69,6 +70,11 @@ class ChatApiService {
     bool stream = false,
   }) {
     Future<Map<String, dynamic>> build() async {
+      if (isOpenCodeFreeProvider(config)) {
+        throw UnsupportedError(
+          'OpenCode Free does not support native compaction.',
+        );
+      }
       final body = await buildOpenAIResponsesBody(
         nativeResponsesConfig(config),
         modelId,
@@ -100,6 +106,11 @@ class ChatApiService {
     Duration? requestTimeout,
     NativeUserRetention retention = NativeUserRetention.auto,
   }) async {
+    if (isOpenCodeFreeProvider(config)) {
+      throw UnsupportedError(
+        'OpenCode Free does not support native compaction.',
+      );
+    }
     final token = CancelToken();
     _activeCancelTokens.remove(requestId)?.cancel('replaced');
     _activeCancelTokens[requestId] = token;
@@ -443,20 +454,30 @@ class ChatApiService {
         config = _withoutBuiltInTools(config, modelId);
       }
       if (config.oauthProvider == OAuthProvider.chatgpt) stream = true;
+      final openCode = isOpenCodeFreeProvider(config);
+      if (openCode) stream = true;
       config = config.forModelProtocol(modelId);
+      validateOpenCodeFreeChatConfig(config);
       final nativeHistory = hasNativeCompaction(messages);
       final nativeTransport =
           nativeHistory || historyContext?.nativeCompression == true;
+      if (openCode && nativeTransport) {
+        throw UnsupportedError(
+          'OpenCode Free does not support native compaction.',
+        );
+      }
       if (nativeTransport) {
         validateNativeCompactionScope(messages, config);
         config = nativeResponsesConfig(config);
       }
       final options = retryOverride ?? AutoRetryConfig.current;
-      final sessionHeaders = providerSessionHeaders(
-        config,
-        conversationId: conversationId,
-        extraHeaders: extraHeaders,
-      );
+      final sessionHeaders = openCode
+          ? extraHeaders
+          : providerSessionHeaders(
+              config,
+              conversationId: conversationId,
+              extraHeaders: extraHeaders,
+            );
       final commandCodeSession = commandCodeSessionId(
         config,
         conversationId: conversationId,
@@ -518,6 +539,7 @@ class ChatApiService {
           isCancelled: () => sessionToken.isCancelled,
           cancelled: _whenCancelled(sessionToken),
           shouldRetry: (error) =>
+              !openCode &&
               !isCompressionCapacityError(error) &&
               shouldRetryError(
                 error,
@@ -591,6 +613,17 @@ class ChatApiService {
                       onRequestDispatched?.call();
                       meter.dispatched();
                     },
+              onOpenCodeRetry: meter == null
+                  ? null
+                  : (attempt, delay) => meter.add(
+                      RetryPending(
+                        attempt: attempt,
+                        maxRetries: 7,
+                        delay: delay,
+                        errorText: 'OpenCode overloaded',
+                        retryAt: DateTime.now().add(delay),
+                      ),
+                    ),
               codexTurnState: codexTurnState,
               retryRound: retryRound,
             ),
@@ -731,6 +764,7 @@ class ChatApiService {
     required bool useZhipuLayoutParsing,
     required CancelToken sessionToken,
     required void Function()? onRequestDispatched,
+    void Function(int attempt, Duration delay)? onOpenCodeRetry,
     required CodexTurnState? codexTurnState,
     required StreamRoundRunner retryRound,
   }) async* {
@@ -751,6 +785,7 @@ class ChatApiService {
                     onRequestDispatched();
                   }
                 },
+          onOpenCodeRetry: onOpenCodeRetry,
         ),
       ),
       config,

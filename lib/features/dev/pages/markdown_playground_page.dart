@@ -7,7 +7,6 @@ import 'package:Kelivo/shared/markdown/kelivo_markdown_extensions.dart';
 
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/shared/responsive/screen_type_helper.dart';
 import 'package:Kelivo/shared/widgets/app_selection_area.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'package:Kelivo/shared/widgets/ios_switch.dart';
@@ -57,8 +56,7 @@ class _MarkdownPlaygroundPageState extends State<MarkdownPlaygroundPage>
   final _source = TextEditingController(text: _sample);
   final _model = MarkdownPlaygroundModel(_sample);
   final _selection = MarkstreamSelectionController();
-  late final _mobileTabs = TabController(length: 3, vsync: this);
-  late final _desktopTabs = TabController(length: 2, vsync: this);
+  late final _tabs = TabController(length: 3, vsync: this);
   bool? _dark;
   double _width = 390;
   @override
@@ -89,8 +87,7 @@ class _MarkdownPlaygroundPageState extends State<MarkdownPlaygroundPage>
     _source.dispose();
     _model.dispose();
     _selection.dispose();
-    _mobileTabs.dispose();
-    _desktopTabs.dispose();
+    _tabs.dispose();
     super.dispose();
   }
 
@@ -227,8 +224,7 @@ class _MarkdownPlaygroundPageState extends State<MarkdownPlaygroundPage>
                       _model.pause();
                     } else {
                       FocusScope.of(context).unfocus();
-                      _mobileTabs.animateTo(1);
-                      _desktopTabs.animateTo(0);
+                      _tabs.animateTo(1);
                       _model.play();
                     }
                   },
@@ -321,41 +317,20 @@ class _MarkdownPlaygroundPageState extends State<MarkdownPlaygroundPage>
                 ),
                 const SizedBox(height: 8),
                 Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final editor = _editor(l10n),
-                          preview = _preview(l10n, dark),
-                          ast = _pane(
-                            l10n.markdownPlaygroundAst,
-                            MarkdownAstView(document: _model.document),
-                          ),
-                          selection = _selected(l10n);
-                      return !ResponsiveHelper.isMobile(context) &&
-                              constraints.maxWidth >= 880
-                          ? DesktopMarkdownPlaygroundLayout(
-                              editor: editor,
-                              preview: preview,
-                              ast: ast,
-                              selection: selection,
-                              tabs: _desktopTabs,
-                              tabLabels: [
-                                l10n.markdownPlaygroundPreview,
-                                l10n.markdownPlaygroundAst,
-                              ],
-                            )
-                          : MobileMarkdownPlaygroundLayout(
-                              editor: editor,
-                              preview: preview,
-                              ast: ast,
-                              selection: selection,
-                              tabs: _mobileTabs,
-                              tabLabels: [
-                                l10n.markdownPlaygroundSource,
-                                l10n.markdownPlaygroundPreview,
-                                l10n.markdownPlaygroundAst,
-                              ],
-                            );
-                    },
+                  child: MobileMarkdownPlaygroundLayout(
+                    editor: _editor(l10n),
+                    preview: _preview(l10n, dark),
+                    ast: _pane(
+                      l10n.markdownPlaygroundAst,
+                      MarkdownAstView(document: _model.document),
+                    ),
+                    selection: _selected(l10n),
+                    tabs: _tabs,
+                    tabLabels: [
+                      l10n.markdownPlaygroundSource,
+                      l10n.markdownPlaygroundPreview,
+                      l10n.markdownPlaygroundAst,
+                    ],
                   ),
                 ),
               ],

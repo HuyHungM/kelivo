@@ -67,7 +67,10 @@ void main() {
       await tester.tap(find.text('Select & Copy'));
       await tester.pumpAndSettle();
       final region = tester.state<SelectableRegionState>(
-        find.byType(SelectableRegion),
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(SelectableRegion),
+        ),
       );
       region.selectAll(SelectionChangedCause.keyboard);
       await tester.pumpAndSettle();
@@ -78,9 +81,6 @@ void main() {
       expect(copied, source);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.iOS,
-    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 }

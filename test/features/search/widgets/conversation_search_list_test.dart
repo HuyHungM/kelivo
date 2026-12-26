@@ -326,9 +326,12 @@ void main() {
     expect(rich('the vector recall is poor'), findsOneWidget);
   });
 
-  testWidgets('the desktop panel is driven with arrow keys and Enter', (
+  testWidgets('the wide Android panel is driven with arrow keys and Enter', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await start(tester, dense: true);
     await type(tester, 'vector');
 

@@ -29,9 +29,12 @@ class FileBrowserEntry {
 
 /// Host-side mutation routed through [FileBrowser.mutationRunner].
 sealed class FileMutation {
-  const FileMutation({required this.rootPath});
+  const FileMutation({required this.rootPath, this.mountRoots});
 
   final String rootPath;
+
+  /// Read after the browser has refreshed the mount registry and checked writes.
+  final List<String> Function()? mountRoots;
 
   /// Paths modified by this operation; copying only reads the source.
   Iterable<String> get writePaths => switch (this) {
@@ -57,6 +60,7 @@ sealed class FileMutation {
 final class CreateFolderMutation extends FileMutation {
   const CreateFolderMutation({
     required super.rootPath,
+    super.mountRoots,
     required this.parentPath,
     required this.name,
   });
@@ -68,6 +72,7 @@ final class CreateFolderMutation extends FileMutation {
 final class CreateFileMutation extends FileMutation {
   const CreateFileMutation({
     required super.rootPath,
+    super.mountRoots,
     required this.parentPath,
     required this.name,
   });
@@ -79,6 +84,7 @@ final class CreateFileMutation extends FileMutation {
 final class RenameMutation extends FileMutation {
   const RenameMutation({
     required super.rootPath,
+    super.mountRoots,
     required this.hostPath,
     required this.newName,
   });
@@ -90,6 +96,7 @@ final class RenameMutation extends FileMutation {
 final class MoveMutation extends FileMutation {
   const MoveMutation({
     required super.rootPath,
+    super.mountRoots,
     required this.hostPath,
     required this.destDirPath,
   });
@@ -99,7 +106,11 @@ final class MoveMutation extends FileMutation {
 }
 
 final class DeleteMutation extends FileMutation {
-  const DeleteMutation({required super.rootPath, required this.hostPath});
+  const DeleteMutation({
+    required super.rootPath,
+    super.mountRoots,
+    required this.hostPath,
+  });
 
   final String hostPath;
 }
@@ -107,6 +118,7 @@ final class DeleteMutation extends FileMutation {
 final class CopyIntoMutation extends FileMutation {
   const CopyIntoMutation({
     required super.rootPath,
+    super.mountRoots,
     required this.sourcePath,
     required this.destDirPath,
   });
@@ -118,6 +130,7 @@ final class CopyIntoMutation extends FileMutation {
 final class ZipDirectoryMutation extends FileMutation {
   const ZipDirectoryMutation({
     required super.rootPath,
+    super.mountRoots,
     required this.sourcePath,
     required this.destPath,
   });
@@ -126,7 +139,7 @@ final class ZipDirectoryMutation extends FileMutation {
   final String destPath;
 }
 
-/// Path-safe file operations that always stay inside [rootPath].
+/// Operations stay inside the browser root unless a mount alias is authorized.
 class FileBrowserOps {
   FileBrowserOps._();
 
@@ -215,6 +228,7 @@ class FileBrowserOps {
   static Future<List<FileBrowserEntry>> listDir(
     Directory dir, {
     required String rootPath,
+    List<String> mountRoots = const [],
     required bool showHidden,
     required FileBrowserSortField sort,
     required bool ascending,
@@ -226,6 +240,8 @@ class FileBrowserOps {
     if (resolved == null) {
       throw StateError('path escapes root');
     }
+    final roots = directoriesOnly ? const <String>[] : mountRoots;
+    await _checkRealDirectoryInsideRoot(rootPath, resolved, roots);
     final exclude = excludePath == null
         ? null
         : resolveInsideRoot(rootPath, excludePath);
@@ -242,9 +258,23 @@ class FileBrowserOps {
           (p.equals(entityPath, exclude) || p.isWithin(exclude, entityPath))) {
         continue;
       }
+      if (entity is Link) {
+        try {
+          await _checkRealDirectoryInsideRoot(rootPath, entityPath, roots);
+        } on FileSystemException {
+          continue;
+        } on StateError {
+          continue;
+        }
+      }
       final stat = await entity.stat();
       final isDirectory = stat.type == FileSystemEntityType.directory;
       if (directoriesOnly && !isDirectory) continue;
+      if (entity is Link &&
+          !isDirectory &&
+          stat.type != FileSystemEntityType.file) {
+        continue;
+      }
       entries.add(
         FileBrowserEntry(
           name: name,
@@ -275,6 +305,7 @@ class FileBrowserOps {
 
   /// Default host `dart:io` runner used when [FileBrowser.mutationRunner] is null.
   static Future<void> runMutation(FileMutation mutation) async {
+    final roots = mutation.mountRoots?.call() ?? const <String>[];
     switch (mutation) {
       case CreateFolderMutation(
         :final rootPath,
@@ -283,29 +314,37 @@ class FileBrowserOps {
       ):
         await createFolder(
           rootPath: rootPath,
+          mountRoots: roots,
           parent: Directory(parentPath),
           name: name,
         );
       case CreateFileMutation(:final rootPath, :final parentPath, :final name):
         await createFile(
           rootPath: rootPath,
+          mountRoots: roots,
           parent: Directory(parentPath),
           name: name,
         );
       case RenameMutation(:final rootPath, :final hostPath, :final newName):
         await renameEntry(
           rootPath: rootPath,
+          mountRoots: roots,
           hostPath: hostPath,
           newName: newName,
         );
       case MoveMutation(:final rootPath, :final hostPath, :final destDirPath):
         await moveEntry(
           rootPath: rootPath,
+          mountRoots: roots,
           hostPath: hostPath,
           destDir: Directory(destDirPath),
         );
       case DeleteMutation(:final rootPath, :final hostPath):
-        await deleteEntry(rootPath: rootPath, hostPath: hostPath);
+        await deleteEntry(
+          rootPath: rootPath,
+          hostPath: hostPath,
+          mountRoots: roots,
+        );
       case CopyIntoMutation(
         :final rootPath,
         :final sourcePath,
@@ -313,6 +352,7 @@ class FileBrowserOps {
       ):
         await copyInto(
           rootPath: rootPath,
+          mountRoots: roots,
           source: File(sourcePath),
           destDir: Directory(destDirPath),
         );
@@ -323,6 +363,7 @@ class FileBrowserOps {
       ):
         await zipDirectory(
           rootPath: rootPath,
+          mountRoots: roots,
           source: Directory(sourcePath),
           dest: File(destPath),
         );
@@ -344,6 +385,7 @@ class FileBrowserOps {
 
   static Future<void> createFolder({
     required String rootPath,
+    List<String> mountRoots = const [],
     required Directory parent,
     required String name,
   }) async {
@@ -352,6 +394,7 @@ class FileBrowserOps {
     }
     final parentPath = resolveInsideRoot(rootPath, parent.path);
     if (parentPath == null) throw StateError('path escapes root');
+    await _checkRealDirectoryInsideRoot(rootPath, parentPath, mountRoots);
     final dest = joinInsideRoot(
       rootPath,
       _relChild(rootPath, parentPath, name),
@@ -362,6 +405,7 @@ class FileBrowserOps {
 
   static Future<void> createFile({
     required String rootPath,
+    List<String> mountRoots = const [],
     required Directory parent,
     required String name,
   }) async {
@@ -370,6 +414,7 @@ class FileBrowserOps {
     }
     final parentPath = resolveInsideRoot(rootPath, parent.path);
     if (parentPath == null) throw StateError('path escapes root');
+    await _checkRealDirectoryInsideRoot(rootPath, parentPath, mountRoots);
     final dest = joinInsideRoot(
       rootPath,
       _relChild(rootPath, parentPath, name),
@@ -380,6 +425,7 @@ class FileBrowserOps {
 
   static Future<void> renameEntry({
     required String rootPath,
+    List<String> mountRoots = const [],
     required String hostPath,
     required String newName,
   }) async {
@@ -391,6 +437,11 @@ class FileBrowserOps {
     if (p.equals(canonicalize(rootPath), source)) {
       throw StateError('cannot rename root');
     }
+    await _checkRealDirectoryInsideRoot(
+      rootPath,
+      p.dirname(source),
+      mountRoots,
+    );
     final dest = joinInsideRoot(
       rootPath,
       _relChild(rootPath, p.dirname(source), newName),
@@ -401,6 +452,7 @@ class FileBrowserOps {
 
   static Future<void> moveEntry({
     required String rootPath,
+    List<String> mountRoots = const [],
     required String hostPath,
     required Directory destDir,
   }) async {
@@ -412,6 +464,12 @@ class FileBrowserOps {
     if (p.equals(canonicalize(rootPath), source)) {
       throw StateError('cannot move root');
     }
+    await _checkRealDirectoryInsideRoot(
+      rootPath,
+      p.dirname(source),
+      mountRoots,
+    );
+    await _checkRealDirectoryInsideRoot(rootPath, destDirPath, mountRoots);
     if (p.equals(source, destDirPath) || p.isWithin(source, destDirPath)) {
       throw StateError('invalid move');
     }
@@ -427,6 +485,7 @@ class FileBrowserOps {
 
   static Future<void> deleteEntry({
     required String rootPath,
+    List<String> mountRoots = const [],
     required String hostPath,
   }) async {
     final resolved = resolveInsideRoot(rootPath, hostPath);
@@ -434,6 +493,11 @@ class FileBrowserOps {
     if (p.equals(canonicalize(rootPath), resolved)) {
       throw StateError('cannot delete root');
     }
+    await _checkRealDirectoryInsideRoot(
+      rootPath,
+      p.dirname(resolved),
+      mountRoots,
+    );
     final type = FileSystemEntity.typeSync(resolved, followLinks: false);
     if (type == FileSystemEntityType.directory) {
       await Directory(resolved).delete(recursive: true);
@@ -444,11 +508,13 @@ class FileBrowserOps {
 
   static Future<void> copyInto({
     required String rootPath,
+    List<String> mountRoots = const [],
     required File source,
     required Directory destDir,
   }) async {
     final destDirPath = resolveInsideRoot(rootPath, destDir.path);
     if (destDirPath == null) throw StateError('path escapes root');
+    await _checkRealDirectoryInsideRoot(rootPath, destDirPath, mountRoots);
     final name = uniqueName(Directory(destDirPath), p.basename(source.path));
     final dest = joinInsideRoot(
       rootPath,
@@ -460,6 +526,7 @@ class FileBrowserOps {
 
   static Future<File> zipDirectory({
     required String rootPath,
+    List<String> mountRoots = const [],
     required Directory source,
     required File dest,
   }) async {
@@ -471,7 +538,9 @@ class FileBrowserOps {
     if (isWithinRoot(resolved, destPath)) {
       throw StateError('ZIP destination must be outside the source directory');
     }
-    await Isolate.run(() => _writeDirectoryZip(rootPath, resolved, destPath));
+    await Isolate.run(
+      () => _writeDirectoryZip(rootPath, resolved, destPath, mountRoots),
+    );
     return File(destPath);
   }
 
@@ -479,6 +548,66 @@ class FileBrowserOps {
     final parentRel = posixRelative(rootPath, parentPath) ?? '';
     if (parentRel.isEmpty) return name;
     return '$parentRel/$name';
+  }
+
+  static Future<String> _checkRealDirectoryInsideRoot(
+    String rootPath,
+    String candidatePath,
+    List<String> mountRoots,
+  ) async {
+    final root = await Directory(rootPath).resolveSymbolicLinks();
+    final candidate = await Directory(candidatePath).resolveSymbolicLinks();
+    if (!allowsResolvedPath(
+      rootPath,
+      candidatePath,
+      root,
+      candidate,
+      mountRoots,
+    )) {
+      throw StateError('path escapes root');
+    }
+    return candidate;
+  }
+
+  static bool allowsResolvedPath(
+    String rootPath,
+    String path,
+    String realRoot,
+    String realPath,
+    List<String> mountRoots,
+  ) {
+    if (!isWithinRoot(rootPath, path)) return false;
+    if (isWithinRoot(realRoot, realPath)) return true;
+    if (mountRoots.isEmpty) return false;
+
+    // Only the link itself may redirect to a mount root. Its children must
+    // keep their original relative paths, without another redirect.
+    final parts = p.split(p.relative(path, from: rootPath));
+    var prefix = rootPath;
+    for (var i = 0; i < parts.length; i++) {
+      prefix = p.join(prefix, parts[i]);
+      if (FileSystemEntity.typeSync(prefix, followLinks: false) !=
+          FileSystemEntityType.link) {
+        continue;
+      }
+      final alias = Directory(prefix);
+      if (!alias.existsSync()) return false;
+      final target = alias.resolveSymbolicLinksSync();
+      final expected = p.joinAll([target, ...parts.skip(i + 1)]);
+      if (!p.equals(expected, realPath)) return false;
+      for (final host in mountRoots) {
+        try {
+          if (p.equals(Directory(host).resolveSymbolicLinksSync(), target)) {
+            return true;
+          }
+        } on FileSystemException {
+          // A registered directory may no longer be available.
+          continue;
+        }
+      }
+      return false;
+    }
+    return false;
   }
 
   static Future<void> _movePath(String source, String dest) async {
@@ -495,7 +624,13 @@ Future<void> _writeDirectoryZip(
   String rootPath,
   String sourcePath,
   String destPath,
+  List<String> mountRoots,
 ) async {
+  final realSource = await FileBrowserOps._checkRealDirectoryInsideRoot(
+    rootPath,
+    sourcePath,
+    mountRoots,
+  );
   final dest = File(destPath);
   dest.parent.createSync(recursive: true);
   final scratch = dest.parent.createTempSync('kelivo_zip_');
@@ -506,16 +641,16 @@ Future<void> _writeDirectoryZip(
       final encoder = ZipEncoder()..startEncode(output);
       final buffer = Uint8List(1024 * 1024);
       await for (final entity in Directory(
-        sourcePath,
+        realSource,
       ).list(recursive: true, followLinks: false)) {
         if (entity is! File) continue;
         final filePath = FileBrowserOps.resolveInsideRoot(
-          rootPath,
+          realSource,
           entity.path,
         );
         if (filePath == null) continue;
         final name = p
-            .relative(filePath, from: sourcePath)
+            .relative(filePath, from: realSource)
             .replaceAll('\\', '/');
         final compressedPath = p.join(scratch.path, 'entry.deflate');
         final (size, crc) = _deflateFile(entity, compressedPath, buffer);
@@ -602,17 +737,13 @@ class _DeflatedFileContent extends FileContentStream {
 class WorkspaceModelPaths {
   WorkspaceModelPaths._();
 
-  static bool get useGuestPaths => Platform.isAndroid || Platform.isIOS;
-
   static String workspaceFile(String hostPath, String workspaceRoot) {
-    if (!useGuestPaths) return hostPath;
     final rel = FileBrowserOps.posixRelative(workspaceRoot, hostPath);
     if (rel == null || rel.isEmpty) return '/workspace';
     return '/workspace/$rel';
   }
 
   static String chatFile(String hostPath, String zoneRoot, String zone) {
-    if (!useGuestPaths) return hostPath;
     final rel = FileBrowserOps.posixRelative(zoneRoot, hostPath);
     if (rel == null || rel.isEmpty) return '/chat/$zone';
     return '/chat/$zone/$rel';

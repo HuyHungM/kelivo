@@ -3,7 +3,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/providers/update_provider.dart';
-import '../../../core/services/update/update_manifest.dart';
 import '../../../l10n/app_localizations.dart';
 import '../widgets/update_controls.dart';
 
@@ -21,9 +20,7 @@ Future<void> _confirmInstall(BuildContext context, UpdateProvider u) async {
       : Colors.black.withValues(
           alpha: Theme.of(context).brightness == Brightness.dark ? .5 : .28,
         );
-  if (u.phase != UpdatePhase.manual &&
-      u.platform.target == UpdateTarget.android &&
-      !await u.installer.hasInstallPermission) {
+  if (!await u.installer.hasInstallPermission) {
     if (!context.mounted) return;
     final allow = await showModalBottomSheet<bool>(
       context: context,
@@ -83,62 +80,6 @@ Future<void> _confirmInstall(BuildContext context, UpdateProvider u) async {
       ),
     );
     if (allow != true || !await u.installer.requestInstallPermission()) return;
-  }
-  if (u.platform.target != UpdateTarget.android &&
-      u.phase != UpdatePhase.manual &&
-      u.replies > 0) {
-    if (!context.mounted) return;
-    final answer = await showDialog<int>(
-      context: context,
-      barrierColor: barrier,
-      builder: (ctx) => Dialog(
-        backgroundColor: updatePanelSurface(ctx),
-        surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(borderRadius: updateDialogRadius),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l.appUpdateBusy(u.replies),
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(l.appUpdateBusyHint),
-                const SizedBox(height: 20),
-                OverflowBar(
-                  spacing: 8,
-                  alignment: MainAxisAlignment.end,
-                  children: [
-                    UpdateButton(l.homePageCancel, () => Navigator.pop(ctx)),
-                    UpdateButton(
-                      l.appUpdateRestartNow,
-                      () => Navigator.pop(ctx, 1),
-                      tonal: true,
-                    ),
-                    UpdateButton(
-                      l.appUpdateWait,
-                      () => Navigator.pop(ctx, 2),
-                      primary: true,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    if (answer == 2) u.waitForReplies();
-    if (answer == 1) await u.install(interruptReplies: true);
-    return;
   }
   await u.install();
 }

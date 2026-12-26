@@ -80,6 +80,7 @@ class IncomingShareService {
   ]);
 
   final MethodChannel _channel;
+  static final _listeners = <String, IncomingShareService>{};
   final progress = ValueNotifier<ShareImportProgress?>(null);
   bool _preparing = false;
   bool _cancelled = false;
@@ -118,6 +119,7 @@ class IncomingShareService {
     required ValueChanged<String> onShareStarted,
     required ValueChanged<String> onShareAborted,
   }) {
+    _listeners[_channel.name] = this;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'shareStarted') {
         onShareStarted(call.arguments as String);
@@ -244,7 +246,10 @@ class IncomingShareService {
 
   void dispose() {
     _disposed = true;
-    _channel.setMethodCallHandler(null);
+    if (_listeners[_channel.name] == this) {
+      _listeners.remove(_channel.name);
+      _channel.setMethodCallHandler(null);
+    }
     progress.dispose();
   }
 

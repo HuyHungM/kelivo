@@ -9,11 +9,9 @@ import 'citation_syntax.dart';
 import 'highlight_adapter.dart';
 import 'kelivo_markdown_extensions.dart';
 import 'link_image_handlers.dart';
-import 'link_actions.dart';
 import 'markdown_theme_mapper.dart';
 import 'math_adapter.dart';
 import '../../utils/unicode_sanitizer.dart';
-import '../../utils/platform_utils.dart';
 
 /// App fonts, settings and platform actions around the native Markdown renderer.
 class MarkdownWithCodeHighlight extends StatefulWidget {
@@ -111,12 +109,7 @@ class _MarkdownWithCodeHighlightState extends State<MarkdownWithCodeHighlight> {
         onTap: widget.onCitationTap,
         resolve: widget.citationIndexResolver,
         resolveUrl: widget.citationUrlResolver,
-        child: PlatformUtils.isDesktopTarget && !exporting
-            ? DesktopMarkdownLinks(
-                resolve: KelivoLinkHandler.resolve,
-                child: content,
-              )
-            : content,
+        child: content,
       ),
     );
   }

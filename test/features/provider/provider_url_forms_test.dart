@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
-import 'package:Kelivo/desktop/desktop_settings_page.dart';
-import 'package:Kelivo/desktop/add_provider_dialog.dart';
 import 'package:Kelivo/features/provider/pages/provider_detail_page.dart';
 import 'package:Kelivo/features/provider/widgets/add_provider_sheet.dart';
 import 'package:Kelivo/features/provider/widgets/provider_base_url_field.dart';
@@ -19,15 +16,14 @@ import '../../support/business_test_harness.dart';
 
 Future<SettingsProvider> mount(
   WidgetTester tester,
-  bool desktop, {
+  bool wide, {
   String key = 'Relay',
   bool adding = false,
   ProviderKind kind = ProviderKind.openai,
   bool responses = false,
-  ValueNotifier<String>? selectedProvider,
 }) async {
-  tester.view.physicalSize = desktop
-      ? const Size(1100, 900)
+  tester.view.physicalSize = wide
+      ? const Size(1280, 900)
       : const Size(393, 852);
   tester.view.devicePixelRatio = 1;
   SharedPreferences.setMockInitialValues({});
@@ -68,33 +64,10 @@ Future<SettingsProvider> mount(
             ? Scaffold(
                 body: Builder(
                   builder: (context) => TextButton(
-                    onPressed: () {
-                      if (desktop) {
-                        showDesktopAddProviderDialog(context);
-                      } else {
-                        showAddProviderSheet(context);
-                      }
-                    },
+                    onPressed: () => showAddProviderSheet(context),
                     child: const Text('Open add'),
                   ),
                 ),
-              )
-            : desktop
-            ? Scaffold(
-                body: selectedProvider == null
-                    ? DesktopProviderDetailPane(
-                        providerKey: key,
-                        displayName: key,
-                      )
-                    : ValueListenableBuilder<String>(
-                        valueListenable: selectedProvider,
-                        builder: (_, key, _) => key.isEmpty
-                            ? const SizedBox()
-                            : DesktopProviderDetailPane(
-                                providerKey: key,
-                                displayName: key,
-                              ),
-                      ),
               )
             : ProviderDetailPage(keyName: key, displayName: key),
       ),
@@ -380,106 +353,6 @@ void main() {
     expect(settings.getProviderConfig('Relay').autoVersionDisabled, isTrue);
   });
 
-  formTest('closing desktop pane saves its focused URL draft', (tester) async {
-    final settings = await mount(tester, true);
-    await edit(tester, 'https://edited.example.com/v3');
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-    expect(
-      settings.getProviderConfig('Relay').baseUrl,
-      'https://edited.example.com/v3',
-    );
-  });
-  formTest('leaving the desktop pane normalizes and preserves undo', (
-    tester,
-  ) async {
-    final selected = ValueNotifier('Relay');
-    addTearDown(selected.dispose);
-    final settings = await mount(tester, true, selectedProvider: selected);
-    await edit(tester, 'https://edited.example.com');
-    selected.value = '';
-    await tester.pumpAndSettle();
-    expect(
-      settings.getProviderConfig('Relay').baseUrl,
-      'https://edited.example.com/v1',
-    );
-    AppSnackBarManager().activeToasts.first.notification.onAction!();
-    await tester.pumpAndSettle();
-    expect(
-      settings.getProviderConfig('Relay').baseUrl,
-      'https://edited.example.com',
-    );
-    expect(settings.getProviderConfig('Relay').autoVersionDisabled, isTrue);
-  });
-  formTest('disposing an invalid desktop draft preserves the saved URL', (
-    tester,
-  ) async {
-    final settings = await mount(tester, true);
-    await edit(tester, '');
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-    expect(
-      settings.getProviderConfig('Relay').baseUrl,
-      'https://saved.example.com',
-    );
-  });
-  formTest('desktop path saves final IME composition on blur', (tester) async {
-    final settings = await mount(tester, true);
-    final row = find.byWidgetPredicate(
-      (w) => w is ProviderInputRow && w.label == 'API Path',
-    );
-    final field = find.descendant(of: row, matching: find.byType(TextField));
-    await tester.ensureVisible(field);
-    await tester.showKeyboard(field);
-    tester.testTextInput.updateEditingValue(
-      const TextEditingValue(
-        text: '/special/chat',
-        selection: TextSelection.collapsed(offset: 13),
-        composing: TextRange(start: 0, end: 13),
-      ),
-    );
-    await tester.pump();
-    tester.testTextInput.updateEditingValue(
-      const TextEditingValue(
-        text: '/special/chat',
-        selection: TextSelection.collapsed(offset: 13),
-      ),
-    );
-    await tester.pump();
-    await blur(tester);
-    expect(settings.getProviderConfig('Relay').chatPath, '/special/chat');
-  });
-
-  formTest(
-    'desktop switching provider commits its draft without affecting the next provider',
-    (tester) async {
-      final selected = ValueNotifier('Relay');
-      addTearDown(selected.dispose);
-      final settings = await mount(tester, true, selectedProvider: selected);
-      await settings.setProviderConfig(
-        'Other',
-        settings
-            .getProviderConfig('Relay')
-            .copyWith(id: 'Other', baseUrl: 'https://other.example.com/v3'),
-      );
-      await edit(tester, 'https://edited.example.com');
-      selected.value = 'Other';
-      await tester.pumpAndSettle();
-      expect(
-        settings.getProviderConfig('Relay').baseUrl,
-        'https://edited.example.com/v1',
-      );
-      expect(value(tester), 'https://other.example.com/v3');
-      AppSnackBarManager().activeToasts.first.notification.onAction!();
-      await tester.pumpAndSettle();
-      expect(
-        settings.getProviderConfig('Relay').baseUrl,
-        'https://edited.example.com',
-      );
-      expect(value(tester), 'https://other.example.com/v3');
-      expect(tester.takeException(), isNull);
-    },
-  );
   formTest(
     'mobile returning from detail commits the draft and leaves undo usable',
     (tester) async {
@@ -525,40 +398,30 @@ void main() {
     expect(tester.takeException(), isNull);
     await blur(tester);
   });
-  for (final desktop in [false, true]) {
-    final platform = desktop ? 'desktop' : 'mobile';
-    formTest('$platform LAYSO AI links to signup and restores its API URL', (
-      tester,
-    ) async {
-      String? launchedUrl;
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        const MethodChannel('plugins.flutter.io/url_launcher'),
-        (call) async {
-          launchedUrl = (call.arguments as Map)['url'] as String?;
-          return true;
-        },
-      );
-      await mount(tester, desktop, key: 'LAYSO AI');
-      expect(find.textContaining('1🍪', findRichText: true), findsOneWidget);
-      final link = desktop
-          ? find.textContaining('https://layso.ai', findRichText: true)
-          : find.text('layso.ai');
-      await tester.tap(link);
-      await tester.pumpAndSettle();
-      expect(launchedUrl, 'https://layso.ai');
-      expect(value(tester), 'https://saved.example.com');
+  for (final wide in [false, true]) {
+    final platform = wide ? 'wide mobile' : 'mobile';
+    formTest(
+      '$platform OpenRouter restores its API URL without sponsor links',
+      (tester) async {
+        await mount(tester, wide, key: 'OpenRouter');
+        expect(
+          find.textContaining('layso.ai', findRichText: true),
+          findsNothing,
+        );
+        expect(value(tester), 'https://saved.example.com');
 
-      await edit(tester, '');
-      await blur(tester);
-      await tester.tap(find.byTooltip('Restore default'));
-      await tester.pumpAndSettle();
-      expect(value(tester), 'https://api.layso.ai/v1');
-    });
+        await edit(tester, '');
+        await blur(tester);
+        await tester.tap(find.byTooltip('Restore default'));
+        await tester.pumpAndSettle();
+        expect(value(tester), 'https://openrouter.ai/api/v1');
+      },
+    );
 
     formTest(
       '$platform stale undo cannot change a newer draft after changing tabs',
       (tester) async {
-        await mount(tester, desktop, adding: true);
+        await mount(tester, wide, adding: true);
         await edit(tester, 'https://first.example.com');
         await blur(tester);
         final oldUndo =
@@ -577,7 +440,7 @@ void main() {
     formTest(
       '$platform old tab undo cannot change a different created provider',
       (tester) async {
-        final settings = await mount(tester, desktop, adding: true);
+        final settings = await mount(tester, wide, adding: true);
         await edit(tester, 'https://shared.example.com');
         await blur(tester);
         final oldUndo =
@@ -608,7 +471,7 @@ void main() {
     formTest(
       '$platform empty and invalid stay visible without changing saved URL',
       (tester) async {
-        final settings = await mount(tester, desktop);
+        final settings = await mount(tester, wide);
         expect(
           settings.getProviderConfig('Relay').baseUrl,
           'https://saved.example.com',
@@ -646,7 +509,7 @@ void main() {
     formTest('$platform preview, normalization, undo and endpoint splitting', (
       tester,
     ) async {
-      final settings = await mount(tester, desktop);
+      final settings = await mount(tester, wide);
       await edit(tester, 'https://api.example.com');
       expect(
         find.textContaining(
@@ -685,7 +548,7 @@ void main() {
     formTest(
       '$platform deleting the added version disables future completion',
       (tester) async {
-        final settings = await mount(tester, desktop);
+        final settings = await mount(tester, wide);
         await edit(tester, 'https://api.example.com');
         await blur(tester);
         await edit(tester, 'https://api.example.com');
@@ -695,20 +558,20 @@ void main() {
       },
     );
     formTest('$platform built-in empty URL can be restored', (tester) async {
-      final settings = await mount(tester, desktop, key: 'OpenAI');
+      final settings = await mount(tester, wide, key: 'OpenRouter');
       await edit(tester, '');
       await blur(tester);
       expect(find.byTooltip('Restore default'), findsOneWidget);
       await tester.tap(find.byTooltip('Restore default'));
       await tester.pumpAndSettle();
-      expect(value(tester), 'https://api.openai.com/v1');
-      expect(settings.getProviderConfig('OpenAI').baseUrl, value(tester));
+      expect(value(tester), 'https://openrouter.ai/api/v1');
+      expect(settings.getProviderConfig('OpenRouter').baseUrl, value(tester));
       expect(find.text('Required to send requests'), findsNothing);
     });
     formTest(
       '$platform clear appears only while focused and API key uses eye',
       (tester) async {
-        await mount(tester, desktop);
+        await mount(tester, wide);
         expect(find.byTooltip('Clear'), findsNothing);
         await edit(tester, 'https://api.example.com/v3');
         expect(find.byTooltip('Clear'), findsOneWidget);
@@ -742,25 +605,23 @@ void main() {
         final key = tester.widget<TextField>(keyField);
         expect(key.obscureText, isFalse);
         expect(key.style!.fontFamily, 'monospace');
-        if (!desktop) {
-          await Scrollable.ensureVisible(
-            tester.element(find.text('Relay')),
-            alignment: .45,
-          );
-          await tester.tap(find.text('Relay'));
-          await tester.pumpAndSettle();
-          await expectInputConfiguration(
-            tester,
-            find.byKey(const ValueKey('provider-name')),
-            enableSuggestions: true,
-          );
-        }
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Relay')),
+          alignment: .45,
+        );
+        await tester.tap(find.text('Relay'));
+        await tester.pumpAndSettle();
+        await expectInputConfiguration(
+          tester,
+          find.byKey(const ValueKey('provider-name')),
+          enableSuggestions: true,
+        );
       },
     );
     formTest('$platform add form rejects empty URL and saves normalized URL', (
       tester,
     ) async {
-      final settings = await mount(tester, desktop, adding: true);
+      final settings = await mount(tester, wide, adding: true);
       final before = settings.providerConfigs.length;
       await edit(tester, '');
       await blur(tester);
@@ -783,7 +644,7 @@ void main() {
     formTest('$platform add completion can be undone after the dialog closes', (
       tester,
     ) async {
-      final settings = await mount(tester, desktop, adding: true);
+      final settings = await mount(tester, wide, adding: true);
       await edit(tester, 'https://new.example.com');
       final add = find.text('Add', skipOffstage: true).last;
       await tester.ensureVisible(add);
@@ -803,7 +664,7 @@ void main() {
       formTest(
         '$platform ${kind.name} hides API path and previews its endpoint',
         (tester) async {
-          await mount(tester, desktop, kind: kind);
+          await mount(tester, wide, kind: kind);
           await tester.ensureVisible(baseField);
           expect(
             find.byWidgetPredicate(
@@ -827,7 +688,7 @@ void main() {
     formTest('$platform Responses hides API path and previews responses', (
       tester,
     ) async {
-      await mount(tester, desktop, responses: true);
+      await mount(tester, wide, responses: true);
       await tester.ensureVisible(baseField);
       expect(
         find.byWidgetPredicate(

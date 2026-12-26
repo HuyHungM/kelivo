@@ -13,20 +13,17 @@ import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/model_spec/model_spec_resolver.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/markdown/markdown_with_code_highlight.dart';
-import '../../../shared/text_input/message_editing_controller.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../../../shared/widgets/ios_text_button.dart';
 import '../../../shared/widgets/ios_tactile.dart';
-import '../../../shared/widgets/long_message_editor.dart';
 import '../../../theme/app_font_weights.dart';
 import '../../../theme/app_semantic_colors.dart';
-import '../../../utils/platform_utils.dart';
 import '../pages/context_summary_editor_page.dart';
 import 'compression_error_notice.dart';
 import 'context_dialog.dart';
 export 'context_node_divider.dart';
 
-/// Shared detail body. Desktop edits stay here; mobile edits use a full page.
+/// Shared detail body. Editing uses the full-page mobile editor.
 class ContextOperationContent extends StatefulWidget {
   const ContextOperationContent({
     super.key,
@@ -43,7 +40,6 @@ class ContextOperationContent extends StatefulWidget {
     this.onRecompress,
     this.onContinueNewChat,
     this.rangeLabel = '',
-    this.initiallyEditing = false,
     this.budget,
     this.undoBudget,
     this.estimateSummary,
@@ -64,7 +60,6 @@ class ContextOperationContent extends StatefulWidget {
   final VoidCallback? onRecompress;
   final VoidCallback? onContinueNewChat;
   final String rangeLabel;
-  final bool initiallyEditing;
   final CompressionBudget? budget;
   final CompressionBudget? undoBudget;
   final Future<CompressionBudget?> Function(String)? estimateSummary;
@@ -78,50 +73,13 @@ class ContextOperationContent extends StatefulWidget {
 }
 
 class _ContextOperationContentState extends State<ContextOperationContent> {
-  late final MessageEditingController _editor = MessageEditingController(
-    text: widget.operation.summary,
-  );
-  late bool _editing = widget.initiallyEditing && !widget.operation.isNative;
   CarriedOriginals? _updatedCarried;
   bool _detailsExpanded = false;
   bool _saving = false;
   String? _error;
-  CompressionBudget? _editBudget;
-  Timer? _estimateTimer;
-  int _estimateRevision = 0;
   final _moreKey = GlobalKey();
 
-  @override
-  void dispose() {
-    _estimateTimer?.cancel();
-    _editor.dispose();
-    super.dispose();
-  }
-
-  void _onChanged(String summary) {
-    setState(() => _error = null);
-    final revision = ++_estimateRevision;
-    _estimateTimer?.cancel();
-    _estimateTimer = Timer(const Duration(milliseconds: 200), () async {
-      try {
-        final budget = await widget.estimateSummary?.call(summary);
-        if (mounted && revision == _estimateRevision) {
-          setState(() => _editBudget = budget);
-        }
-      } catch (_) {
-        /* Keep the editable draft when model information is unavailable. */
-      }
-    });
-  }
-
   Future<void> _beginEdit() async {
-    if (PlatformUtils.isDesktopTarget) {
-      setState(() {
-        _editing = true;
-        _editBudget = widget.budget;
-      });
-      return;
-    }
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => ContextSummaryEditorPage(
@@ -133,26 +91,6 @@ class _ContextOperationContentState extends State<ContextOperationContent> {
       ),
     );
     if (mounted && saved == true) widget.onClose();
-  }
-
-  Future<void> _save() async {
-    if (_saving) return;
-    await _editor.flushMessageInput();
-    if (!mounted || _editor.text.trim().isEmpty) return;
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      final saved = await widget.onSave?.call(_editor.text) ?? false;
-      if (mounted && saved) widget.onClose();
-    } catch (error) {
-      if (mounted) {
-        setState(() => _error = error.toString());
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
   }
 
   Future<void> _undo() async {
@@ -171,9 +109,8 @@ class _ContextOperationContentState extends State<ContextOperationContent> {
     final l10n = AppLocalizations.of(context)!;
     final box = _moreKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
-    showAdaptiveActionMenu(
+    showMobileActionSheet(
       context,
-      anchor: box.localToGlobal(Offset(0, box.size.height)),
       title: l10n.contextDetailTitle,
       items: [
         if (widget.onRecompress != null)
@@ -215,7 +152,6 @@ class _ContextOperationContentState extends State<ContextOperationContent> {
         ? widget.operation
         : widget.operation.withCarried(_updatedCarried);
     final cs = Theme.of(context).colorScheme;
-    final desktop = PlatformUtils.isDesktopTarget;
     final status = operation.revoked
         ? l10n.contextOperationUndone
         : widget.statusLabel.isEmpty
@@ -226,7 +162,6 @@ class _ContextOperationContentState extends State<ContextOperationContent> {
         widget.onViewBoundary != null ||
         widget.onRecompress != null ||
         widget.onContinueNewChat != null;
-    final empty = _editor.text.trim().isEmpty;
     final mode = switch (operation.inputMode) {
       'start' => l10n.compressContextKeepStart,
       'recent' => l10n.compressContextKeepRecent,
@@ -451,12 +386,7 @@ class _ContextOperationContentState extends State<ContextOperationContent> {
                   ),
                 ),
               ),
-              if (_editing)
-                Text(
-                  l10n.contextEditCharacters(_editor.text.characters.length),
-                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-                )
-              else ...[
+              ...[
                 IosTextButton(
                   label: l10n.assistantSettingsCopyButton,
                   icon: LucideIcons.copy,
@@ -480,63 +410,32 @@ class _ContextOperationContentState extends State<ContextOperationContent> {
           const SizedBox(height: 4),
           Container(
             key: const ValueKey('context-summary-content'),
-            height: _editing ? (desktop ? 210 : 235) : null,
             decoration: BoxDecoration(
               color: context.appColors.surfaceFill,
               borderRadius: BorderRadius.circular(14),
-              border: _editing
-                  ? Border.all(color: cs.primary, width: 1.5)
-                  : null,
             ),
             clipBehavior: Clip.antiAlias,
-            child: _editing
-                ? LongMessageEditor(
-                    controller: _editor,
-                    textCapitalization: TextCapitalization.sentences,
-                    minLines: null,
-                    maxLines: null,
-                    expands: true,
-                    onChanged: _onChanged,
-                    decoration: InputDecoration(
-                      hintText: l10n.contextEditTitle,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.all(14),
-                    ),
-                  )
-                : Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    child: SelectionArea(
-                      child: MarkdownWithCodeHighlight(
-                        text: operation.summary,
-                        baseStyle: TextStyle(
-                          fontSize: desktop ? 13.5 : 14,
-                          height: 1.6,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                    ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: SelectionArea(
+                child: MarkdownWithCodeHighlight(
+                  text: operation.summary,
+                  baseStyle: TextStyle(
+                    fontSize: 14,
+                    height: 1.6,
+                    color: cs.onSurface,
                   ),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 8),
           Text(
-            _editing && empty
-                ? l10n.contextEditEmpty
-                : _editing
-                ? (_editBudget ?? widget.budget) == null
-                      ? l10n.contextEditUnknownPreview
-                      : l10n.contextEditPreview(
-                          contextTokenValue(
-                            (_editBudget ?? widget.budget)!.usedTokens,
-                          ),
-                        )
-                : l10n.compressIncludeAttachmentsDesc,
+            l10n.compressIncludeAttachmentsDesc,
             style: TextStyle(
               fontSize: 12,
               height: 1.4,
-              color: _editing && empty ? cs.error : cs.onSurfaceVariant,
+              color: cs.onSurfaceVariant,
             ),
           ),
         ],
@@ -637,16 +536,6 @@ class _ContextOperationContentState extends State<ContextOperationContent> {
                   ],
                 ),
               ),
-              if (hasMore && desktop)
-                IosIconButton(
-                  key: _moreKey,
-                  tooltip: MaterialLocalizations.of(context).moreButtonTooltip,
-                  onTap: _saving ? null : _more,
-                  icon: LucideIcons.ellipsis,
-                  minSize: 40,
-                  size: 18,
-                  color: cs.onSurfaceVariant,
-                ),
               if (widget.showHeader)
                 IosIconButton(
                   tooltip: l10n.statsPageClose,
@@ -663,7 +552,7 @@ class _ContextOperationContentState extends State<ContextOperationContent> {
           const SizedBox(height: 14),
           Row(
             children: [
-              if (!_editing && widget.onUndo != null && operation.canUndo)
+              if (widget.onUndo != null && operation.canUndo)
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
@@ -683,29 +572,7 @@ class _ContextOperationContentState extends State<ContextOperationContent> {
                 )
               else
                 const Spacer(),
-              if (_editing) ...[
-                SizedBox(
-                  width: 88,
-                  child: ContextDialogActionButton(
-                    label: l10n.homePageCancel,
-                    onTap: _saving
-                        ? null
-                        : () {
-                            if (widget.initiallyEditing) {
-                              widget.onClose();
-                              return;
-                            }
-                            _editor.text = operation.summary;
-                            setState(() {
-                              _editing = false;
-                              _error = null;
-                            });
-                          },
-                  ),
-                ),
-                const SizedBox(width: 10),
-              ],
-              if (!desktop && !_editing && hasMore)
+              if (hasMore)
                 IosTextButton(
                   key: _moreKey,
                   label: l10n.contextMore,
@@ -713,21 +580,6 @@ class _ContextOperationContentState extends State<ContextOperationContent> {
                   color: cs.onSurfaceVariant,
                   fontSize: 13,
                   onPressed: _saving ? null : _more,
-                ),
-              if (desktop || _editing)
-                SizedBox(
-                  width: 96,
-                  child: ContextDialogActionButton(
-                    label: _editing
-                        ? l10n.messageEditPageSave
-                        : l10n.contextDone,
-                    primary: true,
-                    onTap: _saving || (_editing && empty)
-                        ? null
-                        : _editing
-                        ? _save
-                        : widget.onClose,
-                  ),
                 ),
             ],
           ),

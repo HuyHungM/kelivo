@@ -167,7 +167,6 @@ Future<void> _expectNoSetStateAfterDispose(
             reminder: ctx.read<BackupReminderProvider>(),
             webdav: ctx.read<BackupProvider>(),
             s3: ctx.read<S3BackupProvider>(),
-            desktop: false,
           ),
         ),
       ],

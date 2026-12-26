@@ -17,10 +17,10 @@ import 'support/genui_web_navigation_audit.dart';
 /// production markup contains no observer, message handler or application bridge.
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  // Flutter 3.47.6 TestPlatformDispatcher does not forward onHitTest. Without
-  // the production GestureBinding algorithm below, UIKit sees no native view
-  // even though Dart receives pointer events. Keep this in the test executable;
-  // never bypass the actual render tree or alter production gesture policy.
+  // TestPlatformDispatcher does not forward onHitTest. Without the production
+  // GestureBinding algorithm below, Android sees no native view even though
+  // Dart receives pointer events. Keep this in the test executable; never
+  // bypass the actual render tree or alter production gesture policy.
   final dispatcher = ui.PlatformDispatcher.instance;
   final originalHitTest = dispatcher.onHitTest;
   dispatcher.onHitTest = (request) {
@@ -33,12 +33,6 @@ void main() {
   tearDownAll(() => dispatcher.onHitTest = originalHitTest);
   binding.shouldPropagateDevicePointerEvents = true;
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
-  // Native accessibility automation may enable semantics midway through a
-  // test. Establish that binding-owned handle before leak baselines are taken.
-  if (Platform.isMacOS) {
-    binding.platformDispatcher.semanticsEnabledTestValue = true;
-    tearDownAll(binding.platformDispatcher.clearSemanticsEnabledTestValue);
-  }
   testWidgets('native generated-document sandbox and teardown', (tester) async {
     // ignore: avoid_print
     print(
@@ -52,9 +46,7 @@ void main() {
     }
     expect(tester.view.physicalSize.isEmpty, isFalse);
     final navigations = <Map<String, Object?>>[];
-    WebViewPlatform.instance = Platform.isAndroid
-        ? GenUiAuditedAndroid(navigations)
-        : GenUiAuditedWebKit(navigations);
+    WebViewPlatform.instance = GenUiAuditedAndroid(navigations);
     final requests = <String>[];
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final sockets = <Socket>[];

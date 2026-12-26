@@ -18,7 +18,6 @@ class SidebarUserBar extends StatelessWidget {
     required this.onOpen,
     required this.onEditAvatar,
     required this.onEditName,
-    this.desktop = false,
     this.creationSelected = false,
   });
 
@@ -28,7 +27,7 @@ class SidebarUserBar extends StatelessWidget {
   final ValueChanged<SidebarEntry> onOpen;
   final ValueChanged<BuildContext> onEditAvatar;
   final VoidCallback onEditName;
-  final bool desktop, creationSelected;
+  final bool creationSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -38,13 +37,13 @@ class SidebarUserBar extends StatelessWidget {
       entries,
       SidebarVisibility.show,
     ).where((entry) => !sidebarSearchRowEntries.contains(entry)).toList();
-    final compact = !desktop && entries.isNotEmpty;
+    final compact = entries.isNotEmpty;
     final actionWidth = compact ? MobileSidebarEntryIcon.compactWidth : 45.0;
     final actionGap = compact ? 2.0 : 4.0;
     final nameGap = compact ? 8.0 : 20.0;
     final afterName = compact ? 2.0 : 8.0;
     final nameStyle = DefaultTextStyle.of(context).style.copyWith(
-      fontSize: desktop ? 14 : 16,
+      fontSize: 16,
       fontWeight: AppFontWeights.emphasis,
       color: cs.onSurface,
     );
@@ -75,75 +74,44 @@ class SidebarUserBar extends StatelessWidget {
           final occupied = shownCount + (more.isNotEmpty ? 1 : 0);
           final nameSpace =
               constraints.maxWidth - fixedWidth - occupied * iconSlot;
-          final hideName = desktop
-              ? occupied >= 3 || nameSpace < 50
-              : nameSpace <= nameGap + afterName;
+          final hideName = nameSpace <= nameGap + afterName;
           return Row(
             children: [
               const SizedBox(width: 6),
-              if (desktop) ...[
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onEditAvatar(context),
-                  child: SidebarUserAvatar(name: name),
-                ),
-                if (hideName)
-                  const Spacer()
-                else ...[
-                  const SizedBox(width: 20),
-                  Expanded(
+              Expanded(
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Semantics(
+                    button: true,
+                    label: l10n.sideDrawerProfileTitle,
                     child: IosCardPress(
-                      borderRadius: BorderRadius.circular(6),
+                      focusable: true,
                       baseColor: Colors.transparent,
-                      padding: EdgeInsets.zero,
-                      onTap: onEditName,
-                      child: SizedBox(
-                        height: 45,
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: nameLabel,
-                        ),
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => showMobileSidebarProfile(
+                        context,
+                        onEditAvatar: onEditAvatar,
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-              ] else ...[
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Semantics(
-                      button: true,
-                      label: l10n.sideDrawerProfileTitle,
-                      child: IosCardPress(
-                        focusable: true,
-                        baseColor: Colors.transparent,
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => showMobileSidebarProfile(
-                          context,
-                          onEditAvatar: onEditAvatar,
-                        ),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 45),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              ExcludeSemantics(
-                                child: SidebarUserAvatar(name: name),
-                              ),
-                              if (!hideName) ...[
-                                SizedBox(width: nameGap),
-                                Flexible(child: nameLabel),
-                              ],
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 45),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ExcludeSemantics(
+                              child: SidebarUserAvatar(name: name),
+                            ),
+                            if (!hideName) ...[
+                              SizedBox(width: nameGap),
+                              Flexible(child: nameLabel),
                             ],
-                          ),
+                          ],
                         ),
                       ),
                     ),
                   ),
                 ),
-                if (!hideName) SizedBox(width: afterName),
-              ],
+              ),
+              if (!hideName) SizedBox(width: afterName),
               for (final entry in icons.take(shownCount)) ...[
                 MobileSidebarEntryIcon(
                   entry: entry,
@@ -156,7 +124,7 @@ class SidebarUserBar extends StatelessWidget {
               if (more.isNotEmpty) ...[
                 IosIconButton(
                   icon: Lucide.Ellipsis,
-                  shape: desktop ? BoxShape.rectangle : BoxShape.circle,
+                  shape: BoxShape.circle,
                   size: 22,
                   minSize: actionWidth,
                   padding: compact
@@ -174,7 +142,7 @@ class SidebarUserBar extends StatelessWidget {
               ],
               IosIconButton(
                 icon: Lucide.Settings,
-                shape: desktop ? BoxShape.rectangle : BoxShape.circle,
+                shape: BoxShape.circle,
                 size: 22,
                 minSize: actionWidth,
                 padding: compact

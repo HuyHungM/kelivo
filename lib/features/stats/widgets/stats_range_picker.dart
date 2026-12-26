@@ -1,4 +1,3 @@
-import '../../../utils/platform_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -15,24 +14,6 @@ Future<DateTimeRange?> showStatsRangePicker(
   required DateTime firstDate,
   required DateTime lastDate,
 }) {
-  // A desktop window never gets a bottom sheet, however narrow it is.
-  final isDesktopWidth =
-      PlatformUtils.isDesktopTarget || MediaQuery.sizeOf(context).width >= 720;
-  if (isDesktopWidth) {
-    return showDialog<DateTimeRange>(
-      context: context,
-      builder: (context) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        backgroundColor: Colors.transparent,
-        child: _CustomRangeSheet(
-          initialRange: initialRange,
-          firstDate: firstDate,
-          lastDate: lastDate,
-          desktop: true,
-        ),
-      ),
-    );
-  }
   return showModalBottomSheet<DateTimeRange>(
     context: context,
     isScrollControlled: true,
@@ -50,13 +31,11 @@ class _CustomRangeSheet extends StatefulWidget {
     required this.initialRange,
     required this.firstDate,
     required this.lastDate,
-    this.desktop = false,
   });
 
   final DateTimeRange initialRange;
   final DateTime firstDate;
   final DateTime lastDate;
-  final bool desktop;
 
   @override
   State<_CustomRangeSheet> createState() => _CustomRangeSheetState();
@@ -80,13 +59,11 @@ class _CustomRangeSheetState extends State<_CustomRangeSheet> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final content = Container(
-      width: widget.desktop ? 420 : double.infinity,
-      margin: widget.desktop
-          ? EdgeInsets.zero
-          : EdgeInsets.only(left: 12, right: 12, bottom: 12 + bottomInset),
+      width: double.infinity,
+      margin: EdgeInsets.only(left: 12, right: 12, bottom: 12 + bottomInset),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(widget.desktop ? 18 : 22),
+        borderRadius: BorderRadius.circular(22),
       ),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
@@ -185,7 +162,6 @@ class _CustomRangeSheetState extends State<_CustomRangeSheet> {
       ),
     );
 
-    if (widget.desktop) return content;
     return SafeArea(top: false, child: content);
   }
 

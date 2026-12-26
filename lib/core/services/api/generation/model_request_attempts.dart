@@ -24,6 +24,18 @@ class ModelRequestAttempts {
     return scope == null ? client : _AttemptClient(client, scope);
   }
 
+  static Future<void> additionalAttempt() async {
+    final scope = Zone.current[_key] as ModelRequestAttempts?;
+    await scope?._beforeAttempt(additional: true);
+  }
+
+  Future<void> _beforeAttempt({bool additional = false}) async {
+    final first = _sent++ == 0;
+    if (additional || !first) {
+      await onAdditionalAttempt();
+    }
+  }
+
   // File uploads precede a model request and do not consume a model attempt.
   static bool isModelRequest(http.BaseRequest request) =>
       request.method == 'POST' &&
@@ -41,8 +53,8 @@ class _AttemptClient extends http.BaseClient {
   final ModelRequestAttempts scope;
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    if (ModelRequestAttempts.isModelRequest(request) && scope._sent++ > 0) {
-      await scope.onAdditionalAttempt();
+    if (ModelRequestAttempts.isModelRequest(request)) {
+      await scope._beforeAttempt();
     }
     return inner.send(request);
   }

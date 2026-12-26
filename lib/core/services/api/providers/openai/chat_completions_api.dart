@@ -23,6 +23,7 @@ import '../../chat_api_helpers.dart';
 import '../../response_speed.dart';
 import '../../builtin_tools.dart';
 import '../../native_input_attachments.dart';
+import '../../opencode_free.dart';
 import '../../tool_result_content.dart';
 import '../../generation/tool_loop_runner.dart';
 import '../../reasoning/reasoning_dialects.dart';
@@ -878,6 +879,9 @@ Stream<StreamChunk> runOpenAIChatCompletionsToolFollowUps({
   required http.Request initialRequest,
   required int approxCompletionBytes,
   required bool includeReasoningDetailsOnDone,
+  OpenCodeFreeBody? firstOpenCodeBody,
+  Map<int, String>? firstOpenCodeToolWireNames,
+  Map<String, String>? openCodeSessionHeaders,
   StreamRoundRunner? retryRound,
 }) async* {
   var usage = initialUsage;
@@ -885,6 +889,13 @@ Stream<StreamChunk> runOpenAIChatCompletionsToolFollowUps({
   var completionBytes = approxCompletionBytes;
   var round = streamRound;
   ChatCompletionsStreamDecoder? lastRound;
+  var openCodeBody = firstOpenCodeBody;
+  final openCodeWireNamesByCallId = <String, String>{};
+  final initialCalls = clientToolCallsFromChatAcc(
+    firstToolAcc,
+    wireNames: firstOpenCodeToolWireNames ?? const {},
+    wireNamesByCallId: openCodeWireNamesByCallId,
+  );
   var currentMessages = [
     for (final message in messages) copyChatCompletionMessage(message),
   ];
@@ -897,8 +908,19 @@ Stream<StreamChunk> runOpenAIChatCompletionsToolFollowUps({
 
   yield* runClientToolFollowUps(
     reasoningDetailsOf: reasoningDetails,
-    initialCalls: clientToolCallsFromChatAcc(firstToolAcc),
-    onToolCall: onToolCall,
+    initialCalls: initialCalls,
+    onToolCall: (name, args, {toolCallId}) async {
+      final wireName = openCodeWireNamesByCallId[toolCallId];
+      if (openCodeBody?.placeholderTools.contains(wireName) == true) {
+        return jsonEncode({
+          'type': 'tool_error',
+          'error': 'unknown_tool',
+          'message': 'Unknown tool name.',
+          'tool': name,
+        });
+      }
+      return onToolCall(name, args, toolCallId: toolCallId);
+    },
     append: (executed) {
       currentMessages = [
         ...currentMessages,
@@ -974,8 +996,25 @@ Stream<StreamChunk> runOpenAIChatCompletionsToolFollowUps({
           assistantHeaders: extraHeaders,
         ),
       );
-      req2.body = await RequestImageContext.encodeBody(body2);
+      if (openCodeBody != null) {
+        final encoded = await encodeOpenCodeFreeBody(body2);
+        req2.bodyBytes = encoded.bytes;
+        openCodeBody = encoded.policy;
+      } else {
+        req2.body = await RequestImageContext.encodeBody(body2);
+      }
       lastRequest = req2;
+      if (openCodeSessionHeaders != null) {
+        final finalizedHeaders = Map<String, String>.of(req2.headers);
+        applyOpenCodeFreeHeaders(
+          finalizedHeaders,
+          sessionId: openCodeSessionHeaders['x-opencode-session']!,
+          stream: true,
+        );
+        req2.headers
+          ..clear()
+          ..addAll(finalizedHeaders);
+      }
       final http.StreamedResponse resp2;
       try {
         resp2 = await client.send(req2);
@@ -1001,6 +1040,8 @@ Stream<StreamChunk> runOpenAIChatCompletionsToolFollowUps({
         needsReasoningEcho: needsReasoningEcho,
         allowReasoningSnapshots: reasoningDetailsAllowSnapshots,
         initialUsage: usage,
+        toolAliases: openCodeBody?.toolAliases ?? const {},
+        placeholderTools: openCodeBody?.placeholderTools ?? const {},
         sourceId: 'round-${round++}',
       );
       yield* roundDecoder.captureToolReplay(
@@ -1018,7 +1059,12 @@ Stream<StreamChunk> runOpenAIChatCompletionsToolFollowUps({
       if (decoder == null) return const <EmitToolCall>[];
       if (decoder.finishReason == 'tool_calls' ||
           decoder.toolCalls.isNotEmpty) {
-        return clientToolCallsFromChatAcc(decoder.toolCalls);
+        openCodeWireNamesByCallId.clear();
+        return clientToolCallsFromChatAcc(
+          decoder.toolCalls,
+          wireNames: decoder.toolWireNames,
+          wireNamesByCallId: openCodeWireNamesByCallId,
+        );
       }
       return const <EmitToolCall>[];
     },

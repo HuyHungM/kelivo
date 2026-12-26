@@ -10,22 +10,26 @@ import 'package:Kelivo/features/home/services/tool_approval_service.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/markdown/citation_syntax.dart';
 import 'package:Kelivo/shared/widgets/mermaid_image_cache.dart';
+import 'package:Kelivo/shared/widgets/optional_shader_mask.dart';
+import 'package:Kelivo/theme/chat_bubble_style.dart';
 import 'package:markstream/markstream.dart';
 import '../../../support/markdown_render_helpers.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Widget _buildHarness({required Widget child}) {
+Widget _buildHarness({required Widget child, SettingsProvider? settings}) {
   SharedPreferences.setMockInitialValues(const {});
   return MultiProvider(
     providers: [
-      ChangeNotifierProvider(
-        create: (_) => SettingsProvider(createBusinessTestPreferences()),
-      ),
+      if (settings != null)
+        ChangeNotifierProvider<SettingsProvider>.value(value: settings)
+      else
+        ChangeNotifierProvider(
+          create: (_) => SettingsProvider(createBusinessTestPreferences()),
+        ),
       ChangeNotifierProvider(
         create: (_) =>
             TtsProvider(preferences: createBusinessTestPreferences()),
@@ -49,64 +53,6 @@ String _allRichTextPlainText(WidgetTester tester) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  testWidgets(
-    'a hovered citation follows its source URL through streaming updates',
-    (tester) async {
-      const first = 'https://one.example/report';
-      const second = 'https://two.example/new?q=1#anchor';
-      final url = ValueNotifier<String?>(first);
-      addTearDown(url.dispose);
-      await tester.pumpWidget(
-        _buildHarness(
-          child: ValueListenableBuilder<String?>(
-            valueListenable: url,
-            builder: (_, current, _) => ChatMessageWidget(
-              message: ChatMessage(
-                id: 'hovered-citation',
-                role: 'assistant',
-                content: 'Source [cite:abc].',
-                conversationId: 'chat',
-                isStreaming: true,
-              ),
-              toolParts: [
-                ToolUIPart(
-                  id: 'search',
-                  toolName: 'search_web',
-                  arguments: const {},
-                  content:
-                      '{"items":[{"id":"abc","index":2,"url":"${current ?? ''}"}]}',
-                ),
-              ],
-              showModelIcon: false,
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      final chip = find.descendant(
-        of: find.byType(CitationScope),
-        matching: find.text('2'),
-      );
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: const Offset(700, 500));
-      await mouse.moveTo(tester.getCenter(chip));
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text(first), findsOneWidget);
-      url.value = second;
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text(first), findsNothing);
-      expect(find.text(second), findsOneWidget);
-      url.value = null;
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text(second), findsNothing);
-      await mouse.removePointer();
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
 
   for (final width in [390.0, 1000.0]) {
     testWidgets(
@@ -171,6 +117,162 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+  }
+
+  testWidgets(
+    'reasoning preview direct fades preserve equal-length updates and reading position',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var reasoning = List.generate(
+        40,
+        (i) => 'Paragraph $i **bold** text.',
+      ).join('\n\n');
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        _buildHarness(
+          child: StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return SizedBox(
+                width: 360,
+                child: ChatMessageWidget(
+                  message: ChatMessage(
+                    id: 'reasoning-direct-fades',
+                    role: 'assistant',
+                    content: '',
+                    conversationId: 'conversation-1',
+                    isStreaming: true,
+                  ),
+                  reasoningText: reasoning,
+                  reasoningLoading: true,
+                  showModelIcon: false,
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      final scrollable = find.byType(Scrollable);
+      final position = tester.state<ScrollableState>(scrollable).position;
+      await tester.drag(scrollable, const Offset(0, 65));
+      await tester.pump(const Duration(milliseconds: 500));
+      final readingOffset = position.pixels;
+
+      rebuild(
+        () => reasoning = reasoning.replaceFirst('Paragraph 0', 'Replacement'),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final rendered = _allRichTextPlainText(tester);
+      expect(rendered, contains('Replacement'));
+      expect(rendered, isNot(contains('Paragraph 0')));
+      expect(position.pixels, moreOrLessEquals(readingOffset, epsilon: 1));
+      expect(find.byType(OptionalShaderMask), findsNothing);
+      final fadeColors = tester
+          .widgetList<DecoratedBox>(find.byType(DecoratedBox))
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .map((decoration) => decoration.gradient)
+          .whereType<LinearGradient>()
+          .expand((gradient) => gradient.colors)
+          .toList();
+      expect(fadeColors, isNotEmpty);
+      expect(
+        fadeColors.where((color) => color.a > 0).every((color) => color.a == 1),
+        isTrue,
+        reason: 'Direct fades must not leave ghost text on translucent cards',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('frosted reasoning previews retain alpha-masked fades', (
+    tester,
+  ) async {
+    final settings = SettingsProvider(createBusinessTestPreferences());
+    await settings.loaded;
+    await settings.setChatMessageBackgroundStyle(
+      ChatMessageBackgroundStyle.frosted,
+    );
+    addTearDown(settings.dispose);
+    await tester.pumpWidget(
+      _buildHarness(
+        settings: settings,
+        child: SizedBox(
+          width: 360,
+          child: ChatMessageWidget(
+            message: ChatMessage(
+              id: 'reasoning-translucent-fades',
+              role: 'assistant',
+              content: '',
+              conversationId: 'conversation-1',
+              isStreaming: true,
+            ),
+            reasoningText: List.generate(
+              40,
+              (i) => 'Paragraph $i **bold** text.',
+            ).join('\n\n'),
+            reasoningLoading: true,
+            showModelIcon: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final mask = find.byType(OptionalShaderMask);
+    expect(mask, findsOneWidget);
+    expect(tester.widget<OptionalShaderMask>(mask).enabled, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final style in [
+    ChatMessageBackgroundStyle.frosted,
+    ChatMessageBackgroundStyle.solid,
+  ]) {
+    testWidgets('low-opacity $style reasoning previews retain alpha masks', (
+      tester,
+    ) async {
+      final settings = SettingsProvider(createBusinessTestPreferences());
+      await settings.loaded;
+      await settings.setChatMessageBackgroundStyle(style);
+      await settings.setChatBubbleStyleOverrides(
+        const ChatBubbleStyleOverrides(frostedOpacity: 0.4, solidOpacity: 0.4),
+      );
+      addTearDown(settings.dispose);
+      await tester.pumpWidget(
+        _buildHarness(
+          settings: settings,
+          child: SizedBox(
+            width: 360,
+            child: ChatMessageWidget(
+              message: ChatMessage(
+                id: 'reasoning-low-opacity-${style.name}',
+                role: 'assistant',
+                content: '',
+                conversationId: 'conversation-1',
+                isStreaming: true,
+              ),
+              reasoningText: List.generate(
+                40,
+                (i) => 'Paragraph $i **bold** text.',
+              ).join('\n\n'),
+              reasoningLoading: true,
+              showModelIcon: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final mask = find.byType(OptionalShaderMask);
+      expect(mask, findsOneWidget);
+      expect(tester.widget<OptionalShaderMask>(mask).enabled, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   }
 
   testWidgets(

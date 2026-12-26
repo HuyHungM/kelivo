@@ -326,9 +326,17 @@ void main() {
                   frames.map((f) => f.buildDuration.inMicroseconds),
                   .5,
                 ),
+                'buildP90Us': _percentile(
+                  frames.map((f) => f.buildDuration.inMicroseconds),
+                  .9,
+                ),
                 'buildP95Us': _percentile(
                   frames.map((f) => f.buildDuration.inMicroseconds),
                   .95,
+                ),
+                'rasterP90Us': _percentile(
+                  frames.map((f) => f.rasterDuration.inMicroseconds),
+                  .9,
                 ),
                 'rasterP95Us': _percentile(
                   frames.map((f) => f.rasterDuration.inMicroseconds),

@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:Kelivo/desktop/widgets/desktop_select_dropdown.dart';
 import 'package:Kelivo/features/chat/widgets/compress_context_options_dialog.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 
@@ -24,7 +23,7 @@ Future<void> settleCompressionOptions(WidgetTester tester) async {
   fail('Compression range did not finish loading');
 }
 
-/// Opens or closes the original-message and attachment controls.
+/// Opens the original-message and attachment controls.
 Future<void> toggleCompressionSources(WidgetTester tester) async {
   final dialog = find.byType(CompressContextOptionsDialog);
   final l = AppLocalizations.of(tester.element(dialog))!;
@@ -37,12 +36,9 @@ Future<void> toggleCompressionSources(WidgetTester tester) async {
   await settleCompressionOptions(tester);
 }
 
-/// Opens the actual desktop dropdown or the corresponding mobile setting row.
+/// Opens the mobile setting row.
 Future<void> openCompressionChoice<T>(WidgetTester tester, String label) async {
-  final desktop = find.byWidgetPredicate(
-    (w) => w is DesktopSelectDropdown<T> && w.semanticLabel == label,
-  );
-  final trigger = desktop.evaluate().isEmpty ? find.text(label) : desktop;
+  final trigger = find.text(label);
   await tester.ensureVisible(trigger);
   await settleCompressionOptions(tester);
   await tester.tap(trigger);

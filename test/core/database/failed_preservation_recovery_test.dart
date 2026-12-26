@@ -324,7 +324,7 @@ void main() {
         durability: _Faults(
           afterRename: (source, target) {
             if (!failed &&
-                target == live.path &&
+                p.equals(target, live.path) &&
                 source.path.contains('${p.separator}candidate${p.separator}')) {
               failed = true;
               throw StateError('injected candidate install failure');

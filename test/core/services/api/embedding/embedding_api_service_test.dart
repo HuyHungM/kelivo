@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:Kelivo/core/models/api_keys.dart';
@@ -65,8 +66,14 @@ ProviderConfig _cfg(
 void main() {
   late _Server server;
 
-  setUp(() async => server = await _Server.start());
-  tearDown(() => server.close());
+  setUp(() async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    server = await _Server.start();
+  });
+  tearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+    return server.close();
+  });
 
   test('OpenAI-compatible batches inputs and keeps index order', () async {
     server.respond = (body) {
@@ -458,6 +465,41 @@ void main() {
 
       expect(server.requests.single.path, '/v1/embeddings');
       expect(server.requests.single.body['input'], ['hello']);
+    },
+  );
+
+  test(
+    'OpenCode rejects direct and connection embeddings before I/O',
+    () async {
+      server.respond = (_) => {
+        'data': [
+          {
+            'index': 0,
+            'embedding': [1],
+          },
+        ],
+      };
+      final config = ProviderConfig.defaultsFor('opencode free').copyWith(
+        baseUrl: '${server.origin}/inference/v1',
+        models: const ['embed-model'],
+        modelOverrides: const {
+          'embed-model': {'type': 'embedding'},
+        },
+      );
+
+      await expectLater(
+        EmbeddingApiService.embed(
+          config: config,
+          modelId: 'embed-model',
+          inputs: const ['hello'],
+        ),
+        throwsUnsupportedError,
+      );
+      await expectLater(
+        ProviderManager.testConnection(config, 'embed-model'),
+        throwsUnsupportedError,
+      );
+      expect(server.requests, isEmpty);
     },
   );
 }

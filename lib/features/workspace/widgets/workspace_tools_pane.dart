@@ -19,12 +19,10 @@ class WorkspaceDetailTabs extends StatelessWidget {
     super.key,
     required this.index,
     required this.onChanged,
-    this.desktop = false,
   });
 
   final int index;
   final ValueChanged<int> onChanged;
-  final bool desktop;
 
   @override
   Widget build(BuildContext context) {
@@ -35,8 +33,8 @@ class WorkspaceDetailTabs extends StatelessWidget {
         key: const ValueKey('workspace-detail-tabs'),
         index: index,
         onChanged: onChanged,
-        expand: !desktop,
-        height: desktop ? 36 : 40,
+        expand: true,
+        height: 40,
         tabs: [
           SegmentedTab(label: l10n.workspaceEntryFiles, icon: Lucide.Folder),
           SegmentedTab(label: l10n.workspaceToolsTitle, icon: Lucide.Wrench),

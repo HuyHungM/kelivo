@@ -36,51 +36,35 @@ void main() {
   late BusinessPreferencesTestHarness harness;
   late BusinessPreferencesTestSession session;
   const backgroundChannel = MethodChannel('test.tts.background');
-  final audioOwners = <String>{};
   var networkSources = 0;
   var rejectNextSource = false;
   Completer<void>? prepareGate;
   var networkResumes = 0;
-  var rejectPause = false;
   Completer<void>? stopEntered;
   Completer<void>? stopGate;
   Completer<void>? speechGate;
   Completer<void>? systemRateGate;
   Completer<void>? systemStopGate;
   var systemStops = 0;
-  final terminalAudioOwners = <Set<String>>[];
 
   setUp(() async {
     harness = await BusinessPreferencesTestHarness.create();
     session = await harness.open();
-    audioOwners.clear();
     networkSources = 0;
     rejectNextSource = false;
     prepareGate = null;
     networkResumes = 0;
-    rejectPause = false;
     stopEntered = null;
     stopGate = null;
     speechGate = null;
     systemRateGate = null;
     systemStopGate = null;
     systemStops = 0;
-    terminalAudioOwners.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(backgroundChannel, (call) async {
-          if (call.method == 'audioOwner') {
-            final args = call.arguments as Map;
-            if (args['active'] == true) {
-              audioOwners.add(args['owner'] as String);
-            } else {
-              audioOwners.remove(args['owner']);
-            }
-          } else if (call.method == 'sync' &&
-              (call.arguments as Map)['terminal'] != null) {
-            terminalAudioOwners.add(Set.of(audioOwners));
-          }
-          return call.method == 'sync' ? <String, dynamic>{} : null;
-        });
+        .setMockMethodCallHandler(
+          backgroundChannel,
+          (call) async => call.method == 'sync' ? <String, dynamic>{} : null,
+        );
     audioEventChannels = <String>{};
     speakCallCount = 0;
     spokenTexts = <String>[];
@@ -100,9 +84,6 @@ void main() {
             await stopGate!.future;
           }
           if (call.method == 'resume') networkResumes++;
-          if (call.method == 'pause' && rejectPause) {
-            throw PlatformException(code: 'audio_services_reset');
-          }
           final args = call.arguments as Map<dynamic, dynamic>;
           if (call.method == 'setPlaybackRate') {
             networkRate = args['playbackRate'] as double;
@@ -202,15 +183,13 @@ void main() {
     expect(ttsAudioFileExtensionForMime('audio/pcm'), 'pcm');
   });
 
-  Future<MobileBackgroundCoordinator> iosBackground({
-    bool speech = false,
-  }) async {
+  Future<MobileBackgroundCoordinator> androidBackground() async {
     final background = MobileBackgroundCoordinator(
-      platform: TargetPlatform.iOS,
+      platform: TargetPlatform.android,
       channel: backgroundChannel,
     );
     await background.configure(
-      MobileBackgroundSettings(backgroundSpeechEnabled: speech),
+      const MobileBackgroundSettings(),
       await AppLocalizations.delegate.load(const Locale('en')),
     );
     addTearDown(background.dispose);
@@ -218,42 +197,9 @@ void main() {
   }
 
   test(
-    'iOS default pauses speech and capture retains priority over resume',
+    'automatic system narration acknowledges cleanup before generation ends',
     () async {
-      final background = await iosBackground();
-      final provider = TtsProvider(
-        preferences: session.preferences,
-        background: background,
-      );
-      background.pauseSpeech = provider.pause;
-      addTearDown(provider.dispose);
-      await _waitUntil(() => provider.isAvailable);
-      background.didChangeAppLifecycleState(AppLifecycleState.paused);
-      unawaited(provider.speakSystem('continue after capture'));
-      await _waitUntil(() => provider.isPaused);
-      expect(speakCallCount, 0);
-      background.didChangeAppLifecycleState(AppLifecycleState.resumed);
-      await provider.resume();
-      expect(speakCallCount, 1);
-      await background.setAudioOwner('capture:2', true);
-      expect(provider.isPaused, isTrue);
-      await background.setAudioOwner('capture:old', false);
-      await provider.resume();
-      expect(speakCallCount, 1);
-      expect(background.hasCaptureAudio, isTrue);
-      await background.setAudioOwner('capture:2', false);
-      await provider.resume();
-      expect(speakCallCount, 2);
-      await provider.stop();
-      await background.flush();
-      expect(audioOwners, isEmpty);
-    },
-  );
-
-  test(
-    'automatic system narration acknowledges cleanup and ownership before generation ends',
-    () async {
-      final background = await iosBackground(speech: true);
+      final background = await androidBackground();
       background.didChangeAppLifecycleState(AppLifecycleState.paused);
       await background.start(
         id: 'generation',
@@ -261,10 +207,7 @@ void main() {
         title: 'Test',
         cancel: () async {},
       );
-      final provider = TtsProvider(
-        preferences: session.preferences,
-        background: background,
-      );
+      final provider = TtsProvider(preferences: session.preferences);
       addTearDown(provider.dispose);
       await _waitUntil(() => provider.isAvailable);
       stopEntered = Completer<void>();
@@ -284,26 +227,23 @@ void main() {
       await background.flush();
       expect(handedOff, isFalse);
       expect(background.activeTaskIds, {'generation'});
-      expect(terminalAudioOwners, isEmpty);
       stopGate!.complete();
       await handoff.timeout(const Duration(seconds: 3));
       await _waitUntil(() => speakCallCount == 1);
       expect(speechGate!.isCompleted, isFalse);
       expect(background.activeTaskIds, isEmpty);
-      expect(terminalAudioOwners.single, contains('speechBuffering'));
       expect(provider.playbackState.isActive, isTrue);
       speechGate!.complete();
       await _emitTtsCallback('speak.onComplete');
       await _waitUntil(() => !provider.isSpeaking);
       await background.flush();
-      expect(audioOwners, isEmpty);
     },
   );
 
   test(
     'automatic network narration takes over before the server responds',
     () async {
-      final background = await iosBackground(speech: true);
+      final background = await androidBackground();
       background.didChangeAppLifecycleState(AppLifecycleState.paused);
       await background.start(
         id: 'generation',
@@ -340,10 +280,7 @@ void main() {
         'tts_selected_service_id_v1',
         'network',
       );
-      final provider = TtsProvider(
-        preferences: session.preferences,
-        background: background,
-      );
+      final provider = TtsProvider(preferences: session.preferences);
       addTearDown(provider.dispose);
       await _waitUntil(() => provider.isAvailable);
       await provider
@@ -351,52 +288,36 @@ void main() {
           .timeout(const Duration(seconds: 3));
       await background.finish('generation', BackgroundTaskOutcome.completed);
       await requested.future;
-      expect(terminalAudioOwners, [
-        {'speechBuffering'},
-      ]);
       expect(provider.playbackState.status, TtsPlaybackStatus.buffering);
       expect(networkSources, 0);
       expect(response.isCompleted, isFalse);
       await provider.pause();
       await background.flush();
-      expect(audioOwners, isEmpty);
       response.complete();
       await provider.stop();
     },
   );
 
-  test(
-    'empty or disabled background narration does not retain execution',
-    () async {
-      final background = await iosBackground();
-      background.didChangeAppLifecycleState(AppLifecycleState.paused);
-      final provider = TtsProvider(
-        preferences: session.preferences,
-        background: background,
-      );
-      addTearDown(provider.dispose);
-      await _waitUntil(() => provider.isAvailable);
-      await provider.speak('```\ncode only\n```', waitForCompletion: false);
-      await provider.speak(
-        'background speech is off',
-        waitForCompletion: false,
-      );
-      await background.flush();
-      expect(audioOwners, isEmpty);
-      expect(speakCallCount, 0);
-      expect(provider.isPaused, isTrue);
-      await provider.stop();
-    },
-  );
+  test('Android narration continues while the app is paused', () async {
+    final background = await androidBackground();
+    background.didChangeAppLifecycleState(AppLifecycleState.paused);
+    final provider = TtsProvider(preferences: session.preferences);
+    addTearDown(provider.dispose);
+    await _waitUntil(() => provider.isAvailable);
+    await provider.speak('```\ncode only\n```', waitForCompletion: false);
+    expect(speakCallCount, 0);
+    unawaited(provider.speakSystem('continue on Android'));
+    await _waitUntil(() => speakCallCount == 1);
+    expect(provider.isPaused, isFalse);
+    await provider.stop();
+    await background.flush();
+  });
 
   test(
-    'resuming a pending network request only holds the buffering lease',
+    'resuming a pending Android network request preserves buffering state',
     () async {
-      final background = await iosBackground(speech: true);
-      final provider = TtsProvider(
-        preferences: session.preferences,
-        background: background,
-      );
+      final background = await androidBackground();
+      final provider = TtsProvider(preferences: session.preferences);
       addTearDown(provider.dispose);
       await _waitUntil(() => provider.isAvailable);
       final directory = await Directory.systemTemp.createTemp(
@@ -439,91 +360,19 @@ void main() {
       await background.flush();
       expect(networkResumes, 0);
       expect(networkSources, 0);
-      expect(audioOwners, {'speechBuffering'});
       expect(provider.playbackState.status, TtsPlaybackStatus.buffering);
 
       response.complete();
       await _waitUntil(() => networkResumes > 0);
-      expect(audioOwners, contains('speech'));
       expect(networkSources, 1);
       await provider.pause();
       await background.flush();
-      expect(audioOwners, isEmpty);
       final resumesBefore = networkResumes;
       await provider.resume();
       expect(networkResumes, resumesBefore + 1);
       expect(provider.playbackState.status, TtsPlaybackStatus.playing);
-      expect(audioOwners, contains('speech'));
       await provider.stop();
       await background.flush();
-      expect(audioOwners, isEmpty);
-    },
-  );
-
-  test(
-    'late network audio waits through capture and does not restart after stop',
-    () async {
-      final background = await iosBackground(speech: true);
-      final provider = TtsProvider(
-        preferences: session.preferences,
-        background: background,
-      );
-      background.pauseSpeech = provider.pause;
-      addTearDown(provider.dispose);
-      await _waitUntil(() => provider.isAvailable);
-      final directory = await Directory.systemTemp.createTemp(
-        'kelivo-tts-background',
-      );
-      final previousPaths = PathProviderPlatform.instance;
-      PathProviderPlatform.instance = _FakePathProviderPlatform(directory.path);
-      addTearDown(() async {
-        PathProviderPlatform.instance = previousPaths;
-        await directory.delete(recursive: true);
-      });
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(() => server.close(force: true));
-      final requested = Completer<void>();
-      final response = Completer<void>();
-      final answered = Completer<void>();
-      server.listen((request) async {
-        await request.drain<void>();
-        requested.complete();
-        await response.future;
-        request.response.headers.contentType = ContentType('audio', 'mpeg');
-        request.response.add([1, 2, 3, 4]);
-        await request.response.close();
-        answered.complete();
-      });
-      unawaited(
-        provider.speakWithNetworkService(
-          OpenAiTtsOptions(
-            enabled: true,
-            name: 'test',
-            apiKey: '',
-            baseUrl: 'http://${server.address.address}:${server.port}/v1',
-            model: 'tts',
-            voice: 'alloy',
-          ),
-          'wait for a network response',
-        ),
-      );
-      await requested.future;
-      rejectPause = true;
-      await background.setAudioOwner('capture:1', true);
-      background.didChangeAppLifecycleState(AppLifecycleState.paused);
-      response.complete();
-      await answered.future;
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      expect(networkSources, 0);
-      expect(provider.isPaused, isTrue);
-      await provider.resume();
-      expect(networkSources, 0);
-      await provider.stop();
-      await background.setAudioOwner('capture:1', false);
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      expect(networkSources, 0);
-      await background.flush();
-      expect(audioOwners, isEmpty);
     },
   );
 

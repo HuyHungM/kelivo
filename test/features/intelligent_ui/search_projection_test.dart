@@ -12,7 +12,6 @@ import 'package:Kelivo/core/models/chat_message.dart';
 import 'package:Kelivo/core/models/conversation.dart';
 import 'package:Kelivo/core/models/message_part.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
-import 'package:Kelivo/core/services/storage/data_directory_paths.dart';
 import 'package:Kelivo/core/database/message_search_index.dart';
 import 'package:Kelivo/features/intelligent_ui/catalog/ui_catalog.dart';
 import 'package:Kelivo/features/intelligent_ui/catalog/ui_budgets.dart';
@@ -325,36 +324,6 @@ void main() {
           tokens: ['14'],
         );
         expect(matches.single.messageId, 'r');
-        expect(matches.single.matchedSurfaceKey, '0:0');
-      });
-    },
-  );
-
-  test(
-    'rewriting a data-directory path restores search for the changed card',
-    () async {
-      await put(
-        'r',
-        _fence('root = Metric(label="C:/Data/upload/file.txt",value=7*2)'),
-      );
-      expect((await search('14')).single.firstMatchedMessageId, 'r');
-      final file = await copyDatabase();
-      await DataDirectoryPaths(
-        r'C:\Data',
-        r'D:\Moved',
-      ).rewriteCopy(file.parent);
-      await withDatabaseFile(file, (_, reopened) async {
-        expect(
-          (await reopened.getMessage('r'))!.content,
-          contains('D:/Moved/'),
-        );
-        final matches = await reopened.searchConversationMatches(
-          tokens: ['14'],
-        );
-        expect(
-          matches.single.searchableText,
-          contains('D:/Moved/upload/file.txt'),
-        );
         expect(matches.single.matchedSurfaceKey, '0:0');
       });
     },

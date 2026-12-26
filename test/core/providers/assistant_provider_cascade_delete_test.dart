@@ -9,7 +9,12 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 
 import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
+import 'package:Kelivo/core/database/business_settings_router.dart';
+import 'package:Kelivo/core/models/chat_message.dart';
+import 'package:Kelivo/core/models/conversation.dart';
+import 'package:Kelivo/core/models/message_part.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
+import 'package:Kelivo/core/services/model_spec/model_list_metadata_cache.dart';
 import '../../support/conversation_search_probe.dart';
 
 import '../../support/business_preferences_test_harness.dart';
@@ -93,80 +98,269 @@ void main() {
     return service;
   }
 
-  test(
-    'retiring KelivoIN clears assistant and conversation model overrides',
-    () async {
-      SharedPreferences.setMockInitialValues({'flutter_log_enabled_v1': false});
-      final chatService = createService();
-      await chatService.init();
-      final assistants = await _createLoadedAssistantProvider(
-        session: session,
-        chatService: chatService,
-        assistants: const [
-          {
-            'id': 'assistant-delete',
-            'name': 'Retired model',
-            'chatModelProvider': 'KelivoIN',
-            'chatModelId': 'mistral',
-          },
-          {
-            'id': 'assistant-keep',
-            'name': 'Keep model',
-            'chatModelProvider': 'OpenAI',
-            'chatModelId': 'gpt-4o',
-          },
-        ],
-      );
-      final retiredChat = await chatService.createConversation(
-        title: 'Retired',
-      );
-      await chatService.setConversationModel(
-        retiredChat.id,
-        providerKey: 'KelivoIN',
-        modelId: 'qwen-coder',
-      );
-      final keptChat = await chatService.createConversation(title: 'Keep');
-      await chatService.setConversationModel(
-        keptChat.id,
-        providerKey: 'OpenAI',
-        modelId: 'gpt-4o',
-      );
-      final retired = ProviderConfig.defaultsFor('KelivoIN').copyWith(
-        baseUrl: 'https://text.pollinations.ai/openai',
-        apiKey: 'kelivo',
-        models: ['mistral', 'qwen-coder'],
-      );
-      await session.preferences.setString(
-        'provider_configs_v1',
-        jsonEncode({'KelivoIN': retired.toJson()}),
-      );
-      final settings = SettingsProvider(
-        session.preferences,
-        onProviderModelsRetired: assistants.clearModelSelectionsForProvider,
-      );
-      await settings.loaded;
+  for (final hasConfig in [true, false]) {
+    test(
+      'retired provider selections clear ${hasConfig ? 'with' : 'without'} a saved config',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'flutter_log_enabled_v1': false,
+        });
+        final chatService = createService();
+        await chatService.init();
+        final assistants = await _createLoadedAssistantProvider(
+          session: session,
+          chatService: chatService,
+          assistants: const [
+            {
+              'id': 'assistant-delete',
+              'name': 'Retired model',
+              'chatModelProvider': 'KelivoIN',
+              'chatModelId': 'mistral',
+            },
+            {
+              'id': 'assistant-keep',
+              'name': 'Keep model',
+              'chatModelProvider': 'OpenAI Custom',
+              'chatModelId': 'gpt-4o',
+            },
+          ],
+        );
+        final retiredChat = await chatService.createConversation(
+          title: 'Retired',
+        );
+        await chatService.setConversationModel(
+          retiredChat.id,
+          providerKey: 'KelivoIN',
+          modelId: 'qwen-coder',
+        );
+        final keptChat = await chatService.createConversation(title: 'Keep');
+        await chatService.setConversationModel(
+          keptChat.id,
+          providerKey: 'OpenAI Custom',
+          modelId: 'gpt-4o',
+        );
+        final draft = await chatService.createDraftConversation(
+          title: 'Unsent',
+        );
+        await chatService.setConversationModel(
+          draft.id,
+          providerKey: 'KelivoIN',
+          modelId: 'qwen-coder',
+        );
+        final image = await File(
+          '${tempDir.path}/kept.png',
+        ).writeAsBytes([1, 2, 3]);
+        final document = await File(
+          '${tempDir.path}/kept.txt',
+        ).writeAsString('保留 attachment');
+        final reply = await chatService.addMessage(
+          conversationId: retiredChat.id,
+          role: 'assistant',
+          providerId: 'KelivoIN',
+          modelId: 'qwen-coder',
+          parts: [
+            const TextPart('Keep this reply'),
+            ImagePart(uri: image.path),
+            FilePart(uri: document.path, name: 'kept.txt'),
+          ],
+        );
+        final keptReply = await chatService.addMessage(
+          conversationId: keptChat.id,
+          role: 'assistant',
+          content: 'Custom provider reply',
+        );
+        final repository = chatService.chatRepositoryOrNull!;
+        final unopened = Conversation(
+          id: 'unopened',
+          title: 'Durable only',
+          chatModelProvider: 'KelivoIN',
+          chatModelId: 'mistral',
+          messageIds: ['unopened-reply'],
+        );
+        await repository.putMigrationBatch(
+          conversations: [unopened],
+          messages: [
+            (
+              message: ChatMessage(
+                id: 'unopened-reply',
+                role: 'assistant',
+                content: 'Unopened history',
+                timestamp: DateTime.utc(2026, 12, 21),
+                conversationId: unopened.id,
+              ),
+              messageOrder: 0,
+            ),
+          ],
+          toolEventsByMessageId: const {},
+          geminiSignaturesByMessageId: const {},
+        );
+        expect(chatService.getConversation(unopened.id), isNull);
+        await repository.favorites.add(reply.id);
+        await repository.favorites.add('unopened-reply');
+        final messageIds = [reply.id, keptReply.id, 'unopened-reply'];
+        Future<Map<String, Object>> contentSnapshot(ChatService service) async {
+          final repo = service.chatRepositoryOrNull!;
+          final messages = await repo.getMessagesByIds(messageIds);
+          return {
+            'conversations': await repo.getConversationCount(),
+            'messages': await repo.getTotalMessageCount(),
+            'attachments': messages
+                .expand((m) => m.parts)
+                .where((part) => part is ImagePart || part is FilePart)
+                .length,
+            'parts': [
+              for (final message in messages)
+                [
+                  message.id,
+                  message.role,
+                  message.providerId,
+                  message.modelId,
+                  for (final part in message.parts)
+                    [part.kind, part.encodePayload()],
+                ],
+            ],
+            'favorites': [
+              for (final favorite in await repo.favorites.page())
+                [favorite.messageId, favorite.conversationId],
+            ],
+            'image': await image.readAsBytes(),
+            'document': await document.readAsBytes(),
+          };
+        }
 
-      expect(assistants.assistants[0].chatModelProvider, isNull);
-      expect(assistants.assistants[0].chatModelId, isNull);
-      expect(assistants.assistants[1].chatModelId, 'gpt-4o');
-      expect(chatService.getConversation(retiredChat.id)!.chatModelId, isNull);
-      expect(chatService.getConversation(keptChat.id)!.chatModelId, 'gpt-4o');
-      expect(settings.getProviderConfig('KelivoIN').models, contains('auto'));
+        final before = await contentSnapshot(chatService);
+        expect(before['conversations'], 3);
+        expect(before['messages'], 3);
+        expect(before['attachments'], 2);
+        expect(before['favorites'], hasLength(2));
 
-      final reloadedSession = await harness.open();
-      final reloadedAssistants = AssistantProvider(
-        preferences: reloadedSession.preferences,
-      );
-      await reloadedAssistants.loaded;
-      expect(reloadedAssistants.assistants[0].chatModelProvider, isNull);
-      expect(reloadedAssistants.assistants[0].chatModelId, isNull);
-      expect(reloadedAssistants.assistants[1].chatModelId, 'gpt-4o');
-      final reloadedChat = createService();
-      await reloadedChat.init();
-      expect(reloadedChat.getConversation(retiredChat.id)!.chatModelId, isNull);
-      expect(reloadedChat.getConversation(keptChat.id)!.chatModelId, 'gpt-4o');
-    },
-  );
+        final retired = ProviderConfig.defaultsFor('KelivoIN').copyWith(
+          id: 'retired-config-id',
+          baseUrl: 'https://retired.example/v1',
+          apiKey: 'retired-key',
+          models: ['mistral', 'qwen-coder'],
+        );
+        final metadataConfigs = [
+          ProviderConfig.defaultsFor('KelivoIN'),
+          ProviderConfig.defaultsFor('DeepSeek'),
+          ProviderConfig.defaultsFor('OpenAI Custom'),
+          if (hasConfig) retired,
+        ];
+        final cache = ModelListMetadataCache.instance;
+        for (final config in metadataConfigs) {
+          await cache.clearProvider(config.id);
+          final replace = await cache.startRefresh(config);
+          await replace([
+            (id: 'cached', json: {'context_length': 4096}),
+          ]);
+          expect(cache.lookup(config, 'cached')?.contextWindow, 4096);
+        }
+        if (hasConfig) {
+          await session.preferences.setString(
+            'provider_configs_v1',
+            jsonEncode({'KelivoIN': retired.toJson()}),
+          );
+        }
+        final settings = SettingsProvider(
+          session.preferences,
+          onProviderModelsRetired: assistants.clearModelSelectionsForProvider,
+        );
+        var activeSettings = settings;
+        var activeAssistants = assistants;
+        var activeSession = session;
+        var activeChat = chatService;
+        addTearDown(() {
+          activeSettings.dispose();
+          activeAssistants.dispose();
+        });
+        await settings.loaded;
+
+        expect(assistants.assistants[0].chatModelProvider, isNull);
+        expect(assistants.assistants[0].chatModelId, isNull);
+        expect(assistants.assistants[1].chatModelId, 'gpt-4o');
+        expect(
+          chatService.getConversation(retiredChat.id)!.chatModelId,
+          isNull,
+        );
+        expect(chatService.getConversation(keptChat.id)!.chatModelId, 'gpt-4o');
+        expect(chatService.getConversation(draft.id), same(draft));
+        expect(draft.chatModelProvider, isNull);
+        expect(draft.chatModelId, isNull);
+        expect(draft.title, 'Unsent');
+        expect(
+          (await repository.getConversation(unopened.id))!.chatModelId,
+          isNull,
+        );
+        expect(settings.providerConfigs, isNot(contains('KelivoIN')));
+        expect(await contentSnapshot(chatService), before);
+        for (var reload = 0; reload < 2; reload++) {
+          activeSettings.dispose();
+          activeAssistants.dispose();
+          await activeChat.close();
+          services.remove(activeChat);
+          await activeSession.close();
+          activeSession = await harness.open();
+          activeChat = createService();
+          await activeChat.init();
+          activeAssistants = AssistantProvider(
+            preferences: activeSession.preferences,
+            chatService: activeChat,
+          );
+          await activeAssistants.loaded;
+          activeSettings = SettingsProvider(
+            activeSession.preferences,
+            onProviderModelsRetired:
+                activeAssistants.clearModelSelectionsForProvider,
+          );
+          await activeSettings.loaded;
+          expect(activeAssistants.assistants, hasLength(2));
+          expect(activeAssistants.assistants[0].chatModelProvider, isNull);
+          expect(activeAssistants.assistants[0].chatModelId, isNull);
+          expect(
+            activeAssistants.assistants[1].chatModelProvider,
+            'OpenAI Custom',
+          );
+          expect(activeAssistants.assistants[1].chatModelId, 'gpt-4o');
+          expect(
+            activeChat.getConversation(retiredChat.id)!.chatModelId,
+            isNull,
+          );
+          expect(activeChat.getConversation(unopened.id)!.chatModelId, isNull);
+          expect(
+            activeChat.getConversation(keptChat.id)!.chatModelId,
+            'gpt-4o',
+          );
+          expect(await contentSnapshot(activeChat), before);
+          for (final config in metadataConfigs) {
+            expect(
+              cache.lookup(config, 'cached')?.contextWindow,
+              config.id == 'OpenAI Custom' ? 4096 : isNull,
+              reason: config.id,
+            );
+          }
+          final persisted = await SharedPreferences.getInstance();
+          final savedMetadata =
+              jsonDecode(
+                    persisted.getString(
+                      BusinessKeyRegistry.modelListMetadataCacheKey,
+                    )!,
+                  )
+                  as Map;
+          expect(savedMetadata.keys.toSet(), {'OpenAI Custom'});
+          final coldCache = ModelListMetadataCache();
+          await coldCache.ensureLoaded();
+          for (final config in metadataConfigs) {
+            expect(
+              coldCache.lookup(config, 'cached')?.contextWindow,
+              config.id == 'OpenAI Custom' ? 4096 : isNull,
+              reason: config.id,
+            );
+          }
+          coldCache.dispose();
+        }
+      },
+    );
+  }
 
   test(
     'disabling one model clears only its assistant and conversation bindings',

@@ -12,11 +12,6 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/utils/save_file_picker.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
-import 'package:Kelivo/utils/platform_utils.dart';
-import 'package:Kelivo/utils/windows_explorer.dart';
-
-bool get canRevealPreviewFileInFileManager =>
-    !kIsWeb && PlatformUtils.isDesktopTarget;
 
 HttpServer? _previewBrowserServer;
 Timer? _previewBrowserServerTtl;
@@ -90,66 +85,6 @@ Future<void> openPreviewFileExternally(BuildContext context, File file) async {
     showAppSnackBar(
       context,
       message: l10n.chatMessageWidgetOpenFileError(e.toString()),
-      type: NotificationType.error,
-    );
-  }
-}
-
-Future<void> revealPreviewFileInFileManager(
-  BuildContext context,
-  File file,
-) async {
-  final l10n = AppLocalizations.of(context)!;
-  if (kIsWeb) {
-    showAppSnackBar(
-      context,
-      message: l10n.workspacePreviewRevealFailed,
-      type: NotificationType.error,
-    );
-    return;
-  }
-  try {
-    final hostPath = file.absolute.path;
-    if (Platform.isMacOS) {
-      final result = await Process.run('open', <String>['-R', hostPath]);
-      if (result.exitCode != 0) {
-        throw ProcessException(
-          'open',
-          <String>['-R', hostPath],
-          result.stderr.toString(),
-          result.exitCode,
-        );
-      }
-      return;
-    }
-    if (Platform.isLinux) {
-      final dir = p.dirname(hostPath);
-      final result = await Process.run('xdg-open', <String>[dir]);
-      if (result.exitCode != 0) {
-        throw ProcessException(
-          'xdg-open',
-          <String>[dir],
-          result.stderr.toString(),
-          result.exitCode,
-        );
-      }
-      return;
-    }
-    if (Platform.isWindows) {
-      // Explorer can return a nonzero exit code even when reveal succeeds.
-      await Process.start(
-        'explorer',
-        windowsExplorerArguments(hostPath, isDirectory: false),
-        mode: ProcessStartMode.detached,
-      );
-      return;
-    }
-    throw UnsupportedError('Reveal is only supported on desktop');
-  } catch (e) {
-    if (!context.mounted) return;
-    showAppSnackBar(
-      context,
-      message: l10n.workspacePreviewRevealFailed,
       type: NotificationType.error,
     );
   }
@@ -281,16 +216,6 @@ String _mimeForPreviewPath(String path) {
     default:
       return 'application/octet-stream';
   }
-}
-
-String revealInFileManagerLabel(AppLocalizations l10n) {
-  if (!kIsWeb && Platform.isMacOS) {
-    return l10n.workspacePreviewRevealInFinder;
-  }
-  if (!kIsWeb && Platform.isWindows) {
-    return l10n.workspacePreviewRevealInExplorer;
-  }
-  return l10n.workspacePreviewRevealInFileManager;
 }
 
 Rect shareAnchorRect(BuildContext context) {

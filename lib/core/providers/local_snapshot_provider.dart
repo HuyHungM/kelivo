@@ -67,12 +67,20 @@ class LocalSnapshotProvider extends ChangeNotifier {
   List<LocalCopy> _copies = const <LocalCopy>[];
   bool _loading = false;
   bool _working = false;
+  int _holders = 0;
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   LocalSnapshotSettings get settings => _settings;
   LocalSnapshotState get state => _state;
   List<LocalCopy> get copies => _copies;
   bool get loading => _loading;
-  bool get working => _working || _service.running;
+  bool get working => _working || _holders != 0 || _service.running;
   LocalSnapshotService get service => _service;
 
   int get totalBytes => _copies.fold<int>(0, (sum, copy) => sum + copy.bytes);
@@ -82,7 +90,7 @@ class LocalSnapshotProvider extends ChangeNotifier {
 
   Future<void> refresh() async {
     _loading = true;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
     try {
       _settings = _preferences.readSettings();
       _state = _preferences.readState();
@@ -91,25 +99,25 @@ class LocalSnapshotProvider extends ChangeNotifier {
       _copies = const <LocalCopy>[];
     } finally {
       _loading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   /// Re-reads the recorded outcome without relisting the directory.
   void refreshState() {
     _state = _preferences.readState();
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> updateSettings(LocalSnapshotSettings next) async {
     _settings = next;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
     await _preferences.writeSettings(next);
     _settings = _preferences.readSettings();
     // A tighter policy should take effect now rather than at the next copy,
     // but only ever through the same rules the schedule uses.
     try {
-      await _service.pruneNow();
+      if (!working) await _whileWorking(() => _service.pruneNow());
     } catch (_) {}
     await refresh();
   }
@@ -125,35 +133,34 @@ class LocalSnapshotProvider extends ChangeNotifier {
     LocalSnapshotOrigin origin = LocalSnapshotOrigin.manual,
     bool pinned = false,
     bool prune = true,
-  }) async {
-    _working = true;
-    notifyListeners();
-    try {
-      final entry = await _service.take(
-        origin: origin,
-        pinned: pinned,
-        onProgress: onProgress,
-        cancelToken: cancelToken,
-      );
-      if (prune) await _service.pruneNow();
-      return entry;
-    } on BackupCancelledException {
-      // The user stopped it; nothing failed.
-      rethrow;
-    } catch (error) {
-      // Recorded as well as rethrown. A copy the user sent to the background
-      // has no dialog left to fail into, so without this a manual copy could
-      // fail and leave no trace anywhere at all.
-      await _preferences.recordFailure(
-        at: DateTime.now().toUtc(),
-        message: error.toString(),
-        previousStreak: _preferences.readState().failureStreak,
-      );
-      rethrow;
-    } finally {
-      _working = false;
-      await refresh();
-    }
+  }) {
+    return _whileWorking(() async {
+      try {
+        final entry = await _service.take(
+          origin: origin,
+          pinned: pinned,
+          onProgress: onProgress,
+          cancelToken: cancelToken,
+        );
+        if (prune) await _service.pruneNow();
+        return entry;
+      } on BackupCancelledException {
+        // The user stopped it; nothing failed.
+        rethrow;
+      } catch (error) {
+        // Recorded as well as rethrown. A copy the user sent to the background
+        // has no dialog left to fail into, so without this a manual copy could
+        // fail and leave no trace anywhere at all.
+        await _preferences.recordFailure(
+          at: DateTime.now().toUtc(),
+          message: error.toString(),
+          previousStreak: _preferences.readState().failureStreak,
+        );
+        rethrow;
+      } finally {
+        await refresh();
+      }
+    });
   }
 
   Future<LocalCopyPreview> openPreview(
@@ -203,15 +210,15 @@ class LocalSnapshotProvider extends ChangeNotifier {
     // user reaches for deliberately. The service cannot see this state -- its
     // busy check is injected and would have to reach back into this provider
     // -- so the guard belongs here, at the one place that starts a run.
-    if (_working) {
+    if (working) {
       return const LocalSnapshotSkipped(LocalSnapshotSkipReason.busy);
     }
-    final result = await _service.runIfDue();
+    final result = await _whileWorking(() => _service.runIfDue());
     _state = _preferences.readState();
     if (result is LocalSnapshotCreated) {
       await refresh();
     } else {
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
     return result;
   }
@@ -228,9 +235,7 @@ class LocalSnapshotProvider extends ChangeNotifier {
     BackupCancelToken? cancelToken,
   }) async {
     if (copy.isArchive) return (file: copy.file, temporary: false);
-    _working = true;
-    notifyListeners();
-    try {
+    return _whileWorking(() async {
       final archive = await _dataSync.prepareBackupFileFromDatabase(
         copy.file,
         allowForwardCompatible: allowForwardCompatible,
@@ -238,10 +243,7 @@ class LocalSnapshotProvider extends ChangeNotifier {
         cancelToken: cancelToken,
       );
       return (file: archive, temporary: true);
-    } finally {
-      _working = false;
-      notifyListeners();
-    }
+    });
   }
 
   /// Marks the provider busy for as long as [action] is reading a copy.
@@ -250,13 +252,28 @@ class LocalSnapshotProvider extends ChangeNotifier {
   /// system file picker -- has to hold this, or the schedule may delete the
   /// file out from under it between two opens.
   Future<T> whileHoldingCopies<T>(Future<T> Function() action) async {
+    if (_working || _service.running) {
+      throw StateError('local_snapshot_running');
+    }
+    _holders++;
+    if (!_disposed) notifyListeners();
+    try {
+      return await action();
+    } finally {
+      _holders--;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<T> _whileWorking<T>(Future<T> Function() action) async {
+    if (working) throw StateError('local_snapshot_running');
     _working = true;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
     try {
       return await action();
     } finally {
       _working = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -267,7 +284,7 @@ class LocalSnapshotProvider extends ChangeNotifier {
 
   Future<void> delete(LocalCopy copy) async {
     if (working) throw StateError('local_snapshot_running');
-    await whileHoldingCopies(() async {
+    await _whileWorking(() async {
       await _catalog.delete(copy);
       await refresh();
     });

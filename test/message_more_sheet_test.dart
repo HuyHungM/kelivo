@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'support/business_test_harness.dart';
 import 'package:provider/provider.dart';
@@ -77,25 +76,12 @@ Future<void> _openMoreSheet(
 }
 
 void main() {
-  final platforms = TargetPlatformVariant({
-    TargetPlatform.android,
-    TargetPlatform.iOS,
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-    TargetPlatform.linux,
-  });
+  final platforms = TargetPlatformVariant.only(TargetPlatform.android);
   testWidgets(
     'compact message menu keeps every action with accessible click targets',
     (tester) async {
-      final desktop = {
-        TargetPlatform.macOS,
-        TargetPlatform.windows,
-        TargetPlatform.linux,
-      }.contains(defaultTargetPlatform);
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = desktop
-          ? const Size(1000, 800)
-          : const Size(390, 844);
+      tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.reset);
       MessageMoreAction? selected;
       await _openMoreSheet(
@@ -114,14 +100,10 @@ void main() {
         for (final element in rows.evaluate())
           tester.getRect(find.byWidget(element.widget)),
       ];
-      expect(
-        bounds.last.bottom - bounds.first.top,
-        lessThanOrEqualTo(desktop ? 330 : 400),
-      );
+      expect(bounds.last.bottom - bounds.first.top, lessThanOrEqualTo(400));
       for (final rect in bounds) {
-        expect(rect.height, greaterThanOrEqualTo(desktop ? 36 : 44));
+        expect(rect.height, greaterThanOrEqualTo(44));
       }
-      if (desktop) expect(bounds.first.width, lessThan(320));
       await tester.tap(find.text(l10n.messageMoreSheetDelete));
       await tester.pumpAndSettle();
       expect(selected, MessageMoreAction.deleteCurrentVersion);
@@ -188,65 +170,47 @@ void main() {
   }, variant: platforms);
 
   for (final pinned in [false, true]) {
-    testWidgets(
-      'context start menu action: pinned=$pinned',
-      (tester) async {
-        tester.view.physicalSize = const Size(1200, 1400);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        MessageMoreAction? selected;
-        await _openMoreSheet(
-          tester,
-          hasMultipleVersions: false,
-          canSetContextStart: true,
-          isContextStart: pinned,
-          onSelected: (action) => selected = action,
-        );
-        final label = pinned
-            ? 'Cancel fixed context start'
-            : 'Start context here';
-        await tester.tap(find.text(label));
-        await tester.pumpAndSettle();
-        expect(
-          selected,
-          pinned
-              ? MessageMoreAction.cancelContextStart
-              : MessageMoreAction.setContextStart,
-        );
-      },
-      variant: TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.iOS,
-        TargetPlatform.macOS,
-        TargetPlatform.windows,
-        TargetPlatform.linux,
-      }),
-    );
-  }
-
-  testWidgets(
-    'one menu entry selects messages for every batch action',
-    (tester) async {
+    testWidgets('context start menu action: pinned=$pinned', (tester) async {
+      tester.view.physicalSize = const Size(1200, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       MessageMoreAction? selected;
       await _openMoreSheet(
         tester,
         hasMultipleVersions: false,
+        canSetContextStart: true,
+        isContextStart: pinned,
         onSelected: (action) => selected = action,
       );
-      expect(find.text('Share'), findsNothing);
-      expect(find.text('Select Messages'), findsOneWidget);
-      await tester.tap(find.text('Select Messages'));
+      final label = pinned
+          ? 'Cancel fixed context start'
+          : 'Start context here';
+      await tester.tap(find.text(label));
       await tester.pumpAndSettle();
-      expect(selected, MessageMoreAction.selectMessages);
-    },
-    variant: TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.iOS,
-      TargetPlatform.macOS,
-      TargetPlatform.windows,
-      TargetPlatform.linux,
-    }),
-  );
+      expect(
+        selected,
+        pinned
+            ? MessageMoreAction.cancelContextStart
+            : MessageMoreAction.setContextStart,
+      );
+    }, variant: platforms);
+  }
+
+  testWidgets('one menu entry selects messages for every batch action', (
+    tester,
+  ) async {
+    MessageMoreAction? selected;
+    await _openMoreSheet(
+      tester,
+      hasMultipleVersions: false,
+      onSelected: (action) => selected = action,
+    );
+    expect(find.text('Share'), findsNothing);
+    expect(find.text('Select Messages'), findsOneWidget);
+    await tester.tap(find.text('Select Messages'));
+    await tester.pumpAndSettle();
+    expect(selected, MessageMoreAction.selectMessages);
+  }, variant: platforms);
 
   testWidgets('多版本消息可选择删除其他版本', (tester) async {
     MessageMoreAction? selected;

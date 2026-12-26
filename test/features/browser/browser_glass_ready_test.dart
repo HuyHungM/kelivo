@@ -1,6 +1,5 @@
 import 'package:Kelivo/features/browser/models/browser_models.dart';
 import 'package:Kelivo/features/browser/widgets/browser_glass.dart';
-import 'package:Kelivo/features/browser/widgets/native_browser_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -124,7 +123,6 @@ void main() {
     await tester.pumpWidget(scene(opacity: 0, onReady: () => calls++));
     await tester.pump();
     expect(calls, 1);
-    expect(find.byType(NativeBrowserGlass), findsNothing);
     expect(find.byType(BackdropFilter), findsNothing);
     expect(find.byType(Opacity), findsOneWidget);
   });
@@ -207,7 +205,6 @@ void main() {
     expect(coverAlpha(tester), 1);
     await tester.pump(const Duration(milliseconds: 1));
     expect(find.byType(BackdropFilter), findsNothing);
-    expect(find.byType(NativeBrowserGlass), findsNothing);
     expect(contentKey.currentContext, same(content));
     expect(tester.takeException(), isNull);
   });

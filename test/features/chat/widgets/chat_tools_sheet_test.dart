@@ -20,7 +20,6 @@ import 'package:Kelivo/core/services/sandbox/environment_manager.dart';
 import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 import 'package:Kelivo/features/chat/widgets/chat_tools_sheet.dart';
 import 'package:Kelivo/features/provider/pages/providers_page.dart';
-import 'package:Kelivo/desktop/tools_popover.dart';
 import 'package:Kelivo/features/home/services/local_tool_labels.dart';
 import 'package:Kelivo/features/home/services/local_tools_service.dart';
 import 'package:Kelivo/features/workspace/widgets/workspace_section.dart';
@@ -202,14 +201,13 @@ void main() {
     WidgetTester tester, {
     List<McpServerConfig> servers = const [],
     Conversation? conversation,
-    bool desktop = false,
+    Size? size,
   }) async {
     mcp.fakeServers = servers;
-    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.physicalSize = size ?? const Size(800, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final anchor = GlobalKey();
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -232,236 +230,172 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: AppSnackBarOverlay(
             child: Scaffold(
-              body: desktop
-                  ? Builder(
-                      builder: (context) => Align(
-                        alignment: Alignment.bottomCenter,
-                        child: SizedBox(
-                          key: anchor,
-                          width: 400,
-                          height: 44,
-                          child: TextButton(
-                            onPressed: () => showDesktopToolsPopover(
-                              context,
-                              anchorKey: anchor,
-                              assistantId: assistantId,
-                              conversationId: conversation?.id,
-                              supportsModelTools: true,
-                            ),
-                            child: const Text('Open tools'),
-                          ),
-                        ),
-                      ),
-                    )
-                  : ChatToolsSheet(
-                      assistantId: assistantId,
-                      conversationId: conversation?.id,
-                    ),
+              body: ChatToolsSheet(
+                assistantId: assistantId,
+                conversationId: conversation?.id,
+              ),
             ),
           ),
         ),
       ),
     );
-    if (desktop) await tester.tap(find.text('Open tools'));
     await tester.pump();
     return AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
   }
 
-  for (final desktop in [false, true]) {
-    testWidgets(
-      'the conversation shows its own MCP tool count and on-demand state, desktop=$desktop',
-      (tester) async {
-        await tester.runAsync(
-          () => uiPreferences.setStringList(
-            'display_chat_tools_expanded_groups_v1',
-            ['mcp'],
-          ),
-        );
-        final shared = _server('shared', 'Workspace service').copyWith(
-          transport: McpTransportType.stdio,
-          followConversationWorkspace: true,
-        );
-        mcp.workspaceCatalogs[(serverId: shared.id, workspaceId: 'A')] = [
-          shared.tools.first,
-        ];
-        final conversation = Conversation(
-          title: 'Target',
-          assistantId: assistantId,
-          extras: const WorkspaceBinding(workspaceId: 'A').applyTo({}),
-        );
-        final l10n = await pumpSheet(
-          tester,
-          desktop: desktop,
-          conversation: conversation,
-          servers: [shared],
-        );
-        final row = find.byKey(
-          desktop
-              ? const ValueKey('desktop-tools-mcp-shared')
-              : ChatToolsSheet.mcpServerKey('shared'),
-        );
-        if (desktop) await tester.scrollUntilVisible(row, 250);
-        await tester.pumpAndSettle();
-        expect(
-          find.descendant(of: row, matching: find.text('1/1')),
-          findsOneWidget,
-        );
-        final chat = tester.element(find.byType(Scaffold)).read<ChatService>();
-        await chat.updateConversationExtras(
-          conversation.id,
-          const WorkspaceBinding(workspaceId: 'B').applyTo,
-        );
-        await tester.pumpAndSettle();
-        expect(
-          find.descendant(of: row, matching: find.text(l10n.mcpStatusOnDemand)),
-          findsOneWidget,
-        );
-      },
-    );
-    testWidgets(
-      'app control opt-in can be cancelled and is shown once, desktop=$desktop',
-      (tester) async {
-        final l = await pumpSheet(tester, desktop: desktop);
-        if (!desktop) {
-          await tester.tap(find.text(l.assistantEditPageLocalToolsTab));
-        }
-        await tester.pumpAndSettle();
-        final title = find.text(l.appControlTitle);
-        Future<void> tapControl({bool reopen = false}) async {
-          if (desktop && reopen) {
-            await tester.tap(find.text('Open tools'));
-            await tester.pumpAndSettle();
-          }
-          await tester.scrollUntilVisible(
-            title,
-            180,
-            scrollable: find.byType(Scrollable).first,
-          );
-          await tester.pumpAndSettle();
-          await tester.tap(title);
-          await tester.pumpAndSettle();
-        }
-
-        await tapControl();
-        expect(find.text(l.appControlEnableTitle), findsOneWidget);
-        for (final label in [l.homePageCancel, l.appControlEnableAction]) {
-          final press = find.ancestor(
-            of: find.text(label),
-            matching: find.byType(IosCardPress),
-          );
-          expect(tester.widget<IosCardPress>(press).focusable, isTrue);
-          expect(
-            find.descendant(of: press, matching: find.byType(InkWell)),
-            findsNothing,
-          );
-        }
-        await tester.tap(find.text(l.homePageCancel));
-        await tester.pumpAndSettle();
-        expect(
-          assistants.getById(assistantId)!.localToolIds,
-          isNot(contains('kelivo')),
-        );
-        await tapControl(reopen: true);
-        await tester.tap(find.text(l.appControlEnableAction));
-        await tester.pumpAndSettle();
-        expect(
-          assistants.getById(assistantId)!.localToolIds,
-          contains('kelivo'),
-        );
-        await tapControl(reopen: true);
-        await tapControl();
-        expect(find.text(l.appControlEnableTitle), findsNothing);
-      },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.android,
-      ),
-    );
-    testWidgets('local tools omit the image recall switch, desktop=$desktop', (
-      tester,
-    ) async {
+  testWidgets(
+    'the conversation shows its own MCP tool count and on-demand state',
+    (tester) async {
+      await tester.runAsync(
+        () => uiPreferences.setStringList(
+          'display_chat_tools_expanded_groups_v1',
+          ['mcp'],
+        ),
+      );
+      final shared = _server('shared', 'Workspace service').copyWith(
+        transport: McpTransportType.stdio,
+        followConversationWorkspace: true,
+      );
+      mcp.workspaceCatalogs[(serverId: shared.id, workspaceId: 'A')] = [
+        shared.tools.first,
+      ];
+      final conversation = Conversation(
+        title: 'Target',
+        assistantId: assistantId,
+        extras: const WorkspaceBinding(workspaceId: 'A').applyTo({}),
+      );
       final l10n = await pumpSheet(
         tester,
-        conversation: Conversation(id: 'images', title: 'Images'),
-        desktop: desktop,
+        conversation: conversation,
+        servers: [shared],
       );
-      if (!desktop) {
-        await tester.tap(find.text(l10n.assistantEditPageLocalToolsTab));
-      }
+      final row = find.byKey(ChatToolsSheet.mcpServerKey('shared'));
       await tester.pumpAndSettle();
-      final lastTool = localToolTitle(l10n, availableLocalToolIds().last);
+      expect(
+        find.descendant(of: row, matching: find.text('1/1')),
+        findsOneWidget,
+      );
+      final chat = tester.element(find.byType(Scaffold)).read<ChatService>();
+      await chat.updateConversationExtras(
+        conversation.id,
+        const WorkspaceBinding(workspaceId: 'B').applyTo,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: row, matching: find.text(l10n.mcpStatusOnDemand)),
+        findsOneWidget,
+      );
+    },
+  );
+  testWidgets('app control opt-in can be cancelled and is shown once', (
+    tester,
+  ) async {
+    final l = await pumpSheet(tester);
+    await tester.tap(find.text(l.assistantEditPageLocalToolsTab));
+    await tester.pumpAndSettle();
+    final title = find.text(l.appControlTitle);
+    Future<void> tapControl({bool reopen = false}) async {
       await tester.scrollUntilVisible(
-        find.text(lastTool),
-        250,
+        title,
+        180,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text(l10n.workspaceToolTitleViewImage), findsNothing);
-      expect(find.text(l10n.imageContextAllowRecall), findsNothing);
-    });
+      await tester.pumpAndSettle();
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+    }
 
-    testWidgets(
-      desktop
-          ? 'desktop tools popover omits workspace controls'
-          : 'keyboard folds workspace and announces state on mobile',
-      (tester) async {
-        final semantics = tester.ensureSemantics();
-        await tester.runAsync(
-          () => uiPreferences.setStringList(
-            'display_chat_tools_expanded_groups_v1',
-            ['mcp', if (desktop) 'workspace'],
-          ),
-        );
-        final l10n = await pumpSheet(tester, desktop: desktop);
-        await tester.pumpAndSettle();
-        final title = find.text(l10n.workspacesTitle);
-        if (desktop) {
-          final position = tester
-              .state<ScrollableState>(find.byType(Scrollable).first)
-              .position;
-          position.jumpTo(position.maxScrollExtent);
-          await tester.pumpAndSettle();
-          expect(title, findsNothing);
-          expect(find.byType(WorkspaceSection), findsNothing);
-          expect(tester.takeException(), isNull);
-          semantics.dispose();
-          return;
-        }
-        await tester.scrollUntilVisible(
-          title,
-          250,
-          scrollable: find.byType(Scrollable).first,
-        );
-        final header = find.ancestor(
-          of: title,
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is Semantics && widget.properties.expanded != null,
-          ),
-        );
-        expect(
-          tester.getSemantics(header).flagsCollection.isExpanded,
-          Tristate.isFalse,
-        );
-        Focus.of(tester.element(title)).requestFocus();
-        await tester.pump();
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.pumpAndSettle();
-        expect(
-          tester.getSemantics(header).flagsCollection.isExpanded,
-          Tristate.isTrue,
-        );
-        expect(find.byType(WorkspaceSection), findsOneWidget);
-        await tester.sendKeyEvent(LogicalKeyboardKey.space);
-        await tester.pumpAndSettle();
-        expect(
-          tester.getSemantics(header).flagsCollection.isExpanded,
-          Tristate.isFalse,
-        );
-        expect(find.byType(WorkspaceSection), findsNothing);
-        expect(tester.takeException(), isNull);
-        semantics.dispose();
-      },
+    await tapControl();
+    expect(find.text(l.appControlEnableTitle), findsOneWidget);
+    for (final label in [l.homePageCancel, l.appControlEnableAction]) {
+      final press = find.ancestor(
+        of: find.text(label),
+        matching: find.byType(IosCardPress),
+      );
+      expect(tester.widget<IosCardPress>(press).focusable, isTrue);
+      expect(
+        find.descendant(of: press, matching: find.byType(InkWell)),
+        findsNothing,
+      );
+    }
+    await tester.tap(find.text(l.homePageCancel));
+    await tester.pumpAndSettle();
+    expect(
+      assistants.getById(assistantId)!.localToolIds,
+      isNot(contains('kelivo')),
     );
-  }
+    await tapControl(reopen: true);
+    await tester.tap(find.text(l.appControlEnableAction));
+    await tester.pumpAndSettle();
+    expect(assistants.getById(assistantId)!.localToolIds, contains('kelivo'));
+    await tapControl(reopen: true);
+    await tapControl();
+    expect(find.text(l.appControlEnableTitle), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  testWidgets('local tools omit the image recall switch', (tester) async {
+    final l10n = await pumpSheet(
+      tester,
+      conversation: Conversation(id: 'images', title: 'Images'),
+    );
+    await tester.tap(find.text(l10n.assistantEditPageLocalToolsTab));
+    await tester.pumpAndSettle();
+    final lastTool = localToolTitle(l10n, availableLocalToolIds().last);
+    await tester.scrollUntilVisible(
+      find.text(lastTool),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text(l10n.workspaceToolTitleViewImage), findsNothing);
+    expect(find.text(l10n.imageContextAllowRecall), findsNothing);
+  });
+
+  testWidgets('keyboard folds workspace and announces state on mobile', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.runAsync(
+      () => uiPreferences.setStringList(
+        'display_chat_tools_expanded_groups_v1',
+        ['mcp'],
+      ),
+    );
+    final l10n = await pumpSheet(tester);
+    await tester.pumpAndSettle();
+    final title = find.text(l10n.workspacesTitle);
+    await tester.scrollUntilVisible(
+      title,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final header = find.ancestor(
+      of: title,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.expanded != null,
+      ),
+    );
+    expect(
+      tester.getSemantics(header).flagsCollection.isExpanded,
+      Tristate.isFalse,
+    );
+    Focus.of(tester.element(title)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(header).flagsCollection.isExpanded,
+      Tristate.isTrue,
+    );
+    expect(find.byType(WorkspaceSection), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(header).flagsCollection.isExpanded,
+      Tristate.isFalse,
+    );
+    expect(find.byType(WorkspaceSection), findsNothing);
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     testWidgets(
@@ -504,75 +438,61 @@ void main() {
     );
   }
 
-  for (final desktop in [false, true]) {
-    testWidgets(
-      'image tool requires choosing a default before enabling, desktop=$desktop',
-      (tester) async {
-        const hapticChannel = MethodChannel('haptic_feedback');
-        final messenger = tester.binding.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(hapticChannel, (_) async => null);
-        addTearDown(
-          () => messenger.setMockMethodCallHandler(hapticChannel, null),
-        );
-        const model = 'gpt-image-2';
-        final provider = ProviderConfig(
-          id: 'images-test',
-          name: 'Test image provider',
-          enabled: true,
-          apiKey: 'fixture',
-          baseUrl: 'https://images.example.test/v1',
-          models: const [model],
-        );
-        await tester.runAsync(
-          () => settings.setProviderConfig(provider.id, provider),
-        );
-        final l10n = await pumpSheet(tester, desktop: desktop);
-        if (!desktop) {
-          await tester.tap(find.text(l10n.assistantEditPageLocalToolsTab));
-        }
-        await tester.pumpAndSettle();
-        final configure = find.text(l10n.creationSelectDefaultImage);
-        expect(configure, findsOneWidget);
-        await tester.tap(configure);
-        await tester.pumpAndSettle();
-        expect(find.text(model), findsOneWidget);
-        expect(
-          assistants.getById(assistantId)!.localToolIds,
-          isNot(contains(LocalToolNames.generateImage)),
-        );
-        Navigator.of(tester.element(find.text(model))).pop();
-        await tester.pumpAndSettle();
-        expect(settings.creationModel(CreationModelSlot.image), isNull);
-        expect(
-          assistants.getById(assistantId)!.localToolIds,
-          isNot(contains(LocalToolNames.generateImage)),
-        );
-        if (desktop) {
-          await tester.tap(find.text('Open tools'));
-          await tester.pumpAndSettle();
-        }
-        await tester.tap(configure);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(model));
-        await tester.pumpAndSettle();
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 100)),
-        );
-        await tester.pumpAndSettle();
-        expect(settings.creationModel(CreationModelSlot.image), (
-          providerKey: provider.id,
-          modelId: model,
-        ));
-        expect(
-          assistants.getById(assistantId)!.localToolIds,
-          contains(LocalToolNames.generateImage),
-        );
-      },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
-      ),
+  testWidgets('image tool requires choosing a default before enabling', (
+    tester,
+  ) async {
+    const hapticChannel = MethodChannel('haptic_feedback');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(hapticChannel, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(hapticChannel, null));
+    const model = 'gpt-image-2';
+    final provider = ProviderConfig(
+      id: 'images-test',
+      name: 'Test image provider',
+      enabled: true,
+      apiKey: 'fixture',
+      baseUrl: 'https://images.example.test/v1',
+      models: const [model],
     );
-  }
+    await tester.runAsync(
+      () => settings.setProviderConfig(provider.id, provider),
+    );
+    final l10n = await pumpSheet(tester);
+    await tester.tap(find.text(l10n.assistantEditPageLocalToolsTab));
+    await tester.pumpAndSettle();
+    final configure = find.text(l10n.creationSelectDefaultImage);
+    expect(configure, findsOneWidget);
+    await tester.tap(configure);
+    await tester.pumpAndSettle();
+    expect(find.text(model), findsOneWidget);
+    expect(
+      assistants.getById(assistantId)!.localToolIds,
+      isNot(contains(LocalToolNames.generateImage)),
+    );
+    Navigator.of(tester.element(find.text(model))).pop();
+    await tester.pumpAndSettle();
+    expect(settings.creationModel(CreationModelSlot.image), isNull);
+    expect(
+      assistants.getById(assistantId)!.localToolIds,
+      isNot(contains(LocalToolNames.generateImage)),
+    );
+    await tester.tap(configure);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(model));
+    await tester.pumpAndSettle();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pumpAndSettle();
+    expect(settings.creationModel(CreationModelSlot.image), (
+      providerKey: provider.id,
+      modelId: model,
+    ));
+    expect(
+      assistants.getById(assistantId)!.localToolIds,
+      contains(LocalToolNames.generateImage),
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets(
     'a previously enabled image tool shows setup instead of an active switch when its model is missing',
@@ -611,6 +531,24 @@ void main() {
     await pumpSheet(tester);
     expect(find.byKey(const ValueKey('chat-tools-open-browser')), findsNothing);
   });
+
+  testWidgets('tool sheet retains mobile controls at wide width', (
+    tester,
+  ) async {
+    final l10n = await pumpSheet(
+      tester,
+      size: const Size(1280, 1600),
+      servers: [_server('wide', 'Wide server')],
+    );
+    expect(find.byKey(ChatToolsSheet.mcpServerKey('wide')), findsOneWidget);
+    await tester.tap(find.text(l10n.assistantEditPageLocalToolsTab));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(ChatToolsSheet.localToolKey(LocalToolNames.timeInfo)),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('shows the local tools group folded with an enabled count', (
     tester,
@@ -773,142 +711,91 @@ void main() {
     );
   });
 
-  for (final desktop in [false, true]) {
-    testWidgets(
-      'MCP customization stays in this conversation (desktop: $desktop)',
-      (tester) async {
-        await tester.runAsync(
-          () => assistants.updateAssistant(
-            assistants
-                .getById(assistantId)!
-                .copyWith(mcpServerIds: ['s1'], allowConversationMcp: true),
-          ),
-        );
-        final conversation = Conversation(
-          id: 'custom',
-          title: 'Custom',
-          assistantId: assistantId,
-        );
-        final l10n = await pumpSheet(
-          tester,
-          conversation: conversation,
-          desktop: desktop,
-          servers: [_server('s1', 'Alpha'), _server('s2', 'Beta')],
-        );
-        await tester.pumpAndSettle();
-        final chat =
-            tester.element(find.byType(Scaffold)).read<ChatService>()
-                as _FakeChatService;
-        final inheritKey = ValueKey(
-          desktop ? 'desktop-tools-mcp-inherit' : 'chat-tools-mcp-inherit',
-        );
-        if (desktop) {
-          await tester.scrollUntilVisible(find.byKey(inheritKey), 250);
-          await tester.pumpAndSettle();
-        }
-        expect(find.byKey(inheritKey), desktop ? findsOneWidget : findsNothing);
-        expect(find.textContaining(l10n.mcpSelectionInherited), findsWidgets);
-        if (!desktop) {
-          expect(
-            find.text('${l10n.mcpSelectionInherited} · 1/2'),
-            findsOneWidget,
-          );
-        }
-        final beta = find.byKey(
-          desktop
-              ? const ValueKey('desktop-tools-mcp-s2')
-              : ChatToolsSheet.mcpServerKey('s2'),
-        );
-        await tester.ensureVisible(beta);
-        await tester.tap(beta);
-        await tester.pumpAndSettle();
-        expect(chat.conversation!.mcpServerIds, ['s1', 's2']);
-        expect(ConversationMcpSettings.isOverridden(chat.conversation), isTrue);
-        expect(assistants.getById(assistantId)!.mcpServerIds, ['s1']);
-        expect(find.textContaining(l10n.mcpSelectionCustom), findsWidgets);
-        if (!desktop) {
-          expect(find.text('${l10n.mcpSelectionCustom} · 2/2'), findsOneWidget);
-        }
-
-        await tester.tap(
-          find.byKey(
-            ValueKey(
-              desktop ? 'desktop-tools-mcp-clear' : 'chat-tools-mcp-clear',
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(chat.conversation!.mcpServerIds, isEmpty);
-        expect(ConversationMcpSettings.isOverridden(chat.conversation), isTrue);
-        if (!desktop) {
-          expect(find.text('${l10n.mcpSelectionCustom} · 0/2'), findsOneWidget);
-        }
-        if (desktop) {
-          await tester.tap(find.text('Open tools'));
-          await tester.pumpAndSettle();
-        }
-        final custom = chat.conversation!;
-        await tester.runAsync(
-          () => assistants.updateAssistant(
-            assistants
-                .getById(assistantId)!
-                .copyWith(allowConversationMcp: false),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.byKey(inheritKey), findsNothing);
-        expect(
-          ConversationMcpSettings.effectiveServerIds(
-            assistants.getById(assistantId),
-            chat.conversation,
-          ),
-          ['s1'],
-        );
-        await tester.runAsync(
-          () => assistants.updateAssistant(
-            assistants
-                .getById(assistantId)!
-                .copyWith(allowConversationMcp: true),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(chat.conversation, same(custom));
-        expect(
-          ConversationMcpSettings.effectiveServerIds(
-            assistants.getById(assistantId),
-            chat.conversation,
-          ),
-          isEmpty,
-        );
-        if (desktop) {
-          await tester.scrollUntilVisible(find.byKey(inheritKey), 250);
-        } else {
-          await tester.ensureVisible(find.byKey(inheritKey));
-        }
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(inheritKey));
-        await tester.pumpAndSettle();
-        expect(
-          ConversationMcpSettings.isOverridden(chat.conversation),
-          isFalse,
-        );
-        expect(
-          ConversationMcpSettings.effectiveServerIds(
-            assistants.getById(assistantId),
-            chat.conversation,
-          ),
-          ['s1'],
-        );
-        expect(assistants.getById(assistantId)!.mcpServerIds, ['s1']);
-        if (!desktop) {
-          expect(
-            find.text('${l10n.mcpSelectionInherited} · 1/2'),
-            findsOneWidget,
-          );
-        }
-      },
+  testWidgets('MCP customization stays in this conversation', (tester) async {
+    await tester.runAsync(
+      () => assistants.updateAssistant(
+        assistants
+            .getById(assistantId)!
+            .copyWith(mcpServerIds: ['s1'], allowConversationMcp: true),
+      ),
     );
-  }
+    final conversation = Conversation(
+      id: 'custom',
+      title: 'Custom',
+      assistantId: assistantId,
+    );
+    final l10n = await pumpSheet(
+      tester,
+      conversation: conversation,
+      servers: [_server('s1', 'Alpha'), _server('s2', 'Beta')],
+    );
+    await tester.pumpAndSettle();
+    final chat =
+        tester.element(find.byType(Scaffold)).read<ChatService>()
+            as _FakeChatService;
+    const inheritKey = ValueKey('chat-tools-mcp-inherit');
+    expect(find.byKey(inheritKey), findsNothing);
+    expect(find.textContaining(l10n.mcpSelectionInherited), findsWidgets);
+    expect(find.text('${l10n.mcpSelectionInherited} · 1/2'), findsOneWidget);
+    final beta = find.byKey(ChatToolsSheet.mcpServerKey('s2'));
+    await tester.ensureVisible(beta);
+    await tester.tap(beta);
+    await tester.pumpAndSettle();
+    expect(chat.conversation!.mcpServerIds, ['s1', 's2']);
+    expect(ConversationMcpSettings.isOverridden(chat.conversation), isTrue);
+    expect(assistants.getById(assistantId)!.mcpServerIds, ['s1']);
+    expect(find.textContaining(l10n.mcpSelectionCustom), findsWidgets);
+    expect(find.text('${l10n.mcpSelectionCustom} · 2/2'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('chat-tools-mcp-clear')));
+    await tester.pumpAndSettle();
+    expect(chat.conversation!.mcpServerIds, isEmpty);
+    expect(ConversationMcpSettings.isOverridden(chat.conversation), isTrue);
+    expect(find.text('${l10n.mcpSelectionCustom} · 0/2'), findsOneWidget);
+    final custom = chat.conversation!;
+    await tester.runAsync(
+      () => assistants.updateAssistant(
+        assistants.getById(assistantId)!.copyWith(allowConversationMcp: false),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(inheritKey), findsNothing);
+    expect(
+      ConversationMcpSettings.effectiveServerIds(
+        assistants.getById(assistantId),
+        chat.conversation,
+      ),
+      ['s1'],
+    );
+    await tester.runAsync(
+      () => assistants.updateAssistant(
+        assistants.getById(assistantId)!.copyWith(allowConversationMcp: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(chat.conversation, same(custom));
+    expect(
+      ConversationMcpSettings.effectiveServerIds(
+        assistants.getById(assistantId),
+        chat.conversation,
+      ),
+      isEmpty,
+    );
+    await tester.ensureVisible(find.byKey(inheritKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(inheritKey));
+    await tester.pumpAndSettle();
+    expect(ConversationMcpSettings.isOverridden(chat.conversation), isFalse);
+    expect(
+      ConversationMcpSettings.effectiveServerIds(
+        assistants.getById(assistantId),
+        chat.conversation,
+      ),
+      ['s1'],
+    );
+    expect(assistants.getById(assistantId)!.mcpServerIds, ['s1']);
+    expect(find.text('${l10n.mcpSelectionInherited} · 1/2'), findsOneWidget);
+  });
 
   testWidgets('workspace group hosts the workspace section', (tester) async {
     await pumpSheet(tester);

@@ -1,5 +1,5 @@
 // Native browser verification, with an isolated store and no model credentials.
-// flutter run -d macos --profile -t tool/browser_smoke.dart
+// flutter run -d android -t tool/browser_smoke.dart
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

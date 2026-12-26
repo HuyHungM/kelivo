@@ -29,7 +29,7 @@ void main() {
     expect(bottomTaps, 1);
   });
 
-  testWidgets('desktop hover hot zone reveals hidden navigation buttons', (
+  testWidgets('Android mouse hot zone reveals hidden navigation buttons', (
     tester,
   ) async {
     var hovered = false;

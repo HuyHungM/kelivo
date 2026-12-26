@@ -51,6 +51,7 @@ void main() {
   }) async {
     final settings = SettingsProvider(createBusinessTestPreferences());
     await settings.loaded;
+    if (submissions != null) await settings.setEnterToSendOnMobile(true);
     final expandedEvents = <bool>[];
     final focusNode = FocusNode();
     addTearDown(focusNode.dispose);
@@ -223,7 +224,7 @@ void main() {
         expect(methods, isNot(contains('TextInput.clearClient')));
         expect(methods, isNot(contains('TextInput.hide')));
       }
-    }, variant: TargetPlatformVariant.all());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 
   for (final kind in [
@@ -257,7 +258,7 @@ void main() {
           expect(methods, isNot(contains('TextInput.hide')));
         }
       },
-      variant: TargetPlatformVariant.all(),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
@@ -441,7 +442,7 @@ void main() {
       expect(general, findsNothing);
       expect(find.text('Reviewer'), findsOneWidget);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
   testWidgets(
     'iOS mention menu keeps the composer in place and can be tapped while the keyboard resizes',
@@ -529,7 +530,7 @@ void main() {
     expect(events, [true, false]);
     expect(controller.text, source);
     expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('collapse lands on the height of text edited while expanded', (
     tester,
@@ -639,17 +640,8 @@ void main() {
       expect(controller.text, 'previous draft');
       expect(barHeight(tester), lessThan(bodyHeight / 2));
       expect(events, [true, false]);
-      if (Theme.of(tester.element(find.byKey(barKey))).platform ==
-          TargetPlatform.windows) {
-        tester.testTextInput.enterText('previous draft continued');
-        await tester.pump();
-        expect(controller.text, 'previous draft continued');
-      }
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.windows,
-    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('a late send leaves a newer message edit expanded', (

@@ -1,3 +1,4 @@
+import 'package:Kelivo/shared/widgets/form_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -9,7 +10,6 @@ import '../../../shared/widgets/text_input_dialog.dart';
 Future<GroupChoice?> showMcpGroupPicker(
   BuildContext context, {
   String? selectedGroupId,
-  bool? desktop,
 }) {
   final l10n = AppLocalizations.of(context)!;
   return showGroupPicker(
@@ -22,11 +22,10 @@ Future<GroupChoice?> showMcpGroupPicker(
         group.id: group.name,
     },
     selected: (groupId: selectedGroupId),
-    desktop: desktop,
     createGroup: (context) async {
       final mcp = context.read<McpProvider>();
-      final name = await showDialog<String>(
-        context: context,
+      final name = await showFormSheet<String>(
+        context,
         builder: (_) => TextInputDialog(
           title: l10n.providerGroupsCreateDialogTitle,
           hint: l10n.providerGroupsNameHint,

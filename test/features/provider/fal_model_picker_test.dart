@@ -135,7 +135,6 @@ void main() {
             home: Scaffold(
               body: FalModelPicker(
                 config: config,
-                desktop: false,
                 catalog: FalModelDiscovery(client),
               ),
             ),

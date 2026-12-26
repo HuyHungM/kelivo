@@ -120,15 +120,6 @@ const defaultMobileSidebarEntries = {
 /// among the navigation icons: like search, they are ways to find something.
 const sidebarSearchRowEntries = {SidebarEntry.history, SidebarEntry.favorites};
 
-const defaultDesktopSidebarEntries = {
-  SidebarEntry.search: SidebarVisibility.show,
-  SidebarEntry.media: SidebarVisibility.show,
-  SidebarEntry.translate: SidebarVisibility.show,
-  SidebarEntry.storage: SidebarVisibility.show,
-  SidebarEntry.history: SidebarVisibility.show,
-  SidebarEntry.favorites: SidebarVisibility.show,
-};
-
 Map<SidebarEntry, SidebarVisibility> decodeSidebarEntries(
   String? json,
   Map<SidebarEntry, SidebarVisibility> defaults,

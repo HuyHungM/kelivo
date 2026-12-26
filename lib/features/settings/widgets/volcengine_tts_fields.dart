@@ -8,7 +8,6 @@ import 'voice_service_widgets.dart';
 class VolcengineTtsFields extends StatelessWidget {
   const VolcengineTtsFields({
     super.key,
-    required this.desktop,
     required this.model,
     required this.baseUrl,
     required this.voiceId,
@@ -16,7 +15,6 @@ class VolcengineTtsFields extends StatelessWidget {
     required this.onChanged,
   });
 
-  final bool desktop;
   final TextEditingController model;
   final TextEditingController baseUrl;
   final TextEditingController voiceId;
@@ -44,12 +42,9 @@ class VolcengineTtsFields extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final version = VolcengineTtsModel.byId(model.text)!;
     final preset = version.voices.containsKey(voiceId.text) ? voiceId.text : '';
-    final row = desktop
-        ? VoiceServiceSelectRow<String>.new
-        : VoiceServiceMobileSelectRow<String>.new;
     return Column(
       children: [
-        row(
+        VoiceServiceMobileSelectRow<String>(
           label: l10n.ttsServicesFieldModelLabel,
           value: version.id,
           options: VolcengineTtsModel.values.map((v) => v.id).toList(),
@@ -66,8 +61,7 @@ class VolcengineTtsFields extends StatelessWidget {
             onChanged();
           },
         ),
-        if (desktop) const SizedBox(height: 6),
-        row(
+        VoiceServiceMobileSelectRow<String>(
           label: l10n.ttsServicesFieldVoiceLabel,
           value: preset,
           options: [...version.voices.keys, ''],

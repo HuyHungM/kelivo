@@ -1,13 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import '../../../core/models/translation_language.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../core/services/haptics.dart';
-import '../../../desktop/desktop_context_menu.dart';
-import '../../../desktop/menu_anchor.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
 import '../../../shared/widgets/section_card.dart';
@@ -55,47 +51,16 @@ const _clearTranslation = LanguageOption(
 Future<LanguageOption?> showLanguageSelector(
   BuildContext context, {
   required List<LanguageOption> languages,
-}) async {
-  final isDesktop =
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-  if (!isDesktop) {
-    return showModalBottomSheet<LanguageOption>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.overlaySurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => _LanguageSelectSheet(languages: languages),
-    );
-  }
-
-  // Desktop anchored menu
-  final l10n = AppLocalizations.of(context)!;
-  LanguageOption? selected;
-  final items = [
-    ...languages.map(
-      (lang) => DesktopContextMenuItem(
-        icon: null,
-        label: '${lang.flag} ${languageDisplayName(l10n, lang)}',
-        onTap: () => selected = lang,
-      ),
+}) {
+  return showModalBottomSheet<LanguageOption>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: context.overlaySurface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
-    DesktopContextMenuItem(
-      icon: Lucide.X,
-      label: l10n.languageSelectSheetClearButton,
-      onTap: () => selected = _clearTranslation,
-      danger: true,
-    ),
-  ];
-  await showDesktopContextMenuAt(
-    context,
-    globalPosition: DesktopMenuAnchor.positionOrCenter(context),
-    items: items,
+    builder: (ctx) => _LanguageSelectSheet(languages: languages),
   );
-  return selected;
 }
 
 class _LanguageSelectSheet extends StatelessWidget {

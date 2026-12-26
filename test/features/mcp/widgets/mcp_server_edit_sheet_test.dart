@@ -12,7 +12,6 @@ import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/providers/workspace_provider.dart';
 import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 import 'package:Kelivo/features/mcp/widgets/mcp_server_edit_sheet.dart';
-import 'package:Kelivo/desktop/setting/mcp_edit_dialog.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,18 +21,17 @@ import '../../../support/business_test_harness.dart';
 import '../../../support/fake_workspace_runtime.dart';
 
 void main() {
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1280.0]) {
     for (final creating in [false, true]) {
       testWidgets(
-        'icon and group are saved with ${creating ? 'new' : 'existing'} server desktop=$desktop',
+        'icon and group are saved with ${creating ? 'new' : 'existing'} server width=$width',
         (tester) async {
           final provider = await _openEditor(
             tester,
             [],
-            desktop: desktop,
             creating: creating,
             remoteConfig: _remoteOAuthConfig,
-            size: desktop ? const Size(1280, 900) : const Size(390, 844),
+            size: Size(width, 900),
           );
           final group = await provider.createGroup('Development');
           await tester.pumpAndSettle();
@@ -87,20 +85,17 @@ void main() {
           expect(find.byKey(const ValueKey('mcp-edit-group')), findsNothing);
           expect(tester.takeException(), isNull);
         },
-        variant: TargetPlatformVariant.only(
-          desktop ? TargetPlatform.macOS : TargetPlatform.android,
-        ),
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
       );
     }
     testWidgets(
-      'cancelling presentation changes leaves the saved server untouched desktop=$desktop',
+      'cancelling presentation changes leaves the saved server untouched width=$width',
       (tester) async {
         final provider = await _openEditor(
           tester,
           [],
-          desktop: desktop,
           remoteConfig: _remoteOAuthConfig,
-          size: desktop ? const Size(1280, 900) : const Size(390, 844),
+          size: Size(width, 900),
         );
         final group = await provider.createGroup('Draft group');
         await tester.pumpAndSettle();
@@ -125,21 +120,18 @@ void main() {
         expect(provider.presentationFor('guest').groupId, isNull);
         expect(tester.takeException(), isNull);
       },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.android,
-      ),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1280.0]) {
     testWidgets(
-      'OAuth settings preserve login on rename and clear it on client change (${desktop ? 'desktop' : 'mobile'})',
+      'OAuth settings preserve login on rename and clear it on client change (width $width)',
       (tester) async {
         final provider = await _openEditor(
           tester,
           [],
-          desktop: desktop,
-          size: desktop ? const Size(960, 720) : const Size(320, 740),
+          size: Size(width, 900),
           remoteConfig: _remoteOAuthConfig,
         );
         await tester.enterText(_fieldWithText('Imported server'), 'Renamed');
@@ -186,9 +178,7 @@ void main() {
         );
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.android,
-      ),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
@@ -283,7 +273,7 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
@@ -321,7 +311,7 @@ void main() {
       expect(provider.getById('guest')!.followConversationWorkspace, isFalse);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('a deleted binding remains visible and can be cleared', (
@@ -344,69 +334,45 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  testWidgets('desktop can clear a mobile binding without selecting a new one', (
+  testWidgets('stdio fields send literal input configuration to the keyboard', (
     tester,
   ) async {
-    final provider = await _openEditor(
+    const script = "printf \"hello\"\nprintf 'world'";
+    const value = '--flag="literal"';
+    const cwd = '/root/my--folder';
+    await _openEditor(
       tester,
-      [],
-      workspaceId: 'scripts',
-      desktop: true,
+      ['--yes', script],
+      environment: {'SERVER_FLAGS': value},
+      workingDirectory: cwd,
+      withWorkspaces: true,
     );
-    expect(
-      find.text(
-        'Workspace binding is available in the mobile Linux environment. Unbind it to run this server on desktop.',
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const ValueKey('mcp-workspace-unbind')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(provider.getById('guest')!.workspaceId, isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
-
-  testWidgets(
-    'iOS stdio fields send literal input configuration to the keyboard',
-    (tester) async {
-      const script = "printf \"hello\"\nprintf 'world'";
-      const value = '--flag="literal"';
-      const cwd = '/root/my--folder';
-      await _openEditor(
-        tester,
-        ['--yes', script],
-        environment: {'SERVER_FLAGS': value},
-        workingDirectory: cwd,
+    for (final text in [
+      'sh',
+      StdioArguments.format(['--yes', script]),
+      cwd,
+      'SERVER_FLAGS',
+      value,
+    ]) {
+      final field = _fieldWithText(text);
+      await tester.ensureVisible(field);
+      await tester.showKeyboard(field);
+      final config = tester.testTextInput.setClientArgs!;
+      expect(
+        config['smartDashesType'],
+        SmartDashesType.disabled.index.toString(),
+        reason: text,
       );
-      for (final text in [
-        'sh',
-        StdioArguments.format(['--yes', script]),
-        cwd,
-        'SERVER_FLAGS',
-        value,
-      ]) {
-        final field = _fieldWithText(text);
-        await tester.ensureVisible(field);
-        await tester.showKeyboard(field);
-        final config = tester.testTextInput.setClientArgs!;
-        expect(
-          config['smartDashesType'],
-          SmartDashesType.disabled.index.toString(),
-          reason: text,
-        );
-        expect(
-          config['smartQuotesType'],
-          SmartQuotesType.disabled.index.toString(),
-          reason: text,
-        );
-        expect(config['autocorrect'], isFalse, reason: text);
-        expect(config['enableSuggestions'], isFalse, reason: text);
-      }
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
+      expect(
+        config['smartQuotesType'],
+        SmartQuotesType.disabled.index.toString(),
+        reason: text,
+      );
+      expect(config['autocorrect'], isFalse, reason: text);
+      expect(config['enableSuggestions'], isFalse, reason: text);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('renaming imported stdio preserves every argument exactly', (
     tester,
@@ -419,7 +385,7 @@ void main() {
       '\r\n',
       '',
     ];
-    final provider = await _openEditor(tester, arguments);
+    final provider = await _openEditor(tester, arguments, withWorkspaces: true);
     await tester.enterText(_fieldWithText('Imported server'), 'Renamed');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -432,12 +398,14 @@ void main() {
       arguments,
     );
     await tester.pumpWidget(const SizedBox.shrink());
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'space separated arguments preserve quotes, empty strings and scripts',
     (tester) async {
-      final provider = await _openEditor(tester, ['--yes']);
+      final provider = await _openEditor(tester, [
+        '--yes',
+      ], withWorkspaces: true);
       final field = _fieldWithText('--yes');
       await tester.ensureVisible(field);
       await tester.enterText(
@@ -454,11 +422,11 @@ void main() {
       ]);
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('unclosed argument quotes prevent saving', (tester) async {
-    final provider = await _openEditor(tester, ['--yes']);
+    final provider = await _openEditor(tester, ['--yes'], withWorkspaces: true);
     await tester.enterText(_fieldWithText('--yes'), '"unterminated');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -468,12 +436,12 @@ void main() {
       findsOneWidget,
     );
     await tester.pumpWidget(const SizedBox.shrink());
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('imports an environment variable into the server override', (
     tester,
   ) async {
-    final provider = await _openEditor(tester, []);
+    final provider = await _openEditor(tester, [], withWorkspaces: true);
     await tester.ensureVisible(find.text('Import from Environment'));
     await tester.tap(find.text('Import from Environment'));
     await tester.pumpAndSettle();
@@ -483,7 +451,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(provider.getById('guest')!.env, {'API_TOKEN': 'test-token'});
     await tester.pumpWidget(const SizedBox.shrink());
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }
 
 Finder _fieldWithText(String text) => find.byWidgetPredicate(
@@ -497,7 +465,6 @@ Future<McpProvider> _openEditor(
   String? workingDirectory,
   String? workspaceId,
   bool withWorkspaces = false,
-  bool desktop = false,
   bool creating = false,
   Brightness brightness = Brightness.light,
   Size size = const Size(600, 1600),
@@ -575,15 +542,10 @@ Future<McpProvider> _openEditor(
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () => desktop
-                  ? showDesktopMcpEditDialog(
-                      context,
-                      serverId: creating ? null : 'guest',
-                    )
-                  : showMcpServerEditSheet(
-                      context,
-                      serverId: creating ? null : 'guest',
-                    ),
+              onPressed: () => showMcpServerEditSheet(
+                context,
+                serverId: creating ? null : 'guest',
+              ),
               child: const Text('Open'),
             ),
           ),

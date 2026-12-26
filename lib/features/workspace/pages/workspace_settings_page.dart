@@ -10,12 +10,10 @@ import 'package:Kelivo/features/workspace/widgets/environment/environment_labels
 import 'package:Kelivo/features/workspace/workspace_navigation.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/shared/widgets/ios_settings_rows.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'package:Kelivo/shared/widgets/section_card.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
-import 'package:Kelivo/utils/platform_utils.dart';
 
 /// Mobile settings hub for workspaces and the sandbox environment.
 class WorkspaceSettingsPage extends StatefulWidget {
@@ -41,20 +39,13 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (PlatformUtils.isDesktopTarget) {
-      return const WorkspacesPage();
-    }
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
-    final desktopLayout = useDesktopWorkspaceLayout(context);
-    final showEnv = PlatformUtils.isMobileTarget;
     final headings = <Widget>[
-      if (showEnv) ...[
-        IosSectionHeader(text: l10n.workspaceEnvTitle, first: true),
-        const _EnvironmentNavRow(),
-        const SizedBox(height: 12),
-      ],
-      IosSectionHeader(text: l10n.workspacesTitle, first: !showEnv),
+      IosSectionHeader(text: l10n.workspaceEnvTitle, first: true),
+      const _EnvironmentNavRow(),
+      const SizedBox(height: 12),
+      IosSectionHeader(text: l10n.workspacesTitle, first: false),
     ];
     return Scaffold(
       backgroundColor: cs.surface,
@@ -69,22 +60,12 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
           onTap: () => Navigator.of(context).maybePop(),
         ),
         title: Text(l10n.settingsPageWorkspace),
-        actions: desktopLayout ? null : workspaceMgmtCreateActions(context),
+        actions: workspaceMgmtCreateActions(context),
       ),
-      body: desktopLayout
-          ? Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Column(children: headings),
-                ),
-                const Expanded(child: WorkspacesPane(showHeader: false)),
-              ],
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              children: [...headings, const WorkspacesPane(showHeader: false)],
-            ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        children: [...headings, const WorkspacesPane(showHeader: false)],
+      ),
     );
   }
 }

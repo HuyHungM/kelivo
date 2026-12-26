@@ -1,6 +1,5 @@
 import '../../../support/business_test_harness.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -88,57 +87,47 @@ void main() {
     expect(find.byType(BottomSheet), findsNothing);
   });
 
-  testWidgets(
-    'version chooser can cancel or select either deletion scope',
-    (tester) async {
-      var currentDeletes = 0;
-      var allDeletes = 0;
-      await _pumpBar(
-        tester,
-        ChatSelectionActionBar(
-          hasSelection: true,
-          hasMultiVersionSelection: true,
-          onShare: () {},
-          onDeleteCurrentVersions: () => currentDeletes++,
-          onDeleteAllVersions: () => allDeletes++,
-        ),
-      );
-      await tester.tap(find.text('Delete'));
-      await tester.pumpAndSettle();
-      expect(find.text('Delete This Version'), findsOneWidget);
-      expect(find.text('Delete All Versions'), findsOneWidget);
-      expect(
-        find.byType(BottomSheet),
-        defaultTargetPlatform == TargetPlatform.android
-            ? findsOneWidget
-            : findsNothing,
-      );
-      await tester.tapAt(const Offset(5, 5));
-      await tester.pumpAndSettle();
-      expect(currentDeletes, 0);
-      expect(allDeletes, 0);
-      expect(find.text('Delete This Version'), findsNothing);
+  testWidgets('version chooser can cancel or select either deletion scope', (
+    tester,
+  ) async {
+    var currentDeletes = 0;
+    var allDeletes = 0;
+    await _pumpBar(
+      tester,
+      ChatSelectionActionBar(
+        hasSelection: true,
+        hasMultiVersionSelection: true,
+        onShare: () {},
+        onDeleteCurrentVersions: () => currentDeletes++,
+        onDeleteAllVersions: () => allDeletes++,
+      ),
+    );
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete This Version'), findsOneWidget);
+    expect(find.text('Delete All Versions'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(currentDeletes, 0);
+    expect(allDeletes, 0);
+    expect(find.text('Delete This Version'), findsNothing);
 
-      await tester.tap(find.text('Delete'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete This Version'));
-      await tester.pumpAndSettle();
-      expect(currentDeletes, 1);
-      expect(allDeletes, 0);
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete This Version'));
+    await tester.pumpAndSettle();
+    expect(currentDeletes, 1);
+    expect(allDeletes, 0);
 
-      await tester.tap(find.text('Delete'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete All Versions'));
-      await tester.pumpAndSettle();
-      expect(currentDeletes, 1);
-      expect(allDeletes, 1);
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.macOS,
-    }),
-  );
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete All Versions'));
+    await tester.pumpAndSettle();
+    expect(currentDeletes, 1);
+    expect(allDeletes, 1);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   for (final size in [const Size(320, 640), const Size(1280, 800)]) {
     testWidgets('actions fit $size with large Chinese text', (tester) async {

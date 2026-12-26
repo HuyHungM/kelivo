@@ -29,6 +29,11 @@ class UpdateHttp {
       if (url.scheme != 'https') {
         throw const FormatException('Update URL must use HTTPS');
       }
+      if (cancel?.isCancelled == true) throw cancel!.cancelError!;
+      final request = CancelToken();
+      cancel?.whenCancel.then((_) {
+        if (!request.isCancelled) request.cancel();
+      });
       final res = await dio.requestUri<ResponseBody>(
         url,
         options: Options(
@@ -38,7 +43,7 @@ class UpdateHttp {
           responseType: ResponseType.stream,
           validateStatus: (_) => true,
         ),
-        cancelToken: cancel,
+        cancelToken: request,
       );
       if (!const {301, 302, 303, 307, 308}.contains(res.statusCode)) return res;
       final location = res.headers.value('location');
@@ -52,6 +57,7 @@ class UpdateHttp {
   }
 
   static Future<void> discard(Response<ResponseBody> response) async {
+    response.requestOptions.cancelToken?.cancel();
     await response.data?.stream.listen(null).cancel();
   }
 
@@ -82,10 +88,8 @@ class UpdateSource {
   }
 
   Future<({UpdateManifest? available, UpdateManifest? current})> check(
-    UpdatePlatform platform,
-    String currentVersion, {
-    String? country,
-  }) async {
+    String currentVersion,
+  ) async {
     const local = String.fromEnvironment('KELIVO_UPDATE_MANIFEST_FILE');
     final json = kDebugMode && local.isNotEmpty
         ? jsonDecode(await File(local).readAsString()) as Map<String, dynamic>
@@ -103,24 +107,6 @@ class UpdateSource {
     if (comparison < 0) return unavailable;
     if (comparison == 0) {
       return (available: null, current: manifest);
-    }
-    if (platform.target == UpdateTarget.appStore) {
-      final lookup = await _json(
-        Uri.https('itunes.apple.com', '/lookup', {
-          'id': '6752122930',
-          if (country != null && country.length == 2) 'country': country,
-        }),
-      );
-      final results = lookup['results'] as List;
-      if (results.isEmpty) return unavailable;
-      // Only announce an approved release once its corresponding store listing is live.
-      if (UpdateManifest.compareVersions(
-            results.first['version'] as String,
-            manifest.version,
-          ) !=
-          0) {
-        return unavailable;
-      }
     }
     return (available: manifest, current: null);
   }

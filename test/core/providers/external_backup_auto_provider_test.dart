@@ -43,6 +43,53 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'disposed backup must not start a transfer after password prompt',
+    () async {
+      final db = await createBusinessTestHarness();
+      final settings = SettingsProvider(
+        db.preferences,
+        backupPasswordStore: TestBackupPasswordStore(),
+      );
+      await settings.loaded;
+      await settings.updateWebDavConfig(
+        (cfg) => cfg.copyWith(url: 'https://backup.example'),
+      );
+      final webdav = _WebDav(db);
+      final reminder = BackupReminderProvider(
+        preferences: db.preferences,
+        autoLoad: false,
+      );
+      addTearDown(reminder.dispose);
+      final auto = ExternalBackupAutoProvider(
+        preferences: db.preferences,
+        settings: settings,
+        reminder: reminder,
+        webdav: webdav,
+        s3: S3BackupProvider(
+          chatService: ChatService(),
+          businessRepository: db.repository,
+          businessPreferences: db.preferences,
+        ),
+      );
+      final password = Completer<String?>();
+      final token = BackupCancelToken();
+      addTearDown(token.dispose);
+      final operation = auto.run(
+        BackupDestination.webdav,
+        password: () => password.future,
+        token: token,
+      );
+      expect(auto.busy, isTrue);
+      auto.dispose();
+      password.complete(null);
+      await expectLater(operation, throwsA(isA<BackupCancelledException>()));
+      expect(webdav.urls, isEmpty);
+      expect(BackupActivity.externalActive, isFalse);
+      expect(token.isCellAllocated, isTrue);
+    },
+  );
+
+  test(
     'foreground due work runs once, waits for busy tasks, never counts failure and honours reminder disable',
     () async {
       final db = await createBusinessTestHarness();
@@ -80,7 +127,6 @@ void main() {
           businessRepository: db.repository,
           businessPreferences: db.preferences,
         ),
-        desktop: false,
         clock: () => now,
       );
       await auto.enable(true);
@@ -185,23 +231,6 @@ void main() {
       );
       expect(vault.value, 'unexpected credential');
       vault.value = 'first';
-      vault.cancelAuthorization = true;
-      final oldVerifier = db.preferences.getString(
-        'backup_password_verifier_v1',
-      );
-      await expectLater(
-        next.setBackupEncryptionPassword('cancelled change'),
-        throwsA(isA<BackupMacKeychainAccessError>()),
-      );
-      expect(next.autoBackupEnabled, true);
-      expect(vault.value, 'first');
-      expect(
-        db.preferences.getString('backup_password_verifier_v1'),
-        oldVerifier,
-      );
-      await next.retryBackupPasswordRemoval();
-      expect(await next.automaticBackupPassword(), 'first');
-      vault.cancelAuthorization = false;
       await next.setBackupEncryptionPassword('second');
       expect(vault.value, 'second');
       vault.available = false;
@@ -236,7 +265,7 @@ void main() {
   );
 
   test(
-    'desktop folder preference on mobile requires explicit selection of a remote',
+    'a destination saved by an older build must be re-chosen before enabling',
     () async {
       final db = await createBusinessTestHarness(
         initial: {
@@ -268,7 +297,6 @@ void main() {
           businessRepository: db.repository,
           businessPreferences: db.preferences,
         ),
-        desktop: false,
       );
       expect(auto.available, [BackupDestination.webdav]);
       await expectLater(
@@ -277,7 +305,7 @@ void main() {
       );
       await auto.select(BackupDestination.webdav);
       await auto.enable(true);
-      expect(auto.folder.path, '/chosen');
+      expect(db.preferences.getString('backup_auto_local_dir_v1'), '/chosen');
       expect(auto.destination, BackupDestination.webdav);
     },
   );

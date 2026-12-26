@@ -1,10 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:re_editor/re_editor.dart';
 
+import 'package:Kelivo/core/models/assistant.dart';
 import 'package:Kelivo/core/models/chat_input_data.dart';
 import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
@@ -16,24 +16,21 @@ import 'package:Kelivo/shared/widgets/long_message_editor.dart';
 import '../../../support/business_test_harness.dart';
 
 void main() {
-  const desktopPlatforms = TargetPlatformVariant({
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-    TargetPlatform.linux,
-  });
-
   Future<SettingsProvider> pumpBar(
     WidgetTester tester,
     TextEditingController controller,
     List<ChatInputData> submissions, {
-    DesktopSendShortcut shortcut = DesktopSendShortcut.enter,
+    bool enterToSend = false,
     bool hasQueuedInput = false,
     ChatInputBarController? mediaController,
+    AssistantProvider? assistants,
   }) async {
-    final settings = SettingsProvider(createBusinessTestPreferences());
+    final preferences = createBusinessTestPreferences();
+    await preferences.load();
+    await preferences.setString('desktop_send_shortcut_v1', 'ctrlEnter');
+    final settings = SettingsProvider(preferences);
     await settings.loaded;
-    await settings.setDesktopSendShortcut(shortcut);
-    await settings.setEnterToSendOnMobile(false);
+    await settings.setEnterToSendOnMobile(enterToSend);
     final focus = FocusNode();
     addTearDown(focus.dispose);
     await tester.pumpWidget(
@@ -41,9 +38,9 @@ void main() {
         providers: [
           ChangeNotifierProvider.value(value: settings),
           ChangeNotifierProvider.value(
-            value: AssistantProvider(
-              preferences: createBusinessTestPreferences(),
-            ),
+            value:
+                assistants ??
+                AssistantProvider(preferences: createBusinessTestPreferences()),
           ),
         ],
         child: MaterialApp(
@@ -56,6 +53,7 @@ void main() {
                 controller: controller,
                 focusNode: focus,
                 hasQueuedInput: hasQueuedInput,
+                showToolsButton: assistants != null,
                 mediaController: mediaController,
                 onSend: (input) async {
                   submissions.add(input);
@@ -79,30 +77,116 @@ void main() {
     LogicalKeyboardKey key = LogicalKeyboardKey.enter,
     LogicalKeyboardKey? modifier,
   }) async {
-    // Flutter's Windows raw-key simulator has no numpad Enter mapping. Use
-    // Linux event encoding for that chord while keeping the Windows target.
-    final platform =
-        defaultTargetPlatform == TargetPlatform.windows &&
-            key == LogicalKeyboardKey.numpadEnter
-        ? 'linux'
-        : null;
     if (modifier != null) {
-      await tester.sendKeyDownEvent(modifier, platform: platform);
+      await tester.sendKeyDownEvent(modifier);
     }
-    await tester.sendKeyEvent(key, platform: platform);
+    await tester.sendKeyEvent(key);
     if (modifier != null) {
-      await tester.sendKeyUpEvent(modifier, platform: platform);
+      await tester.sendKeyUpEvent(modifier);
     }
     await tester.pumpAndSettle();
+  }
+
+  for (final restoring in [false, true]) {
+    for (final action in ['Enter', 'picker tap', 'keyboard image']) {
+      testWidgets(
+        'locked mention draft rejects $action (restoring: $restoring)',
+        (tester) async {
+          final storage = await createBusinessTestHarness(
+            initial: {
+              'assistants_v1': Assistant.encodeList(const [
+                Assistant(
+                  id: 'parent',
+                  name: 'Parent',
+                  delegationEnabled: true,
+                  generalSubagentEnabled: true,
+                ),
+              ]),
+              'current_assistant_id_v1': 'parent',
+            },
+          );
+          final assistants = AssistantProvider(
+            preferences: storage.preferences,
+          );
+          await assistants.loaded;
+          addTearDown(assistants.dispose);
+          const value = TextEditingValue(
+            text: 'ask @',
+            selection: TextSelection.collapsed(offset: 5),
+          );
+          final text = TextEditingController.fromValue(value);
+          addTearDown(text.dispose);
+          final media = ChatInputBarController();
+          final sent = <ChatInputData>[];
+          Future<void> lock(bool locked) async {
+            media.restoringDraft = locked && restoring;
+            await pumpBar(
+              tester,
+              text,
+              sent,
+              enterToSend: true,
+              assistants: assistants,
+              hasQueuedInput: locked && !restoring,
+              mediaController: media,
+            );
+            expect(
+              tester.widget<EditableText>(find.byType(EditableText)).readOnly,
+              locked,
+            );
+          }
+
+          await lock(false);
+          final picker = find.text('General subagent');
+          expect(picker.hitTestable(), findsOneWidget);
+          final bar = tester.state(find.byType(ChatInputBar));
+          await lock(true);
+          expect(tester.state(find.byType(ChatInputBar)), same(bar));
+          final before = media.snapshotDraft(text.text);
+          final identity = media.draftMediaIdentity;
+          switch (action) {
+            case 'Enter':
+              await pressEnter(tester);
+            case 'picker tap':
+              await tester.tap(picker.hitTestable());
+            case 'keyboard image':
+              tester
+                  .state<EditableTextState>(find.byType(EditableText))
+                  .insertContent(
+                    KeyboardInsertedContent(
+                      mimeType: 'image/png',
+                      uri: 'content://keyboard/text.png',
+                      data: Uint8List.fromList([1, 2, 3]),
+                    ),
+                  );
+              expect(media.hasUnreadyImages, isFalse);
+          }
+          await tester.pumpAndSettle();
+          expect(text.value, value);
+          expect(media.snapshotDraft(text.text).sameValue(before), isTrue);
+          expect(media.draftMediaIdentity, identity);
+          expect(sent, isEmpty);
+          await lock(false);
+          await tester.tap(picker.hitTestable());
+          await tester.pumpAndSettle();
+          expect(text.text, 'ask @general ');
+          expect(sent, isEmpty);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
+      );
+    }
   }
 
   for (final longDraft in [false, true]) {
     final draftLabel = longDraft ? 'long' : 'short';
     final source = longDraft ? 'draft text\n' * 500 : 'draft text';
 
-    for (final shortcut in DesktopSendShortcut.values) {
+    for (final modifier in [
+      LogicalKeyboardKey.controlLeft,
+      LogicalKeyboardKey.metaLeft,
+    ]) {
       testWidgets(
-        'desktop ${shortcut.name} shortcut survives resizing ($draftLabel draft)',
+        'Android ${modifier.keyLabel}+Enter inserts a newline across rotation ($draftLabel draft)',
         (tester) async {
           tester.view.devicePixelRatio = 1;
           tester.view.physicalSize = const Size(1200, 800);
@@ -110,18 +194,11 @@ void main() {
           final controller = TextEditingController(text: source);
           addTearDown(controller.dispose);
           final submissions = <ChatInputData>[];
-          await pumpBar(tester, controller, submissions, shortcut: shortcut);
+          await pumpBar(tester, controller, submissions, enterToSend: true);
           expect(
             find.byType(CodeEditor),
             longDraft ? findsOneWidget : findsNothing,
           );
-          final modifier = defaultTargetPlatform == TargetPlatform.macOS
-              ? LogicalKeyboardKey.metaLeft
-              : LogicalKeyboardKey.controlLeft;
-          final modifiedSend = shortcut == DesktopSendShortcut.ctrlEnter;
-
-          // Cross the tablet breakpoint in both directions without replacing
-          // the composer, just as dragging a desktop window edge would.
           for (final width in [1200.0, 600.0, 899.0, 900.0, 1200.0]) {
             tester.view.physicalSize = Size(width, 800);
             await tester.pumpAndSettle();
@@ -133,13 +210,13 @@ void main() {
                 text: source,
                 selection: TextSelection.collapsed(offset: source.length),
               );
+              final focus = tester
+                  .widget<LongMessageEditor>(find.byType(LongMessageEditor))
+                  .focusNode!;
+              focus.requestFocus();
               await tester.pump();
               submissions.clear();
-              await pressEnter(
-                tester,
-                key: key,
-                modifier: modifiedSend ? modifier : null,
-              );
+              await pressEnter(tester, key: key);
               expect(submissions, hasLength(1), reason: 'width=$width');
               expect(submissions.single.text, source.trim());
               expect(controller.text, source);
@@ -147,13 +224,10 @@ void main() {
               // The alternate Enter chord must still insert exactly one
               // newline at the caret, without sending the message.
               controller.selection = const TextSelection.collapsed(offset: 5);
+              focus.requestFocus();
               await tester.pump();
               submissions.clear();
-              await pressEnter(
-                tester,
-                key: key,
-                modifier: modifiedSend ? null : modifier,
-              );
+              await pressEnter(tester, key: key, modifier: modifier);
               expect(submissions, isEmpty);
               expect(controller.text, source.replaceRange(5, 5, '\n'));
 
@@ -174,14 +248,14 @@ void main() {
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
         },
-        variant: desktopPlatforms,
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
       );
     }
 
     for (final restoring in [false, true]) {
-      for (final shortcut in DesktopSendShortcut.values) {
+      for (final enabled in [false, true]) {
         testWidgets(
-          'desktop ${shortcut.name} keeps ${restoring ? 'restoring' : 'queued'} '
+          'Android Enter to send $enabled keeps ${restoring ? 'restoring' : 'queued'} '
           'draft read-only ($draftLabel draft)',
           (tester) async {
             tester.view.devicePixelRatio = 1;
@@ -198,7 +272,7 @@ void main() {
               tester,
               controller,
               submissions,
-              shortcut: shortcut,
+              enterToSend: enabled,
               hasQueuedInput: !restoring,
               mediaController: ChatInputBarController()
                 ..restoringDraft = restoring,
@@ -231,13 +305,13 @@ void main() {
             }
             await tester.pumpWidget(const SizedBox.shrink());
           },
-          variant: desktopPlatforms,
+          variant: TargetPlatformVariant.only(TargetPlatform.android),
         );
       }
     }
 
     testWidgets(
-      'narrow desktop leaves composing Enter to the IME ($draftLabel draft)',
+      'Android leaves composing Enter to the IME ($draftLabel draft)',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(600, 800);
@@ -245,7 +319,7 @@ void main() {
         final controller = TextEditingController(text: source);
         addTearDown(controller.dispose);
         final submissions = <ChatInputData>[];
-        await pumpBar(tester, controller, submissions);
+        await pumpBar(tester, controller, submissions, enterToSend: true);
         final composing = TextEditingValue(
           text: 'ni$source',
           selection: const TextSelection.collapsed(offset: 2),
@@ -278,7 +352,7 @@ void main() {
         expect(submissions.single.text, '你$source'.trim());
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: desktopPlatforms,
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
@@ -301,10 +375,7 @@ void main() {
         );
 
         for (final enabled in [false, true]) {
-          // A conflicting desktop shortcut must have no effect on mobile.
-          await settings.setDesktopSendShortcut(
-            enabled ? DesktopSendShortcut.ctrlEnter : DesktopSendShortcut.enter,
-          );
+          // The saved desktop Ctrl+Enter preference must not affect Android.
           await settings.setEnterToSendOnMobile(enabled);
           for (final width in [400.0, 899.0, 900.0, 1200.0, 899.0]) {
             tester.view.physicalSize = Size(width, 800);

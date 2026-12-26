@@ -349,15 +349,13 @@ void main() {
     );
   });
 
-  testWidgets('desktop memory editor uses centered Dialog not bottom sheet', (
-    tester,
-  ) async {
+  testWidgets('wide Android memory editor uses a bottom sheet', (tester) async {
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
       final h = await _createHarness();
       await h.memoryV2.refreshAll();
@@ -368,8 +366,7 @@ void main() {
       await tester.tap(find.text('Add memory'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(Dialog), findsWidgets);
-      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(BottomSheet), findsOneWidget);
       expect(find.byType(MemoryEntryEditForm), findsOneWidget);
 
       await tester.enterText(
@@ -377,14 +374,14 @@ void main() {
           of: find.byType(MemoryEntryEditForm),
           matching: find.byType(TextField),
         ),
-        'Desktop fact',
+        'Wide Android fact',
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
       expect(
-        h.memoryV2.entries.any((e) => e.content == 'Desktop fact'),
+        h.memoryV2.entries.any((e) => e.content == 'Wide Android fact'),
         isTrue,
       );
       expect(tester.takeException(), isNull);
@@ -393,7 +390,7 @@ void main() {
     }
   });
 
-  testWidgets('desktop profile field editor uses Dialog not bottom sheet', (
+  testWidgets('wide Android profile field editor uses a bottom sheet', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1200, 900);
@@ -401,7 +398,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
       final h = await _createHarness();
       await h.memoryV2.refreshAll();
@@ -412,18 +409,20 @@ void main() {
       await tester.tap(find.text('Preferred name'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(Dialog), findsWidgets);
-      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(BottomSheet), findsOneWidget);
 
       await tester.enterText(
         find.descendant(
-          of: find.byType(Dialog),
+          of: find.byType(BottomSheet),
           matching: find.byType(TextField),
         ),
         'Casey',
       );
       await tester.tap(
-        find.descendant(of: find.byType(Dialog), matching: find.text('Save')),
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Save'),
+        ),
       );
       await tester.pumpAndSettle();
 

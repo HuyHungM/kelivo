@@ -27,13 +27,13 @@ void main() {
         .setMockMethodCallHandler(const MethodChannel('haptic_feedback'), null);
   });
 
-  for (final platform in [
-    TargetPlatform.android,
-    TargetPlatform.iOS,
-    TargetPlatform.macOS,
+  for (final (platform, width) in [
+    (TargetPlatform.android, 390.0),
+    (TargetPlatform.iOS, 390.0),
+    (TargetPlatform.android, 1200.0),
   ]) {
     testWidgets(
-      'environment variables CRUD, visibility and privacy on $platform',
+      'environment variables CRUD, visibility and privacy on $platform at $width',
       (tester) async {
         late EnvironmentProvider env;
         await tester.runAsync(() async {
@@ -42,9 +42,7 @@ void main() {
           );
           await env.loaded;
         });
-        tester.view.physicalSize = platform == TargetPlatform.macOS
-            ? const Size(1100, 900)
-            : const Size(390, 844);
+        tester.view.physicalSize = Size(width, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(() {
           tester.view.resetPhysicalSize();
@@ -83,10 +81,7 @@ void main() {
           find.byKey(const ValueKey('environment-variable-add')),
         );
         await tester.pumpAndSettle();
-        expect(
-          find.byType(BottomSheet),
-          platform == TargetPlatform.macOS ? findsNothing : findsOneWidget,
-        );
+        expect(find.byType(BottomSheet), findsOneWidget);
         final nameField = find.descendant(
           of: find.byKey(const ValueKey('environment-variable-name')),
           matching: find.byType(TextField),

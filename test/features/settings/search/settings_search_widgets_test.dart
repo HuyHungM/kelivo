@@ -3,7 +3,6 @@ import 'dart:ui' show SemanticsAction;
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/providers/update_provider.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:Kelivo/desktop/desktop_settings_page.dart';
 import 'package:Kelivo/features/settings/pages/settings_search_page.dart';
 import 'package:Kelivo/features/settings/pages/settings_page.dart';
 import 'package:Kelivo/features/settings/search/settings_search_index.dart';
@@ -15,7 +14,6 @@ import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_language.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/l10n/app_localizations_en.dart';
-import 'package:Kelivo/shared/widgets/ios_switch.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
@@ -354,22 +352,16 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
-    testWidgets('search reaches the editable delegate tool desktop=$desktop', (
+  for (final width in [390.0, 1280.0]) {
+    testWidgets('search reaches the editable delegate tool at width $width', (
       tester,
     ) async {
       final settings = await pump(
         tester,
-        desktop
-            ? const Scaffold(body: DesktopSettingsPage())
-            : const SettingsSearchPage(onColorMode: _noop),
-        size: desktop ? const Size(1280, 900) : const Size(390, 844),
-        platform: desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
+        const SettingsSearchPage(onColorMode: _noop),
+        size: Size(width, width < 1200 ? 844 : 900),
+        platform: TargetPlatform.android,
       );
-      if (desktop) {
-        await tester.tap(find.byType(SettingsSearchEntry));
-        await tester.pumpAndSettle();
-      }
       await tester.enterText(
         find.descendant(
           of: find.byType(SettingsSearchView),
@@ -380,10 +372,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('delegate')));
       await tester.pumpAndSettle();
-      if (!desktop) {
-        await tester.tap(find.text('delegate').hitTestable());
-        await tester.pumpAndSettle();
-      }
+      await tester.tap(find.text('delegate').hitTestable());
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Parameter descriptions (7)'));
       await tester.pumpAndSettle();
       final field = find.descendant(
@@ -393,10 +383,8 @@ void main() {
       await tester.ensureVisible(field);
       await tester.enterText(field, 'Choose only on request.');
       await tester.pumpAndSettle();
-      if (!desktop) {
-        await tester.tap(find.byIcon(Lucide.Check));
-        await tester.pumpAndSettle();
-      }
+      await tester.tap(find.byIcon(Lucide.Check));
+      await tester.pumpAndSettle();
       expect(settings.toolSchemaOverrides['delegate']?.paramDescriptions, {
         'tasks.items.model': 'Choose only on request.',
       });
@@ -404,21 +392,15 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
-    testWidgets('search opens global compression settings desktop=$desktop', (
+    testWidgets('search opens global compression settings at width $width', (
       tester,
     ) async {
       await pump(
         tester,
-        desktop
-            ? const Scaffold(body: DesktopSettingsPage())
-            : const SettingsSearchPage(onColorMode: _noop),
-        size: desktop ? const Size(1280, 900) : const Size(390, 844),
-        platform: desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
+        const SettingsSearchPage(onColorMode: _noop),
+        size: Size(width, width < 1200 ? 844 : 900),
+        platform: TargetPlatform.android,
       );
-      if (desktop) {
-        await tester.tap(find.byType(SettingsSearchEntry));
-        await tester.pumpAndSettle();
-      }
       final field = find.descendant(
         of: find.byType(SettingsSearchView),
         matching: find.byType(TextField),
@@ -433,86 +415,6 @@ void main() {
     });
   }
 
-  testWidgets(
-    'desktop search jumps down the display pane and works repeatedly',
-    (tester) async {
-      final settings = await pump(
-        tester,
-        const Scaffold(body: DesktopSettingsPage()),
-        size: const Size(1280, 900),
-        platform: TargetPlatform.macOS,
-      );
-      for (var i = 0; i < 2; i++) {
-        await tester.tap(find.byType(SettingsSearchEntry));
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.descendant(
-            of: find.byType(SettingsSearchView),
-            matching: find.byType(TextField),
-          ),
-          'Show Files Below Replies',
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(
-            of: find.byType(SettingsSearchView),
-            matching: find.byKey(
-              const ValueKey('displaySettingsPageShowProducedFilesTitle'),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.byType(SettingsSearchView), findsNothing);
-        final label = find.text('Show Files Below Replies').hitTestable();
-        expect(label, findsOneWidget);
-        final row = find.ancestor(of: label, matching: find.byType(Row)).first;
-        await tester.tap(
-          find.descendant(of: row, matching: find.byType(IosSwitch)),
-        );
-        await tester.pumpAndSettle();
-        expect(settings.showProducedFiles, i == 1);
-      }
-      expect(tester.takeException(), isNull);
-      debugDefaultTargetPlatformOverride = null;
-    },
-  );
-  testWidgets('every desktop display result reveals its target', (
-    tester,
-  ) async {
-    await pump(
-      tester,
-      const Scaffold(body: DesktopSettingsPage()),
-      size: const Size(1280, 900),
-      platform: TargetPlatform.macOS,
-    );
-    final index = SettingsSearchIndex(
-      AppLocalizationsEn(),
-      platform: TargetPlatform.macOS,
-    );
-    for (final item in index.entries.where(
-      (item) => item.targetLabel != null,
-    )) {
-      await tester.tap(find.byType(SettingsSearchEntry));
-      await tester.pumpAndSettle();
-      final view = find.byType(SettingsSearchView);
-      await tester.enterText(
-        find.descendant(of: view, matching: find.byType(TextField)),
-        item.title,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(of: view, matching: find.byKey(ValueKey(item.id))),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.text(item.targetLabel!).hitTestable(),
-        findsOneWidget,
-        reason: item.id,
-      );
-      expect(tester.takeException(), isNull, reason: item.id);
-    }
-    debugDefaultTargetPlatformOverride = null;
-  });
   testWidgets(
     'settings entry opens search, color mode picker and returns in place',
     (tester) async {
@@ -549,13 +451,13 @@ void main() {
         body: SettingsSearchView(
           index: SettingsSearchIndex(
             AppLocalizationsEn(),
-            platform: TargetPlatform.macOS,
+            platform: TargetPlatform.android,
           ),
           onSelected: (item) => selected = item,
           onClose: _noop,
         ),
       ),
-      platform: TargetPlatform.macOS,
+      platform: TargetPlatform.android,
     );
     await tester.enterText(find.byType(TextField), 'font size');
     await tester.pumpAndSettle();
@@ -574,7 +476,7 @@ void main() {
     ) async {
       final index = SettingsSearchIndex(
         AppLocalizationsEn(),
-        platform: TargetPlatform.macOS,
+        platform: TargetPlatform.android,
       );
       SettingsSearchItem? selected;
       await pump(
@@ -586,7 +488,7 @@ void main() {
             onClose: _noop,
           ),
         ),
-        platform: TargetPlatform.macOS,
+        platform: TargetPlatform.android,
         size: const Size(390, 360),
       );
       await tester.enterText(find.byType(TextField), query);
@@ -620,13 +522,13 @@ void main() {
         body: SettingsSearchView(
           index: SettingsSearchIndex(
             AppLocalizationsEn(),
-            platform: TargetPlatform.macOS,
+            platform: TargetPlatform.android,
           ),
           onSelected: (_) => fail('No result should activate'),
           onClose: () => fail('Arrow Down must not select Cancel'),
         ),
       ),
-      platform: TargetPlatform.macOS,
+      platform: TargetPlatform.android,
     );
     await tester.enterText(
       find.byType(TextField),

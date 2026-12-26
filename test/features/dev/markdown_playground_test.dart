@@ -1,5 +1,4 @@
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/desktop/setting/about_pane.dart';
 import 'package:Kelivo/features/dev/models/markdown_playground_model.dart';
 import 'package:Kelivo/features/dev/pages/markdown_playground_page.dart';
 import 'package:Kelivo/features/settings/pages/about_page.dart';
@@ -122,18 +121,20 @@ void main() {
   );
 
   testWidgets(
-    'desktop width and theme controls update the preview and resizing retains edits',
+    'wide mobile layout and theme controls update the preview and resizing retains edits',
     (tester) async {
       _size(tester, const Size(1280, 800));
       await tester.pumpWidget(_app());
       await tester.enterText(_key('editor'), 'persistent source');
       await tester.pumpAndSettle();
-      expect(_key('desktop'), findsOneWidget);
+      expect(_key('mobile'), findsOneWidget);
+      expect(_key('desktop'), findsNothing);
       final before = tester.widget<Slider>(_key('width')).value;
       await tester.drag(_key('width'), const Offset(150, 0));
       await tester.pumpAndSettle();
       expect(tester.widget<Slider>(_key('width')).value, greaterThan(before));
       await tester.tap(_key('theme'));
+      await tester.tap(_tab('Preview'));
       await tester.pumpAndSettle();
       expect(
         Theme.of(tester.element(find.byType(MarkstreamView))).brightness,
@@ -142,6 +143,8 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       await tester.pumpAndSettle();
       expect(_key('mobile'), findsOneWidget);
+      await tester.tap(_tab('Markdown source'));
+      await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(_key('editor')).controller!.text,
         'persistent source',
@@ -168,33 +171,26 @@ void main() {
     });
   }
 
-  for (final desktop in [false, true]) {
-    testWidgets(
-      'debug ${desktop ? 'desktop' : 'mobile'} About entry opens Playground',
-      (tester) async {
-        _size(tester, desktop ? const Size(1280, 1000) : const Size(390, 844));
-        PackageInfo.setMockInitialValues(
-          appName: 'Kelivo',
-          packageName: 'Kelivo',
-          version: '1.0',
-          buildNumber: '1',
-          buildSignature: '',
-        );
-        await tester.pumpWidget(
-          _app(
-            child: desktop
-                ? const Scaffold(body: DesktopAboutPane())
-                : const AboutPage(),
-          ),
-        );
-        await tester.pumpAndSettle();
-        final entry = find.text('Markdown Playground');
-        await tester.ensureVisible(entry);
-        await tester.tap(entry);
-        await tester.pumpAndSettle();
-        expect(find.byType(MarkdownPlaygroundPage), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+  for (final width in [390.0, 1280.0]) {
+    testWidgets('debug About entry opens Playground at width $width', (
+      tester,
+    ) async {
+      _size(tester, Size(width, width < 1200 ? 844 : 1000));
+      PackageInfo.setMockInitialValues(
+        appName: 'Kelivo',
+        packageName: 'Kelivo',
+        version: '1.0',
+        buildNumber: '1',
+        buildSignature: '',
+      );
+      await tester.pumpWidget(_app(child: const AboutPage()));
+      await tester.pumpAndSettle();
+      final entry = find.text('Markdown Playground');
+      await tester.ensureVisible(entry);
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      expect(find.byType(MarkdownPlaygroundPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   }
 }

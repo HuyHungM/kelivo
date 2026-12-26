@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:Kelivo/core/database/app_database.dart';
 import 'package:Kelivo/core/database/composer_draft_store.dart';
 import 'package:Kelivo/core/models/composer_draft.dart';
@@ -143,6 +144,38 @@ void main() {
     },
   );
 
+  test(
+    'retirement preserves a file being added to another draft during commit',
+    () async {
+      await store.load('a');
+      await store.load('b');
+      final file = await File(
+        '${(await store.directoryFor('a')).path}/shared.png',
+      ).writeAsString('pixels');
+      store.setInput('a', const ComposerDraftInput(text: 'replacement'));
+      final writing = Completer<void>(), proceed = Completer<void>();
+      commits.onNextCommit = () async {
+        writing.complete();
+        await proceed.future;
+      };
+      final retirement = store.releaseReplacedFiles('a', [file.path]);
+      await writing.future;
+      store.setInput(
+        'b',
+        ComposerDraftInput(images: [DraftImage(path: file.path)]),
+      );
+      proceed.complete();
+      await retirement;
+      await store.flush();
+      final copy = File(store.peek('b')!.active.images.single.path);
+      expect(await copy.readAsString(), 'pixels');
+      expect(p.equals(copy.path, file.path), isFalse);
+      await store.releaseReplacedFiles('a', [file.path]);
+      expect(await file.exists(), isFalse);
+      expect(await copy.readAsString(), 'pixels');
+    },
+  );
+
   test('retirement follows edits made during the first disk commit', () async {
     await store.load('a');
     final dir = await store.directoryFor('a');
@@ -170,11 +203,36 @@ void main() {
   });
 
   test(
+    'retiring a picked file preserves a same-named app file and its draft copy',
+    () async {
+      await store.load('a');
+      final docs = root.path.replaceAll(Platform.pathSeparator, '/');
+      SandboxPathResolver.debugSetDirs(docsDir: docs);
+      addTearDown(SandboxPathResolver.debugSetDirs);
+      final picked = File('$docs/external/images/picked.png');
+      final internal = File('$docs/images/picked.png');
+      await picked.parent.create(recursive: true);
+      await internal.parent.create(recursive: true);
+      await picked.writeAsString('external');
+      await internal.writeAsString('internal');
+      final appCopy = File(await store.ownFile('a', internal.path));
+      final pickedCopy = File(await store.ownFile('a', picked.path));
+      expect(await pickedCopy.readAsString(), 'external');
+      expect(await appCopy.readAsString(), 'internal');
+      await store.releaseReplacedFiles('a', [picked.path]);
+      expect(await appCopy.exists(), isTrue);
+      expect(await pickedCopy.exists(), isFalse);
+      expect(await internal.readAsString(), 'internal');
+      expect(await picked.readAsString(), 'external');
+    },
+  );
+
+  test(
     'retiring and re-adding an external image recreates its private copy',
     () async {
       await store.load('a');
       final source = await File(
-        '${root.path}/picked.png',
+        p.join(root.path, 'picked.png'),
       ).writeAsString('pixels');
       final input = ComposerDraftInput(images: [DraftImage(path: source.path)]);
       store.setInput('a', input);
@@ -573,16 +631,44 @@ void main() {
   );
 
   test(
+    'a failed input drain releases readers and keeps the last draft',
+    () async {
+      await store.load('a');
+      store.setInput('a', const ComposerDraftInput(text: 'original'));
+      final drain = Completer<void>();
+      final closing = expectLater(
+        store.finishInput('a', drain.future, () => fail('unexpected snapshot')),
+        throwsStateError,
+      );
+      final waiting = store.load('a');
+      await store.load('b');
+      drain.completeError(StateError('input failed'));
+      await closing;
+      expect((await waiting).active.text, 'original');
+      expect((await store.load('a')).active.text, 'original');
+    },
+  );
+
+  test(
     'failed overwrite keeps saved drafts and rejects old captured operations',
     () async {
       await store.load('a');
       store.setInput('a', const ComposerDraftInput(text: 'keep'));
       final epoch = store.inputEpoch('a', editMessageId: null);
+      final drain = Completer<void>();
+      final closing = store.finishInput(
+        'a',
+        drain.future,
+        () => const ComposerDraftInput(text: 'retired'),
+      );
       await expectLater(
         store.overwrite(() async => throw StateError('restore failed')),
         throwsStateError,
       );
       expect(store.suspended, isFalse);
+      drain.complete();
+      await closing;
+      expect((await store.load('a')).active.text, 'keep');
       store.mutateCaptured(
         'a',
         epoch,
@@ -614,7 +700,7 @@ void main() {
     () async {
       final victim = await File('${root.path}/keep.txt').writeAsString('keep');
       final dir = await store.directoryFor('../');
-      expect(dir.path.startsWith('${root.path}/files/'), isTrue);
+      expect(p.isWithin(p.join(root.path, 'files'), dir.path), isTrue);
       await store.removePrivateDirectory('../');
       expect(await victim.readAsString(), 'keep');
     },

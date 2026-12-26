@@ -37,7 +37,6 @@ import '../backup_restart_dialog.dart';
 import '../widgets/backup_reminder_helpers.dart';
 import '../widgets/backup_scope_tile.dart';
 import '../widgets/backup_encryption_tile.dart';
-import '../widgets/storage_migration_notice_button.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
 import 'package:Kelivo/shared/widgets/section_card.dart';
 import '../../../core/database/startup_failure_report.dart' show formatBytes;
@@ -262,14 +261,7 @@ class _BackupPageState extends State<BackupPage> {
           ),
         ),
         title: Text(l10n.backupPageTitle),
-        actions: [
-          StorageMigrationNoticeButton(
-            dataDirectory: context
-                .read<LocalSnapshotProvider>()
-                .appDataDirectory,
-          ),
-          const SizedBox(width: 12),
-        ],
+        actions: const [SizedBox(width: 12)],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -1161,20 +1153,6 @@ class _BackupPageState extends State<BackupPage> {
           ),
         ],
       ),
-      if (Platform.isIOS)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: Text(
-            l10n.backupPageIosSystemBackupNote,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.45,
-              color: Theme.of(
-                context,
-              ).colorScheme.onSurface.withValues(alpha: 0.55),
-            ),
-          ),
-        ),
     ];
   }
 
@@ -1494,7 +1472,7 @@ class _BackupReminderMobileSection extends StatelessWidget {
             },
           ),
           _iosDivider(context),
-          const ExternalBackupControls(desktop: false),
+          const ExternalBackupControls(),
           _iosDivider(context),
           _iosNavRow(
             context,
@@ -1957,7 +1935,7 @@ class _IosOutlineButton extends StatefulWidget {
 class _IosOutlineButtonState extends State<_IosOutlineButton> {
   bool _pressed = false;
   void _set(bool v) {
-    if (_pressed != v) setState(() => _pressed = v);
+    if (mounted && _pressed != v) setState(() => _pressed = v);
   }
 
   @override
@@ -2008,7 +1986,7 @@ class _IosFilledButton extends StatefulWidget {
 class _IosFilledButtonState extends State<_IosFilledButton> {
   bool _pressed = false;
   void _set(bool v) {
-    if (_pressed != v) setState(() => _pressed = v);
+    if (mounted && _pressed != v) setState(() => _pressed = v);
   }
 
   @override

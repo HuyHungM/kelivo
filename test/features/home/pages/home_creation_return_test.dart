@@ -1,4 +1,4 @@
-import 'package:Kelivo/desktop/hotkeys/chat_action_bus.dart';
+import 'package:Kelivo/features/home/services/chat_action_bus.dart';
 import 'package:Kelivo/features/home/pages/home_mobile_layout.dart';
 import 'package:Kelivo/features/home/pages/home_page.dart';
 import 'package:Kelivo/features/home/widgets/message_list_view.dart';

@@ -12,8 +12,15 @@ import '../../../support/fake_workspace_runtime.dart';
 
 class StdioTestRuntime extends FakeWorkspaceRuntime
     implements WorkspaceStdioRuntime {
+  StdioTestRuntime({this.failEventCancellation = false}) {
+    events.onCancel = () async {
+      if (failEventCancellation) throw StateError('event cancellation failed');
+    };
+  }
+
   final events = StreamController<CommandEvent>();
   final writes = <String>[];
+  final bool failEventCancellation;
   bool started = true;
   bool cancelled = false;
   Future<void> Function(String)? onWrite;
@@ -191,6 +198,24 @@ void main() {
     expect(await messages, [
       {'id': 1, 'result': {}},
     ]);
+  });
+
+  test('event cancellation failure still closes the message stream', () async {
+    final runtime = StdioTestRuntime(failEventCancellation: true);
+    final transport = await WorkspaceStdioTransport.start(
+      runtime: runtime,
+      command: 'server',
+    );
+    final messages = transport.onMessage.toList();
+    transport.close();
+    await transport.onClose.timeout(const Duration(seconds: 1));
+    expect(await messages.timeout(const Duration(seconds: 1)), isEmpty);
+    expect(runtime.cancelled, isTrue);
+    expect(transport.failed, isTrue);
+    expect(
+      transport.describeError(StateError('fallback')),
+      contains('event cancellation failed'),
+    );
   });
 
   test(

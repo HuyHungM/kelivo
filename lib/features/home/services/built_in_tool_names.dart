@@ -15,6 +15,12 @@ abstract final class BuiltInToolNames {
     ...MemoryTools.allToolNames,
     ...MemoryTools.legacyToolNames,
     ...LocalToolNames.all,
+    // Retired iOS tools remain reserved for saved history and MCP disambiguation.
+    LocalToolNames.weather,
+    LocalToolNames.healthSummary,
+    LocalToolNames.remindersQuery,
+    LocalToolNames.remindersCreate,
+    LocalToolNames.remindersComplete,
     ...WorkspaceToolsService.toolNames,
   };
 

@@ -12,25 +12,21 @@ import 'frosted/chat_frosted_backdrop.dart';
 
 /// Shared assistant wallpaper + surface-mask gradient for chat surfaces.
 ///
-/// Mobile uses a 0.20→0.50 mask; desktop/tablet uses a lighter 0.08→0.36 mask.
+/// Uses a 0.20→0.50 mask at every width.
 /// All image tinting scales with [SettingsProvider.chatBackgroundMaskStrength]
 /// so zero shows the unmodified wallpaper in either layout.
 class ChatAssistantBackground extends StatelessWidget {
   const ChatAssistantBackground({
     super.key,
-    this.desktop = false,
     this.pinnedToBackdrop = false,
     this.includeSurfaceFill = false,
     this.expand = true,
   });
 
-  /// Desktop chat uses a lighter mask so the wallpaper stays more visible.
-  final bool desktop;
-
   /// Overlay copies use the full backdrop's size and composited origin.
   final bool pinnedToBackdrop;
 
-  /// Desktop layout paints [ColorScheme.surface] under the wallpaper.
+  /// Paints [ColorScheme.surface] under the wallpaper.
   final bool includeSurfaceFill;
 
   /// When false, an empty background is [SizedBox.shrink] (home mobile body).
@@ -91,11 +87,8 @@ class ChatAssistantBackground extends StatelessWidget {
       }
     }
 
-    final topAlpha = ((desktop ? 0.08 : 0.20) * maskStrength).clamp(0.0, 1.0);
-    final bottomAlpha = ((desktop ? 0.36 : 0.50) * maskStrength).clamp(
-      0.0,
-      1.0,
-    );
+    final topAlpha = ((0.20) * maskStrength).clamp(0.0, 1.0);
+    final bottomAlpha = ((0.50) * maskStrength).clamp(0.0, 1.0);
     final mask = IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(

@@ -523,67 +523,56 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  for (final desktop in [false, true]) {
-    testWidgets(
-      '${desktop ? 'desktop dialog' : 'mobile sheet'} shows the tapped step and closed tab header',
-      (tester) async {
-        debugDefaultTargetPlatformOverride = desktop
-            ? TargetPlatform.macOS
-            : TargetPlatform.iOS;
-        try {
-          await pump(tester, [
-            _tool('a'),
-            _tool('b', action: 'click', args: {'ref': 'e12'}),
-            _tool('c', action: 'type', args: {'text': 'last-step-only'}),
-          ], narrow: !desktop);
-          await toggle(tester);
-          await tester.tap(
-            find.descendant(of: step('b'), matching: find.text('Click')),
-          );
-          await tester.pumpAndSettle();
-          expect(
-            find.byKey(const ValueKey('tool_detail_desktop_dialog')),
-            desktop ? findsOneWidget : findsNothing,
-          );
-          final sections = tester
-              .widgetList<ToolDetailTextSection>(
-                find.byType(ToolDetailTextSection),
-              )
-              .toList();
-          expect(
-            sections.map((section) => section.label),
-            containsAll(['Arguments', 'Result']),
-          );
-          expect(sections.first.text, contains('"ref": "e12"'));
-          expect(sections.first.text, isNot(contains('last-step-only')));
-          expect(
-            find.byKey(const ValueKey('browser-step-detail-page')),
-            findsOneWidget,
-          );
-          final button = tester.widget<TextButton>(
-            find.byKey(const ValueKey('browser-step-detail-open')),
-          );
-          expect(button.onPressed, isNull);
-          final pageRect = tester.getRect(
-            find.byKey(const ValueKey('browser-step-detail-page')),
-          );
-          final buttonRect = tester.getRect(
-            find.byKey(const ValueKey('browser-step-detail-open')),
-          );
-          expect(
-            buttonRect.right,
-            closeTo(pageRect.right - 10, 1),
-            reason: 'The action must align with the trailing page inset',
-          );
-          expect(find.text('Tab was closed'), findsOneWidget);
-          expect(tester.takeException(), isNull);
-          await tester.pumpWidget(const SizedBox());
-        } finally {
-          debugDefaultTargetPlatformOverride = null;
-        }
-      },
-    );
-  }
+  testWidgets('mobile sheet shows the tapped step and closed tab header', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      await pump(tester, [
+        _tool('a'),
+        _tool('b', action: 'click', args: {'ref': 'e12'}),
+        _tool('c', action: 'type', args: {'text': 'last-step-only'}),
+      ], narrow: true);
+      await toggle(tester);
+      await tester.tap(
+        find.descendant(of: step('b'), matching: find.text('Click')),
+      );
+      await tester.pumpAndSettle();
+      final sections = tester
+          .widgetList<ToolDetailTextSection>(find.byType(ToolDetailTextSection))
+          .toList();
+      expect(
+        sections.map((section) => section.label),
+        containsAll(['Arguments', 'Result']),
+      );
+      expect(sections.first.text, contains('"ref": "e12"'));
+      expect(sections.first.text, isNot(contains('last-step-only')));
+      expect(
+        find.byKey(const ValueKey('browser-step-detail-page')),
+        findsOneWidget,
+      );
+      final button = tester.widget<TextButton>(
+        find.byKey(const ValueKey('browser-step-detail-open')),
+      );
+      expect(button.onPressed, isNull);
+      final pageRect = tester.getRect(
+        find.byKey(const ValueKey('browser-step-detail-page')),
+      );
+      final buttonRect = tester.getRect(
+        find.byKey(const ValueKey('browser-step-detail-open')),
+      );
+      expect(
+        buttonRect.right,
+        closeTo(pageRect.right - 10, 1),
+        reason: 'The action must align with the trailing page inset',
+      );
+      expect(find.text('Tab was closed'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 
   for (final (action, resultPage) in [
     (

@@ -15,12 +15,12 @@ import 'package:path/path.dart' as p;
 import 'package:Kelivo/core/models/workspace.dart';
 import 'package:Kelivo/core/models/environment_variable.dart';
 import 'package:Kelivo/core/models/workspace_binding.dart';
+import 'package:Kelivo/core/services/api/tool_call_cancellation.dart';
 import 'package:Kelivo/core/services/workspace/file_link_resolver.dart';
 import 'package:Kelivo/core/services/workspace/tool_run_registry.dart';
 import 'package:Kelivo/core/services/workspace/workspace_app_storage.dart';
 import 'package:Kelivo/core/services/workspace/workspace_paths.dart';
 import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
-import 'package:Kelivo/core/services/workspace/desktop_shell.dart';
 import 'package:Kelivo/core/services/workspace/workspace_tools_service.dart';
 import 'package:Kelivo/features/home/services/tool_approval_service.dart';
 import 'package:Kelivo/utils/mcp_structured_image.dart';
@@ -54,8 +54,20 @@ class _RecordingApproval extends ToolApprovalService {
 class _SandboxedRuntime extends FakeWorkspaceRuntime {
   @override
   Future<RuntimeStatus> status() async {
-    return const RuntimeStatus(ready: true, engine: 'fake', sandboxed: true);
+    return const RuntimeStatus(ready: true, engine: 'fake');
   }
+}
+
+String _requestHostCwd(CommandRequest request) {
+  for (final mount in request.mounts) {
+    if (request.cwd == mount.guest) return mount.host;
+    if (p.posix.isWithin(mount.guest, request.cwd)) {
+      return p.canonicalize(
+        p.join(mount.host, p.posix.relative(request.cwd, from: mount.guest)),
+      );
+    }
+  }
+  throw StateError('Unmapped guest cwd');
 }
 
 class _InterruptedWriter extends FakeWorkspaceRuntime {
@@ -64,8 +76,31 @@ class _InterruptedWriter extends FakeWorkspaceRuntime {
   @override
   Stream<CommandEvent> run(CommandRequest request) async* {
     yield const CommandStarted();
-    File(p.join(request.cwd, 'partial.txt')).writeAsStringSync('saved');
+    File(
+      p.join(_requestHostCwd(request), 'partial.txt'),
+    ).writeAsStringSync('saved');
     if (throwError) throw StateError('stream interrupted');
+  }
+}
+
+class _CancelFailure extends _SandboxedRuntime {
+  final started = Completer<void>();
+  final stop = Completer<String>();
+  final exit = Completer<CommandExited>();
+
+  @override
+  Stream<CommandEvent> run(CommandRequest request) async* {
+    requests.add(request);
+    yield const CommandStarted();
+    started.complete();
+    yield CommandOutput(OutputStreamKind.stdout, utf8.encode('final output'));
+    yield await exit.future;
+  }
+
+  @override
+  Future<void> cancel(String runId) async {
+    if (!stop.isCompleted) stop.complete(runId);
+    throw StateError('synthetic_stop_error');
   }
 }
 
@@ -85,7 +120,7 @@ class _PausedShellRuntime extends FakeWorkspaceRuntime {
       secondStarted.complete();
     }
     await File(
-      p.join(request.cwd, '${request.command}.txt'),
+      p.join(_requestHostCwd(request), '${request.command}.txt'),
     ).writeAsString('done');
     yield const CommandExited(
       exitCode: 0,
@@ -142,7 +177,6 @@ void main() {
   }
 
   WorkspaceToolContext ctx({
-    bool sandboxed = false,
     bool fullAccess = true,
     bool toolsUsed = false,
     bool shellNeedsApproval = false,
@@ -157,19 +191,13 @@ void main() {
   }) {
     final root = workspaceOverride ?? workspaceDir;
     final session = sessionOverride ?? sessionDir;
-    final paths = sandboxed
-        ? WorkspacePaths.sandboxed(
-            externalMounts: externalMounts,
-            loadExternalMounts: loadExternalMounts,
-            workspaceHostRoot: root.path,
-            sessionHostDir: session.path,
-            skillsHostDir: skillsDir.path,
-          )
-        : WorkspacePaths.native(
-            workspaceHostRoot: root.path,
-            sessionHostDir: session.path,
-            skillsHostDir: skillsDir.path,
-          );
+    final paths = WorkspacePaths.sandboxed(
+      externalMounts: externalMounts,
+      loadExternalMounts: loadExternalMounts,
+      workspaceHostRoot: root.path,
+      sessionHostDir: session.path,
+      skillsHostDir: skillsDir.path,
+    );
     return WorkspaceToolContext(
       workspace: workspace(
         shellNeedsApproval: shellNeedsApproval,
@@ -182,9 +210,7 @@ void main() {
       sessionDir: session,
       outputsDir: Directory(p.join(session.path, 'outputs')),
       conversationId: conversationId,
-      runtimeStatus:
-          status ??
-          RuntimeStatus(ready: true, engine: 'fake', sandboxed: sandboxed),
+      runtimeStatus: status ?? const RuntimeStatus(ready: true, engine: 'fake'),
       runtimeRegistered: runtimeRegistered,
     );
   }
@@ -215,6 +241,94 @@ void main() {
 
   ClientToolResult client(Object? raw) => ClientToolResult.fromHandler(raw);
 
+  for (final removed in ['replacement', 'teardown']) {
+    test('a retired guest run delivers its real exit after $removed', () async {
+      final runtime = _CancelFailure();
+      final tools = service(runtime: runtime);
+      final pending = tools.handle(ctx(), 'shell', {
+        'command': 'hold',
+      }, toolCallId: 'held');
+      await runtime.started.future.timeout(const Duration(seconds: 3));
+      final old = registry.running.single;
+      if (removed == 'replacement') {
+        registry.start(
+          'held',
+          'shell',
+          conversationId: 'conv-1',
+          runtimeRunId: 'replacement-run',
+        );
+        addTearDown(registry.dispose);
+      } else {
+        registry.dispose();
+      }
+      runtime.exit.complete(
+        const CommandExited(
+          exitCode: 0,
+          timedOut: false,
+          cancelled: false,
+          interrupted: false,
+          duration: Duration.zero,
+        ),
+      );
+      final result = client(await pending.timeout(const Duration(seconds: 3)));
+      expect(
+        jsonDecode(result.content)['exit_code'],
+        0,
+        reason: result.content,
+      );
+      expect(jsonDecode(result.content)['stdout'], 'final output');
+      expect(old.hasOutputBuffers, isFalse);
+      expect(old.awaitingHandoff, isFalse);
+      if (removed == 'replacement') {
+        expect(registry.running.single.runtimeRunId, 'replacement-run');
+      }
+    });
+  }
+
+  for (final didCancel in [true, false]) {
+    test(
+      'a failed guest stop awaits real exit (cancelled=$didCancel)',
+      () async {
+        final runtime = _CancelFailure();
+        final tools = service(runtime: runtime);
+        final cancel = Completer<void>();
+        final token = ToolCallCancellation(
+          isCancelled: () => cancel.isCompleted,
+          cancelled: cancel.future,
+        );
+        final pending = token.run(
+          () => tools.handle(ctx(), 'shell', {
+            'command': 'hold',
+          }, toolCallId: 'held'),
+        );
+        await runtime.started.future.timeout(const Duration(seconds: 3));
+        cancel.complete();
+        final id = await runtime.stop.future.timeout(
+          const Duration(seconds: 3),
+        );
+        expect(id, runtime.requests.single.runId);
+        await Future<void>.delayed(Duration.zero);
+        expect(registry.running.single.runtimeRunId, id);
+        runtime.exit.complete(
+          CommandExited(
+            exitCode: didCancel ? 137 : 0,
+            timedOut: false,
+            cancelled: didCancel,
+            interrupted: false,
+            duration: Duration.zero,
+          ),
+        );
+        final result = client(
+          await pending.timeout(const Duration(seconds: 3)),
+        );
+        expect(result.content, isNot(contains('synthetic_stop_error')));
+        expect(jsonDecode(result.content)['cancelled'], didCancel);
+        expect(registry.running, isEmpty);
+        expect(token.listenerCount, 0);
+      },
+    );
+  }
+
   Map<String, dynamic> jsonOf(Object? raw) {
     final decoded = jsonDecode(client(raw).content);
     return Map<String, dynamic>.from(decoded as Map);
@@ -223,6 +337,9 @@ void main() {
   WorkspaceToolMetadata metaOf(Object? raw) {
     return WorkspaceToolMetadata.fromJson(client(raw).metadata!);
   }
+
+  File guestFile(WorkspaceToolContext context, String path) =>
+      File(context.paths.resolve(path, cwd: context.cwd).hostPath);
 
   test(
     'environment injection uses raw values but shell and file results are private',
@@ -322,7 +439,11 @@ void main() {
       }, toolCallId: 'private-offload');
       final outputPath = jsonOf(result)['output_file'] as String;
       expect(client(result).content, isNot(contains(secret)));
-      expect(await File(outputPath).readAsString(), contains(secret));
+      expect(outputPath, startsWith('/chat/outputs/'));
+      expect(
+        await guestFile(context, outputPath).readAsString(),
+        contains(secret),
+      );
       final read = await tools.handle(context, 'read_file', {
         'path': outputPath,
         'limit': 10,
@@ -333,89 +454,37 @@ void main() {
     },
   );
 
-  for (final shell in [
-    const DesktopShell(
-      r'C:\Program Files\PowerShell\7\pwsh.exe',
-      DesktopShellKind.powerShell,
-      version: '7.6.9',
-    ),
-    const DesktopShell(
-      r'C:\Windows\powershell.exe',
-      DesktopShellKind.powerShell,
-      version: '5.1.19041.1',
-    ),
-    const DesktopShell(r'C:\Windows\cmd.exe', DesktopShellKind.cmd),
-    const DesktopShell('/bin/zsh', DesktopShellKind.posix),
-  ]) {
-    test(
-      'tool schema uses ${shell.name} and the prompt lists its variable references',
-      () {
-        final context = ctx(
-          status: RuntimeStatus(
-            ready: true,
-            engine: 'process',
-            sandboxed: false,
-            shell: shell,
-          ),
-        );
-        final definition = service()
-            .buildToolDefinitions(context)
-            .firstWhere((tool) => (tool['function'] as Map)['name'] == 'shell');
-        final schema = (definition['function'] as Map)['description'] as String;
-        final prompt = WorkspaceToolsService.buildPromptFragment(
-          context,
-          environmentVariableNames: ['API_KEY'],
-        );
-        expect(schema, contains(shell.name));
-        expect(schema, contains(shell.invocation));
-        expect(prompt, isNot(contains('Fresh non-interactive')));
-        expect(
-          prompt,
-          contains('Use ${shell.environmentReference} references'),
-        );
-        expect(schema, contains(shell.syntaxHint));
-        expect(schema, contains('Use non-interactive flags'));
-        expect(
-          schema,
-          contains('${context.paths.sessionHostDir}/outputs/<id>.txt'),
-        );
-        expect(schema, isNot(contains('sh -lc')));
-        if (shell.version?.startsWith('5.') == true) {
-          expect(schema, isNot(contains('Chain with &&.')));
-        }
-      },
+  test('tool schema keeps the Android guest shell contract', () {
+    final context = ctx();
+    final definition = service()
+        .buildToolDefinitions(context)
+        .firstWhere((tool) => (tool['function'] as Map)['name'] == 'shell');
+    final schema = (definition['function'] as Map)['description'] as String;
+    final prompt = WorkspaceToolsService.buildPromptFragment(
+      context,
+      environmentVariableNames: ['API_KEY'],
     );
-  }
-
-  test('tool execution carries the shell used in the model prompt', () async {
-    const shell = DesktopShell('/bin/zsh', DesktopShellKind.posix);
-    final runtime = FakeWorkspaceRuntime();
-    final context = ctx(
-      fullAccess: true,
-      status: const RuntimeStatus(
-        ready: true,
-        engine: 'process',
-        sandboxed: false,
-        shell: shell,
-      ),
-    );
-    await service(runtime: runtime).handle(context, 'shell', {
-      'command': 'print ok',
-    }, toolCallId: 'shell-snapshot');
-    expect(runtime.requests.single.shell, same(shell));
+    expect(schema, contains('configured shell -lc'));
+    expect(schema, contains('Environment > PRoot settings'));
+    expect(schema, contains('Use non-interactive flags'));
+    expect(schema, contains('/chat/outputs/<id>.txt'));
+    final parameters =
+        (definition['function'] as Map)['parameters'] as Map<String, dynamic>;
+    final timeout = (parameters['properties'] as Map)['timeout_seconds'] as Map;
+    expect(timeout['minimum'], 1);
+    expect(timeout['maximum'], 3600);
+    expect(timeout['description'], contains('range 1-3600'));
+    expect(prompt, contains(r'Use $NAME references'));
+    expect(schema, isNot(contains('native shell')));
   });
 
-  test('unavailable native shell points to shell settings', () {
+  test('unavailable guest environment points to workspace settings', () {
     final context = ctx(
-      status: const RuntimeStatus(
-        ready: false,
-        engine: 'process',
-        sandboxed: false,
-      ),
+      status: const RuntimeStatus(ready: false, engine: 'proot'),
     );
     final prompt = WorkspaceToolsService.buildPromptFragment(context);
-    expect(prompt, contains('Environment > Default shell'));
-    expect(prompt, isNot(contains('Sandbox environment not installed')));
+    expect(prompt, contains('Sandbox environment not installed'));
+    expect(prompt, isNot(contains('Default shell')));
   });
 
   test('workspace session facts are independent of file tool selection', () {
@@ -544,7 +613,7 @@ void main() {
           context,
           name,
           {
-            'path': target.path,
+            'path': '/workspace/untouched.txt',
             'command': 'exit 0',
             'content': 'changed',
             'old_string': 'original',
@@ -672,9 +741,9 @@ void main() {
         final result = await tools.handle(context, 'shell', {
           'command': 'download',
         }, toolCallId: 'progress-log');
-        final stored = await File(
-          jsonOf(result)['output_file'] as String,
-        ).readAsString();
+        final outputPath = jsonOf(result)['output_file'] as String;
+        expect(outputPath, startsWith('/chat/outputs/'));
+        final stored = await guestFile(context, outputPath).readAsString();
         expect(stored, contains('${'log line\n' * 5000}100%'));
         expect(stored, contains('error\n'));
         expect(stored, isNot(contains('\r')));
@@ -765,8 +834,13 @@ void main() {
         final payload = jsonOf(result);
         expect(payload['truncated'], isTrue);
         expect(payload['output_file'], isNotNull);
-        final offload = File(payload['output_file'] as String);
-        final second = File(jsonOf(results.last)['output_file'] as String);
+        final outputPath = payload['output_file'] as String;
+        expect(outputPath, startsWith('/chat/outputs/'));
+        final offload = guestFile(ctx(), outputPath);
+        final second = guestFile(
+          ctx(conversationId: 'child-2'),
+          jsonOf(results.last)['output_file'] as String,
+        );
         expect(offload.path, isNot(second.path));
         expect(offload.readAsLinesSync()[1], '1');
         expect(second.readAsLinesSync()[1], '2');
@@ -839,7 +913,7 @@ void main() {
         try {
           final write = await tools
               .handle(ctx(conversationId: 'conv-2'), tool, {
-                'path': other.path,
+                'path': '/workspace/other.txt',
                 if (tool == 'write_file') 'content': 'updated',
                 if (tool == 'edit_file') ...{
                   'old_string': 'original',
@@ -913,7 +987,6 @@ void main() {
           ..writeAsStringSync('original');
         const guest = '/mounts/Notes';
         final context = ctx(
-          sandboxed: true,
           externalMounts: [Mount(host: dir.path, guest: guest, readOnly: true)],
         );
         final prompt = WorkspaceToolsService.buildPromptFragment(context);
@@ -951,7 +1024,6 @@ void main() {
           Mount(host: dir.path, guest: guest, readOnly: resolves > 1),
         ];
         final context = ctx(
-          sandboxed: true,
           externalMounts: current(),
           loadExternalMounts: () async {
             resolves++;
@@ -976,7 +1048,7 @@ void main() {
       File(p.join(workspaceDir.path, 'n.txt')).writeAsStringSync('a\nb\nc\n');
       final tools = service();
       final result = await tools.handle(ctx(), 'read_file', {
-        'path': p.join(workspaceDir.path, 'n.txt'),
+        'path': '/workspace/n.txt',
         'offset': 2,
         'limit': 1,
       }, toolCallId: 'read-1');
@@ -991,7 +1063,7 @@ void main() {
       ).writeAsBytesSync(Uint8List.fromList([0x00, 0x01, 0xFF]));
       final payload = jsonOf(
         await service().handle(ctx(), 'read_file', {
-          'path': p.join(workspaceDir.path, 'blob.bin'),
+          'path': '/workspace/blob.bin',
         }, toolCallId: 'read-bin'),
       );
       expect(payload['binary'], isTrue);
@@ -1004,7 +1076,7 @@ void main() {
       ).writeAsBytesSync(img.encodePng(img.Image(width: 2, height: 2)));
       final result = client(
         await service().handle(ctx(), 'read_file', {
-          'path': p.join(workspaceDir.path, 'pic.png'),
+          'path': '/workspace/pic.png',
         }, toolCallId: 'read-img'),
       );
       expect(result.content, contains('![]('));
@@ -1013,11 +1085,11 @@ void main() {
 
     test('write_file and edit_file content shapes', () async {
       final tools = service();
-      final native = ctx();
+      final context = ctx();
       final target = p.join(workspaceDir.path, 'note.txt');
       final written = jsonOf(
-        await tools.handle(native, 'write_file', {
-          'path': target,
+        await tools.handle(context, 'write_file', {
+          'path': '/workspace/note.txt',
           'content': 'hello world',
         }, toolCallId: 'write-1'),
       );
@@ -1027,8 +1099,8 @@ void main() {
       expect(written['path'], endsWith('note.txt'));
       expect(written.containsKey('diff'), isFalse);
 
-      final edited = await tools.handle(native, 'edit_file', {
-        'path': target,
+      final edited = await tools.handle(context, 'edit_file', {
+        'path': '/workspace/note.txt',
         'old_string': 'hello',
         'new_string': 'howdy',
       }, toolCallId: 'edit-1');
@@ -1046,7 +1118,7 @@ void main() {
     test('edit failure message is passed through', () async {
       File(p.join(workspaceDir.path, 'x.txt')).writeAsStringSync('abc');
       final result = await service().handle(ctx(), 'edit_file', {
-        'path': p.join(workspaceDir.path, 'x.txt'),
+        'path': '/workspace/x.txt',
         'old_string': 'zzz',
         'new_string': 'yyy',
       }, toolCallId: 'edit-fail');
@@ -1062,28 +1134,28 @@ void main() {
       ).writeAsStringSync('needle');
       File(p.join(workspaceDir.path, 'b.md')).writeAsStringSync('hi');
       final tools = service();
-      final native = ctx();
+      final context = ctx();
 
       final listing = client(
-        await tools.handle(native, 'list_dir', {
-          'path': workspaceDir.path,
+        await tools.handle(context, 'list_dir', {
+          'path': '/workspace',
         }, toolCallId: 'list-1'),
       ).content;
       expect(listing, contains('sub/'));
       expect(listing, contains('b.md'));
 
       final glob = client(
-        await tools.handle(native, 'glob', {
+        await tools.handle(context, 'glob', {
           'pattern': '**/*.txt',
-          'path': workspaceDir.path,
+          'path': '/workspace',
         }, toolCallId: 'glob-1'),
       ).content;
       expect(glob, contains('a.txt'));
 
       final grep = client(
-        await tools.handle(native, 'grep', {
+        await tools.handle(context, 'grep', {
           'pattern': 'needle',
-          'path': workspaceDir.path,
+          'path': '/workspace',
         }, toolCallId: 'grep-1'),
       ).content;
       expect(grep, contains('needle'));
@@ -1094,7 +1166,7 @@ void main() {
         ..writeAsStringSync('old');
       Link(p.join(skillsDir.path, 'link.txt')).createSync(outside.path);
       final result = await service().handle(
-        ctx(sandboxed: true, fullAccess: true),
+        ctx(fullAccess: true),
         'write_file',
         {'path': '/skills/link.txt', 'content': 'new'},
         toolCallId: 'skill-write',
@@ -1114,7 +1186,7 @@ void main() {
         '/skills/receipt.txt',
         '/skills/.bundled-visualize/SKILL.md',
       ]) {
-        final result = await tools.handle(ctx(sandboxed: true), 'write_file', {
+        final result = await tools.handle(ctx(), 'write_file', {
           'path': path,
           'content': 'overwritten',
         }, toolCallId: 'metadata-write');
@@ -1135,7 +1207,7 @@ void main() {
           refreshes++;
         },
       );
-      final context = ctx(sandboxed: true);
+      final context = ctx();
       const resource = '/skills/demo/references/example.md';
       final writeResource = await tools.handle(context, 'write_file', {
         'path': resource,
@@ -1185,7 +1257,7 @@ void main() {
             return binding;
           },
         );
-        final context = ctx(fullAccess: false);
+        final context = ctx(fullAccess: false, shellNeedsApproval: true);
         Future<void> run(String id) async {
           final result = await tools.handle(
             context,
@@ -1230,7 +1302,7 @@ void main() {
             readPermissionState: (_) => binding,
           );
           await tools.handle(
-            ctx(fullAccess: true),
+            ctx(fullAccess: true, shellNeedsApproval: true),
             'shell',
             {'command': 'printf ok'},
             toolCallId: 'stale-grant',
@@ -1254,7 +1326,7 @@ void main() {
             runtime: FakeWorkspaceRuntime(),
             readPermissionState: (_) => state,
           ).handle(
-            ctx(fullAccess: false),
+            ctx(fullAccess: false, shellNeedsApproval: true),
             'shell',
             {'command': 'printf ok'},
             toolCallId: 'pending-shell',
@@ -1278,7 +1350,7 @@ void main() {
       final runtime = _SandboxedRuntime();
       final tools = service(runtime: runtime);
       await tools.handle(
-        ctx(sandboxed: true, fullAccess: false, shellNeedsApproval: true),
+        ctx(fullAccess: false, shellNeedsApproval: true),
         'shell',
         {'command': 'printf ok'},
         toolCallId: 'appr-1',
@@ -1293,7 +1365,7 @@ void main() {
       final runtime = _SandboxedRuntime();
       final tools = service(runtime: runtime);
       await tools.handle(
-        ctx(sandboxed: true, fullAccess: true, shellNeedsApproval: true),
+        ctx(fullAccess: true, shellNeedsApproval: true),
         'shell',
         {'command': 'printf ok'},
         toolCallId: 'appr-2',
@@ -1302,53 +1374,47 @@ void main() {
       expect(approval.calls, 0);
     });
 
-    test(
-      'native shell forces approval even without shellNeedsApproval',
-      () async {
-        final approval = _RecordingApproval();
-        final tools = service(
-          runtime: FakeWorkspaceRuntime(useRealProcess: canRunReal),
-        );
-        await tools.handle(
-          ctx(sandboxed: false, fullAccess: false, shellNeedsApproval: false),
-          'shell',
-          {'command': 'printf ok'},
-          toolCallId: 'appr-3',
-          approvalService: approval,
-        );
-        expect(approval.calls, 1);
-      },
-    );
-
-    test('native outside write requests approval in default mode', () async {
-      final approval = _RecordingApproval()..allow = false;
-      final outside = p.join(
-        Directory.current.path,
-        'kelivo_ws_outside_test.txt',
+    test('guest shell follows shellNeedsApproval in request mode', () async {
+      final approval = _RecordingApproval();
+      final tools = service(
+        runtime: FakeWorkspaceRuntime(useRealProcess: canRunReal),
       );
-      addTearDown(() {
-        final file = File(outside);
-        if (file.existsSync()) file.deleteSync();
-      });
-      final result = await service().handle(
+      await tools.handle(
         ctx(fullAccess: false),
-        'write_file',
-        {'path': outside, 'content': 'nope'},
-        toolCallId: 'appr-out',
+        'shell',
+        {'command': 'printf ok'},
+        toolCallId: 'appr-3',
         approvalService: approval,
       );
-      expect(approval.calls, 1);
-      expect(jsonOf(result)['error'], 'approval_denied');
-      expect(jsonOf(result)['message'], 'nope');
-      expect(File(outside).existsSync(), isFalse);
+      expect(approval.calls, 0);
     });
+
+    test(
+      'guest outside write is rejected even when approval is available',
+      () async {
+        final approval = _RecordingApproval()..allow = false;
+        final outside = File(p.join(tmp.path, 'outside.txt'))
+          ..writeAsStringSync('original');
+        Link(p.join(workspaceDir.path, 'escape.txt')).createSync(outside.path);
+        final result = await service().handle(
+          ctx(fullAccess: false),
+          'write_file',
+          {'path': '/workspace/escape.txt', 'content': 'nope'},
+          toolCallId: 'appr-out',
+          approvalService: approval,
+        );
+        expect(approval.calls, 0);
+        expect(jsonOf(result)['error'], 'path_outside');
+        expect(outside.readAsStringSync(), 'original');
+      },
+    );
   });
 
   test(
     'file tools return the same reference and only mutations are produced',
     () async {
       final tools = service();
-      final context = ctx(sandboxed: true);
+      final context = ctx();
       final fileName = Platform.isWindows ? 'report 报告.txt' : 'report:报告.txt';
       final path = '/workspace/$fileName';
       final write = metaOf(
@@ -1428,7 +1494,6 @@ void main() {
     () async {
       final external = Directory(p.join(tmp.path, 'external'))..createSync();
       final context = ctx(
-        sandboxed: true,
         externalMounts: [
           Mount(
             host: external.path,
@@ -1473,7 +1538,7 @@ void main() {
 
   test('newline-only edits remain produced files', () async {
     final tools = service();
-    final context = ctx(sandboxed: true);
+    final context = ctx();
     for (final pair in [('hello', 'hello\n'), ('hello\r\n', 'hello\n')]) {
       final file = File(p.join(workspaceDir.path, 'newlines.txt'));
       await file.writeAsString(pair.$1);
@@ -1492,60 +1557,53 @@ void main() {
     }
   });
 
-  for (final sandboxed in [false, true]) {
-    for (final filename in ['SKILL.md', 'skill.md', 'Skill.MD', 'notes.md']) {
-      test('skill reads recognize $filename (sandboxed=$sandboxed)', () async {
-        final skillFile = File(p.join(skillsDir.path, 'skill-id', filename));
-        await skillFile.parent.create();
-        await skillFile.writeAsString('Skill instructions');
-        final readIds = <String>[];
-        final tools = WorkspaceToolsService(
-          onSkillRead: (id) async {
-            readIds.add(id);
-          },
+  for (final filename in ['SKILL.md', 'skill.md', 'Skill.MD', 'notes.md']) {
+    test('skill reads recognize $filename', () async {
+      final skillFile = File(p.join(skillsDir.path, 'skill-id', filename));
+      await skillFile.parent.create();
+      await skillFile.writeAsString('Skill instructions');
+      final readIds = <String>[];
+      final tools = WorkspaceToolsService(
+        onSkillRead: (id) async {
+          readIds.add(id);
+        },
+      );
+      for (var i = 0; i < 2; i++) {
+        final result = metaOf(
+          await tools.handle(ctx(), 'read_file', {
+            'path': '/skills/skill-id/$filename',
+          }, toolCallId: 'read-skill-$i'),
         );
-        for (var i = 0; i < 2; i++) {
-          final result = metaOf(
-            await tools.handle(ctx(sandboxed: sandboxed), 'read_file', {
-              'path': sandboxed ? '/skills/skill-id/$filename' : skillFile.path,
-            }, toolCallId: 'read-skill-$i'),
-          );
-          expect(result.status, 'ok');
-        }
-        expect(
-          readIds,
-          filename == 'notes.md' ? isEmpty : ['skill-id', 'skill-id'],
-        );
-      });
-    }
-    test(
-      'failed and non-skill reads are not counted (sandboxed=$sandboxed)',
-      () async {
-        final workspaceFile = File(p.join(workspaceDir.path, 'SKILL.md'));
-        await workspaceFile.writeAsString('Workspace documentation');
-        final readIds = <String>[];
-        final tools = WorkspaceToolsService(
-          onSkillRead: (id) async => readIds.add(id),
-        );
-        final context = ctx(sandboxed: sandboxed);
-        final outside = metaOf(
-          await tools.handle(context, 'read_file', {
-            'path': sandboxed ? '/workspace/SKILL.md' : workspaceFile.path,
-          }, toolCallId: 'outside-skill'),
-        );
-        expect(outside.status, 'ok');
-        final missing = metaOf(
-          await tools.handle(context, 'read_file', {
-            'path': sandboxed
-                ? '/skills/missing/skill.md'
-                : p.join(skillsDir.path, 'missing', 'skill.md'),
-          }, toolCallId: 'missing-skill'),
-        );
-        expect(missing.status, 'error');
-        expect(readIds, isEmpty);
-      },
-    );
+        expect(result.status, 'ok');
+      }
+      expect(
+        readIds,
+        filename == 'notes.md' ? isEmpty : ['skill-id', 'skill-id'],
+      );
+    });
   }
+  test('failed and non-skill reads are not counted', () async {
+    final workspaceFile = File(p.join(workspaceDir.path, 'SKILL.md'));
+    await workspaceFile.writeAsString('Workspace documentation');
+    final readIds = <String>[];
+    final tools = WorkspaceToolsService(
+      onSkillRead: (id) async => readIds.add(id),
+    );
+    final context = ctx();
+    final outside = metaOf(
+      await tools.handle(context, 'read_file', {
+        'path': '/workspace/SKILL.md',
+      }, toolCallId: 'outside-skill'),
+    );
+    expect(outside.status, 'ok');
+    final missing = metaOf(
+      await tools.handle(context, 'read_file', {
+        'path': '/skills/missing/skill.md',
+      }, toolCallId: 'missing-skill'),
+    );
+    expect(missing.status, 'error');
+    expect(readIds, isEmpty);
+  });
 
   test('runtime failures do not attribute files to the command', () async {
     for (final throwError in [true, false]) {
@@ -1635,7 +1693,7 @@ void main() {
       await service().handle(
         ctx(toolsUsed: false, fullAccess: true),
         'read_file',
-        {'path': p.join(workspaceDir.path, 'a.txt')},
+        {'path': '/workspace/a.txt'},
         toolCallId: 'lock-1',
         conversationId: 'conv-1',
       );
@@ -1644,7 +1702,7 @@ void main() {
       expect(touched, ['ws1']);
     });
 
-    test('does not mark tools used on denial', () async {
+    test('does not mark tools used on rejection', () async {
       final result = await service().handle(
         ctx(fullAccess: false, toolsUsed: false),
         'write_file',
@@ -1652,7 +1710,8 @@ void main() {
         toolCallId: 'lock-deny',
         conversationId: 'conv-1',
       );
-      expect(metaOf(result).status, 'denied');
+      expect(metaOf(result).status, 'error');
+      expect(jsonOf(result)['error'], 'path_error');
       expect(extrasById, isEmpty);
       expect(touched, isEmpty);
     });

@@ -9,6 +9,7 @@ import 'app_localizations_en.dart';
 import 'app_localizations_ko.dart';
 import 'app_localizations_ru.dart';
 import 'app_localizations_tr.dart';
+import 'app_localizations_vi.dart';
 import 'app_localizations_zh.dart';
 
 // ignore_for_file: type=lint
@@ -101,6 +102,7 @@ abstract class AppLocalizations {
     Locale('ko'),
     Locale('ru'),
     Locale('tr'),
+    Locale('vi'),
     Locale('zh'),
     Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans'),
     Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
@@ -1924,12 +1926,6 @@ abstract class AppLocalizations {
   /// **'Clear'**
   String get assistantEditClearButton;
 
-  /// Tooltip on the desktop navigation rail's chat icon button.
-  ///
-  /// In en, this message translates to:
-  /// **'Chat'**
-  String get desktopNavChatTooltip;
-
   /// Tooltip on the desktop nav rail's translate button; also used as the translate page header.
   ///
   /// In en, this message translates to:
@@ -1948,23 +1944,11 @@ abstract class AppLocalizations {
   /// **'Global Search'**
   String get desktopNavGlobalSearchTooltip;
 
-  /// Tooltip on the desktop nav rail's theme toggle button.
-  ///
-  /// In en, this message translates to:
-  /// **'Theme'**
-  String get desktopNavThemeToggleTooltip;
-
   /// Tooltip on the desktop nav rail's settings icon button.
   ///
   /// In en, this message translates to:
   /// **'Settings'**
   String get desktopNavSettingsTooltip;
-
-  /// Context-menu item that opens an emoji picker to set the avatar as an emoji.
-  ///
-  /// In en, this message translates to:
-  /// **'Use emoji'**
-  String get desktopAvatarMenuUseEmoji;
 
   /// Error snackbar shown when the camera cannot be used because permission was not granted.
   ///
@@ -1977,18 +1961,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open Settings'**
   String get openSystemSettings;
-
-  /// Context-menu item to pick an image file and save it as the avatar.
-  ///
-  /// In en, this message translates to:
-  /// **'Change from image…'**
-  String get desktopAvatarMenuChangeFromImage;
-
-  /// Context-menu item that resets the avatar back to its default.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset avatar'**
-  String get desktopAvatarMenuReset;
 
   /// Menu row that opens the local image picker to set the assistant avatar.
   ///
@@ -2889,36 +2861,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save'**
   String get assistantSettingsAddSheetSave;
-
-  /// Header title of the desktop settings pane listing assistants.
-  ///
-  /// In en, this message translates to:
-  /// **'Assistants'**
-  String get desktopAssistantsListTitle;
-
-  /// Sidebar tab label for switching to the assistants list view.
-  ///
-  /// In en, this message translates to:
-  /// **'Assistants'**
-  String get desktopSidebarTabAssistants;
-
-  /// Sidebar tab label for switching to the topics list view.
-  ///
-  /// In en, this message translates to:
-  /// **'Topics'**
-  String get desktopSidebarTabTopics;
-
-  /// System tray menu item that brings the app window to the foreground.
-  ///
-  /// In en, this message translates to:
-  /// **'Show Window'**
-  String get desktopTrayMenuShowWindow;
-
-  /// System tray menu item that quits the application.
-  ///
-  /// In en, this message translates to:
-  /// **'Exit'**
-  String get desktopTrayMenuExit;
 
   /// Label for the global hotkey action that shows or hides the app window.
   ///
@@ -6256,6 +6198,36 @@ abstract class AppLocalizations {
   /// **'Add'**
   String get chatInputBarMoreTooltip;
 
+  /// Tooltip and mobile sheet title for the chat composer button grouping camera, photo, and file attachment actions.
+  ///
+  /// In en, this message translates to:
+  /// **'Attach'**
+  String get chatInputBarAttachmentsTooltip;
+
+  /// Tooltip and mobile sheet title for the chat composer button grouping secondary model and conversation actions.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get chatInputBarActionsMoreTooltip;
+
+  /// Tooltip and accessibility label for the chat composer button that sends a message when no generation is running.
+  ///
+  /// In en, this message translates to:
+  /// **'Send message'**
+  String get chatInputBarSendTooltip;
+
+  /// Tooltip and accessibility label for the chat composer button that stops the current generation when there is no sendable draft.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop generating'**
+  String get chatInputBarStopTooltip;
+
+  /// Tooltip and accessibility label for the chat composer button that queues a sendable draft while generation is running.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue message'**
+  String get chatInputBarQueueTooltip;
+
   /// Tooltip on the mic icon in the chat input bar, indicating the button starts voice input.
   ///
   /// In en, this message translates to:
@@ -9511,24 +9483,6 @@ abstract class AppLocalizations {
   /// **'Share'**
   String get shareProviderSheetShareButton;
 
-  /// Context-menu item on a provider that opens the share dialog.
-  ///
-  /// In en, this message translates to:
-  /// **'Share'**
-  String get desktopProviderContextMenuShare;
-
-  /// Button in the share dialog that copies the share string text.
-  ///
-  /// In en, this message translates to:
-  /// **'Copy code'**
-  String get desktopProviderShareCopyText;
-
-  /// Button in the share dialog that copies the QR code image.
-  ///
-  /// In en, this message translates to:
-  /// **'Copy QR'**
-  String get desktopProviderShareCopyQr;
-
   /// Default label for the provider's API base URL input field.
   ///
   /// In en, this message translates to:
@@ -11047,36 +11001,6 @@ abstract class AppLocalizations {
   /// **'Auto switch to Topics'**
   String get displaySettingsPageAutoSwitchTopicsTitle;
 
-  /// Label for the switch in desktop Display settings that removes the fixed maximum width for the message list and input box.
-  ///
-  /// In en, this message translates to:
-  /// **'Full-width chat'**
-  String get desktopDisplaySettingsFullWidthChatTitle;
-
-  /// Tooltip beside the full-width chat switch in desktop Display settings. The chat area is the space available between the sidebars.
-  ///
-  /// In en, this message translates to:
-  /// **'Expand messages and the input box to fill the chat area.'**
-  String get desktopDisplaySettingsFullWidthChatSubtitle;
-
-  /// Label for choosing whether the topic list sits on the left or right.
-  ///
-  /// In en, this message translates to:
-  /// **'Topic position'**
-  String get desktopDisplaySettingsTopicPositionTitle;
-
-  /// Topic position option placing the topic list on the left.
-  ///
-  /// In en, this message translates to:
-  /// **'Left'**
-  String get desktopDisplaySettingsTopicPositionLeft;
-
-  /// Topic position option placing the topic list on the right.
-  ///
-  /// In en, this message translates to:
-  /// **'Right'**
-  String get desktopDisplaySettingsTopicPositionRight;
-
   /// Hint explaining the new-chat-on-launch toggle creates a chat automatically at startup.
   ///
   /// In en, this message translates to:
@@ -11143,12 +11067,6 @@ abstract class AppLocalizations {
   /// **'Theme Color'**
   String get displaySettingsPageThemeColorTitle;
 
-  /// Card title grouping desktop font settings such as app and code fonts.
-  ///
-  /// In en, this message translates to:
-  /// **'Fonts'**
-  String get desktopSettingsFontsTitle;
-
   /// Linux-only toggle label to hide the system title bar.
   ///
   /// In en, this message translates to:
@@ -11172,30 +11090,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show window pin button'**
   String get desktopShowWindowPinButton;
-
-  /// Help text for the window pin button visibility switch in desktop display settings. Hiding the control preserves the current session's window stacking order.
-  ///
-  /// In en, this message translates to:
-  /// **'Pinning lasts until you unpin or quit Kelivo, even if you hide the button.'**
-  String get desktopShowWindowPinButtonDescription;
-
-  /// Tooltip and accessibility label on the desktop window pin button when the window is unpinned. Activating it keeps Kelivo above other windows.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep window on top'**
-  String get desktopPinWindow;
-
-  /// Tooltip and accessibility label on the desktop window pin button when the window is pinned. Activating it restores the normal window stacking order.
-  ///
-  /// In en, this message translates to:
-  /// **'Unpin window'**
-  String get desktopUnpinWindow;
-
-  /// Error notification shown when the system fails to apply a user's request to pin or unpin the desktop window.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not change the window’s always-on-top state.'**
-  String get desktopWindowPinError;
 
   /// Tip under the Linux title-bar toggle warning that window buttons are also hidden and the window manager must be used.
   ///
@@ -11227,18 +11121,6 @@ abstract class AppLocalizations {
   /// **'Minimize to tray on close'**
   String get displaySettingsPageTrayMinimizeOnCloseTitle;
 
-  /// Label for the app-wide font family setting and its chooser dialog title.
-  ///
-  /// In en, this message translates to:
-  /// **'App Font'**
-  String get desktopFontAppLabel;
-
-  /// Label for the code font family setting and its chooser dialog title.
-  ///
-  /// In en, this message translates to:
-  /// **'Code Font'**
-  String get desktopFontCodeLabel;
-
   /// Value shown when no custom font is set, meaning the system default font is used.
   ///
   /// In en, this message translates to:
@@ -11250,12 +11132,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Monospace'**
   String get desktopFontFamilyMonospaceDefault;
-
-  /// Placeholder text in the font picker's search field, prompting the user to type to filter the font list.
-  ///
-  /// In en, this message translates to:
-  /// **'Filter fonts...'**
-  String get desktopFontFilterHint;
 
   /// Label for the App Font setting row and its entry in the settings search index.
   ///
@@ -11286,12 +11162,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn’t apply this font. Choose a valid TTF or OTF file.'**
   String get fontPickerImportFailed;
-
-  /// Status text shown while the desktop font list is still loading.
-  ///
-  /// In en, this message translates to:
-  /// **'Loading fonts…'**
-  String get desktopFontLoading;
 
   /// Current value in Display settings when the app, code or terminal font comes from a local font file.
   ///
@@ -14083,12 +13953,6 @@ abstract class AppLocalizations {
   /// **'Assistant'**
   String get assistantEditPresetRoleAssistant;
 
-  /// Warning snackbar shown when text-to-speech is used but no TTS provider is configured.
-  ///
-  /// In en, this message translates to:
-  /// **'Please add a TTS provider first'**
-  String get desktopTtsPleaseAddProvider;
-
   /// Settings menu item and page title for the network proxy configuration.
   ///
   /// In en, this message translates to:
@@ -14316,12 +14180,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{seconds}s until retry ({attempt}/{maxRetries})'**
   String autoRetryCountdown(int seconds, int attempt, int maxRetries);
-
-  /// Toggle label in desktop display settings controlling whether the provider name appears in the model capsule; also indexed in settings search.
-  ///
-  /// In en, this message translates to:
-  /// **'Show provider in model capsule'**
-  String get desktopShowProviderInModelCapsule;
 
   /// Popup menu item in the webview page that opens the current page in an external browser.
   ///
@@ -20212,18 +20070,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Terminal'**
   String get terminalTitle;
-
-  /// Button label to open the workspace directory in the system terminal.
-  ///
-  /// In en, this message translates to:
-  /// **'Open in system terminal'**
-  String get terminalOpenInSystem;
-
-  /// Label above the host directory path shown in the system terminal card.
-  ///
-  /// In en, this message translates to:
-  /// **'Host directory'**
-  String get terminalHostDirectory;
 
   /// Info snackbar message telling the user to bind a workspace before opening a terminal.
   ///
@@ -31475,42 +31321,6 @@ abstract class AppLocalizations {
   /// **'Save'**
   String get workspaceEnvNativeShellSave;
 
-  /// Desktop display settings, tray section: switch to register Kelivo to start when the user logs in to this device. Disabled by default.
-  ///
-  /// In en, this message translates to:
-  /// **'Launch at startup'**
-  String get desktopAutostartTitle;
-
-  /// Tooltip for the desktop launch-at-startup switch. This is a device-local operating system setting.
-  ///
-  /// In en, this message translates to:
-  /// **'Start Kelivo when you sign in to this computer.'**
-  String get desktopAutostartDescription;
-
-  /// Desktop display settings, tray section: switch to keep the main window hidden only when the system starts Kelivo at login.
-  ///
-  /// In en, this message translates to:
-  /// **'Hide to tray on automatic startup'**
-  String get desktopAutostartHiddenTitle;
-
-  /// Tooltip for hiding the desktop window on automatic startup. Explains prerequisites and that manual launches remain visible.
-  ///
-  /// In en, this message translates to:
-  /// **'Requires launch at startup and the tray icon. Opening Kelivo manually still shows the window.'**
-  String get desktopAutostartHiddenDescription;
-
-  /// Desktop startup switch tooltip when the current macOS version does not support the system login-item API.
-  ///
-  /// In en, this message translates to:
-  /// **'Launch at startup requires macOS 13 or later.'**
-  String get desktopAutostartUnsupported;
-
-  /// Desktop startup setting failure tooltip and error notification, including when system approval is required. No placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not apply the startup setting. Check this app in your system startup or login-item settings and try again.'**
-  String get desktopAutostartError;
-
   /// Total output token limit for summary generation, including reasoning and summary text. Also labels the recovery action that opens this field.
   ///
   /// In en, this message translates to:
@@ -32195,12 +32005,6 @@ abstract class AppLocalizations {
   /// **'S3'**
   String get backupAutoDestinationS3;
 
-  /// Desktop automatic backup folder settings or write result. Local folder
-  ///
-  /// In en, this message translates to:
-  /// **'Local folder'**
-  String get backupAutoDestinationLocal;
-
   /// Shown in external backup settings or completion notifications. Set up WebDAV or S3 first.
   ///
   /// In en, this message translates to:
@@ -32254,12 +32058,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No limit'**
   String get backupAutoLocalRetentionUnlimited;
-
-  /// Desktop automatic backup folder settings or write result. Back up to this folder now
-  ///
-  /// In en, this message translates to:
-  /// **'Back up to this folder now'**
-  String get backupAutoLocalNow;
 
   /// Desktop automatic backup folder settings or write result. Can't write to the chosen folder. Check that it is still available, or choose another one. Kelivo won't change the saved location on its own.
   ///
@@ -36502,8 +36300,14 @@ class _AppLocalizationsDelegate
   }
 
   @override
-  bool isSupported(Locale locale) =>
-      <String>['en', 'ko', 'ru', 'tr', 'zh'].contains(locale.languageCode);
+  bool isSupported(Locale locale) => <String>[
+    'en',
+    'ko',
+    'ru',
+    'tr',
+    'vi',
+    'zh',
+  ].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
@@ -36534,6 +36338,8 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
       return AppLocalizationsRu();
     case 'tr':
       return AppLocalizationsTr();
+    case 'vi':
+      return AppLocalizationsVi();
     case 'zh':
       return AppLocalizationsZh();
   }

@@ -625,9 +625,13 @@ void main() {
     });
 
     tearDown(() async {
-      PathProviderPlatform.instance = previousPathProvider;
-      await chatService.close();
-      await database.close();
+      try {
+        await chatService.close();
+        await repo.close();
+        settings.dispose();
+      } finally {
+        PathProviderPlatform.instance = previousPathProvider;
+      }
     });
 
     Future<String> replay({

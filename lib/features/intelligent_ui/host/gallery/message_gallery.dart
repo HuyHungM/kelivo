@@ -212,7 +212,6 @@ class _GenUiMessageGalleryState extends State<GenUiMessageGallery> {
                     Expanded(
                       child: ChatFrostedBackdrop(
                         backdrop: const ChatAssistantBackground(
-                          desktop: true,
                           includeSurfaceFill: true,
                         ),
                         child: UiActionsScope(

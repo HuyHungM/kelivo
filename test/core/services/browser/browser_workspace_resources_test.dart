@@ -47,26 +47,15 @@ void main() {
       );
       addTearDown(local.close);
       expect(local.host, isNot(scope.host));
-      for (final useHttps in [false, true]) {
-        final uri = local.internalUrl(
-          'kelivo://session/index.html',
-          android: useHttps,
-        );
-        expect(
-          String.fromCharCodes((await local.read(uri))!.bytes),
-          'session page',
-        );
-        expect(local.publicUrl(uri.toString()), 'kelivo://session/index.html');
-        expect(await scope.read(uri), isNull);
-        final report = local.internalUrl(
-          'kelivo://chat/outputs/report.html',
-          android: useHttps,
-        );
-        expect(
-          String.fromCharCodes((await local.read(report))!.bytes),
-          'report',
-        );
-      }
+      final uri = local.internalUrl('kelivo://session/index.html');
+      expect(
+        String.fromCharCodes((await local.read(uri))!.bytes),
+        'session page',
+      );
+      expect(local.publicUrl(uri.toString()), 'kelivo://session/index.html');
+      expect(await scope.read(uri), isNull);
+      final report = local.internalUrl('kelivo://chat/outputs/report.html');
+      expect(String.fromCharCodes((await local.read(report))!.bytes), 'report');
       expect(
         local.dataAccessPath('notes.app.html.data/state.json'),
         '/chat/notes.app.html.data/state.json',
@@ -104,7 +93,7 @@ void main() {
       'kelivo://workspace/',
     );
     for (final url in ['kelivo://workspace', 'kelivo://workspace/']) {
-      expect((await scope.file(Uri.parse(url))).path, endsWith('/index.html'));
+      expect((await scope.file(Uri.parse(url))).path, endsWith('index.html'));
     }
     await File('${bindings['chat-a']!.path}/index.html').delete();
     for (final url in ['kelivo://workspace', 'kelivo://workspace/']) {
@@ -220,54 +209,39 @@ void main() {
     );
   });
 
-  test(
-    'public entry and relative assets resolve on both platform transports',
-    () async {
-      for (final android in [false, true]) {
-        final url = scope.internalUrl(
-          'kelivo://workspace/index.html',
-          android: android,
-        );
-        expect(url.scheme, android ? 'https' : 'kelivo');
-        expect((await scope.read(url))!.mime, 'text/html');
-        expect(
-          String.fromCharCodes(
-            (await scope.read(url.resolve('app.js')))!.bytes,
-          ),
-          'window.loaded = true;',
-        );
-        expect(
-          (await scope.read(url.resolve('data.json')))!.mime,
-          'application/json',
-        );
-        expect(
-          scope.publicUrl(url.toString()),
-          'kelivo://workspace/index.html',
-        );
-        expect(
-          scope.publicUrl(url.resolve('app.js?v=2#x').toString()),
-          'kelivo://workspace/app.js?v=2#x',
-        );
-      }
-      expect(
-        (await scope.read(
-          scope.internalUrl('kelivo://workspace/', android: false),
-        ))!.mime,
-        'text/html',
-      );
-      expect(
-        BrowserService.normalizeAddress('kelivo://workspace/index.html'),
-        'kelivo://workspace/index.html',
-      );
-      expect(
-        BrowserToolsService.validateArguments({
-          'action': 'open',
-          'url': 'kelivo://workspace/index.html',
-        })['url'],
-        'kelivo://workspace/index.html',
-      );
-    },
-  );
+  test('public entry and relative assets resolve on scoped HTTPS', () async {
+    final url = scope.internalUrl('kelivo://workspace/index.html');
+    expect(url.scheme, 'https');
+    expect((await scope.read(url))!.mime, 'text/html');
+    expect(
+      String.fromCharCodes((await scope.read(url.resolve('app.js')))!.bytes),
+      'window.loaded = true;',
+    );
+    expect(
+      (await scope.read(url.resolve('data.json')))!.mime,
+      'application/json',
+    );
+    expect(scope.publicUrl(url.toString()), 'kelivo://workspace/index.html');
+    expect(
+      scope.publicUrl(url.resolve('app.js?v=2#x').toString()),
+      'kelivo://workspace/app.js?v=2#x',
+    );
+    expect(
+      (await scope.read(scope.internalUrl('kelivo://workspace/')))!.mime,
+      'text/html',
+    );
+    expect(
+      BrowserService.normalizeAddress('kelivo://workspace/index.html'),
+      'kelivo://workspace/index.html',
+    );
+    expect(
+      BrowserToolsService.validateArguments({
+        'action': 'open',
+        'url': 'kelivo://workspace/index.html',
+      })['url'],
+      'kelivo://workspace/index.html',
+    );
+  });
 
   test(
     'origins are stable within a binding and isolated between conversations',
@@ -277,9 +251,7 @@ void main() {
       expect(again.host, scope.host);
       expect(other.host, isNot(scope.host));
       expect(
-        await scope.read(
-          other.internalUrl('kelivo://workspace/index.html', android: false),
-        ),
+        await scope.read(other.internalUrl('kelivo://workspace/index.html')),
         isNull,
       );
       again.close();
@@ -291,10 +263,7 @@ void main() {
   test(
     'revoking or changing the binding immediately stops resource reads',
     () async {
-      final url = scope.internalUrl(
-        'kelivo://workspace/index.html',
-        android: false,
-      );
+      final url = scope.internalUrl('kelivo://workspace/index.html');
       bindings.remove('chat-a');
       expect(await scope.read(url), isNull);
       bindings['chat-a'] = await Directory('${root.path}/new-root').create();

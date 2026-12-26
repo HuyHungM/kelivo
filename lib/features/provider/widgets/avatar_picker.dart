@@ -9,20 +9,13 @@ import 'provider_icon_picker.dart';
 
 Future<void> showAvatarPicker(
   BuildContext context, {
-  required bool desktop,
-  required GlobalKey anchorKey,
   required AvatarConfig? current,
   required ValueChanged<AvatarConfig?> onSelected,
   bool usePhotoLibrary = false,
   bool Function(Uri?)? validateImageUrl,
   String keyPrefix = 'avatar-input',
 }) async {
-  final choice = await showProviderAvatarSourceMenu(
-    context,
-    desktop: desktop,
-    allowEmoji: true,
-    anchorKey: anchorKey,
-  );
+  final choice = await showProviderAvatarSourceMenu(context, allowEmoji: true);
   if (choice == null || !context.mounted) return;
 
   AvatarConfig? avatar;
@@ -32,7 +25,6 @@ Future<void> showAvatarPicker(
     case AvatarSource.builtin:
       final asset = await showProviderIconPicker(
         context,
-        desktop: desktop,
         selectedAsset: current?.type == AvatarType.icon ? current!.value : null,
       );
       if (asset == null) return;
@@ -60,7 +52,6 @@ Future<void> showAvatarPicker(
         type: choice == AvatarSource.lobehub
             ? AvatarType.lobehub
             : AvatarType.url,
-        desktop: desktop,
         initial: current,
         validateImageUrl: validateImageUrl,
         keyPrefix: keyPrefix,

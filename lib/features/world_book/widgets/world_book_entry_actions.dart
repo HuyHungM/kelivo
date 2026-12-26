@@ -5,7 +5,6 @@ import '../../../core/models/world_book.dart';
 import '../../../core/providers/world_book_provider.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/ios_checkbox.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/ios_text_button.dart';
@@ -24,38 +23,22 @@ Future<bool> showWorldBookEntryTransfer(
   final targets = provider.books
       .where((book) => copy || book.id != sourceBookId)
       .toList();
-  final platform = Theme.of(context).platform;
-  final desktop =
-      ResponsiveHelper.isDesktop(context) ||
-      platform == TargetPlatform.macOS ||
-      platform == TargetPlatform.windows ||
-      platform == TargetPlatform.linux;
   Widget picker(BuildContext context) =>
       _DestinationPicker(books: targets, copy: copy);
-  final targetId = desktop
-      ? await showDialog<String>(
-          context: context,
-          builder: (context) => Dialog(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440, maxHeight: 540),
-              child: picker(context),
-            ),
-          ),
-        )
-      : await showModalBottomSheet<String>(
-          context: context,
-          isScrollControlled: true,
-          backgroundColor: context.overlaySurface,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-          ),
-          builder: (context) => ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * .75,
-            ),
-            child: picker(context),
-          ),
-        );
+  final targetId = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: context.overlaySurface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+    ),
+    builder: (context) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .75,
+      ),
+      child: picker(context),
+    ),
+  );
   if (targetId == null || !context.mounted) return false;
   final l10n = AppLocalizations.of(context)!;
   try {

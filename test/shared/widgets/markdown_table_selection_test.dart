@@ -100,7 +100,7 @@ void main() {
         await _drag(tester, reverse ? end : start, reverse ? start : end);
         expect(selected, expected, reason: 'reverse=$reverse');
       }
-    }, variant: TargetPlatformVariant.desktop());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 
   testWidgets('mobile selection includes table cells without toolbar text', (
@@ -176,7 +176,7 @@ void main() {
       await _drag(tester, reverse ? end : start, reverse ? start : end);
       expect(selected, 'Beta\tGamma', reason: 'reverse=$reverse');
     }
-  }, variant: TargetPlatformVariant.desktop());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('mobile wide table retains horizontal scrolling', (tester) async {
     String? selected;

@@ -1,9 +1,9 @@
+import 'package:Kelivo/shared/widgets/form_sheet.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/models/avatar_config.dart';
 import '../../../core/models/mcp_presentation.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/emoji_picker_dialog.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../../utils/icon_cache.dart';
@@ -15,15 +15,10 @@ import '../../../shared/widgets/text_input_dialog.dart';
 Future<void> showMcpIconPicker(
   BuildContext context, {
   required FutureOr<void> Function(McpServerIcon?) onSelected,
-  bool? desktop,
   McpServerIcon? currentIcon,
 }) async {
   final l10n = AppLocalizations.of(context)!;
-  final choice = await showProviderAvatarSourceMenu(
-    context,
-    desktop: desktop ?? ResponsiveHelper.isDesktop(context),
-    allowEmoji: true,
-  );
+  final choice = await showProviderAvatarSourceMenu(context, allowEmoji: true);
   if (choice == null || !context.mounted) return;
   try {
     McpServerIcon? icon;
@@ -44,7 +39,6 @@ Future<void> showMcpIconPicker(
       case AvatarSource.builtin:
         final asset = await showProviderIconPicker(
           context,
-          desktop: desktop ?? ResponsiveHelper.isDesktop(context),
           selectedAsset: currentIcon?.type == McpIconType.asset
               ? currentIcon!.value
               : null,
@@ -54,7 +48,6 @@ Future<void> showMcpIconPicker(
       case AvatarSource.url:
         final value = await _input(
           context,
-          desktop: desktop,
           title: l10n.sideDrawerImageUrlDialogTitle,
           hint: l10n.sideDrawerImageUrlDialogHint,
           valid: (value) => IconCache.isWebUri(Uri.tryParse(value)),
@@ -65,7 +58,6 @@ Future<void> showMcpIconPicker(
         final avatar = await showAvatarInputDialog(
           context,
           type: AvatarType.lobehub,
-          desktop: desktop ?? ResponsiveHelper.isDesktop(context),
           initial: currentIcon?.type == McpIconType.lobehub
               ? AvatarConfig(
                   type: AvatarType.lobehub,
@@ -96,13 +88,12 @@ Future<void> showMcpIconPicker(
 
 Future<String?> _input(
   BuildContext context, {
-  bool? desktop,
   required String title,
   required String hint,
   required bool Function(String) valid,
 }) async {
-  return showDialog<String>(
-    context: context,
+  return showFormSheet<String>(
+    context,
     builder: (_) => TextInputDialog(
       cancelLabel: AppLocalizations.of(context)!.mcpPageCancel,
       title: title,

@@ -116,7 +116,7 @@ void main() {
       assistant.dispose();
       service.dispose();
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 }
 

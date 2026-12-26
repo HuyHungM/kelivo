@@ -6,27 +6,21 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/providers/update_provider.dart';
-import '../../../core/services/update/update_manifest.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../theme/app_semantic_colors.dart';
 import '../pages/update_install_action.dart';
 import 'update_controls.dart';
 
 class UpdateDetailBody extends StatelessWidget {
-  const UpdateDetailBody({
-    super.key,
-    required this.desktop,
-    this.whatsNew = false,
-  });
-  final bool desktop, whatsNew;
+  const UpdateDetailBody({super.key, this.whatsNew = false});
+  final bool whatsNew;
   @override
   Widget build(BuildContext context) {
-    final (release, from, size, store) = context.select(
+    final (release, from, size) = context.select(
       (UpdateProvider u) => (
         whatsNew ? u.installed : u.release,
         whatsNew ? u.previousVersion : u.currentVersion,
         whatsNew ? 0 : u.total,
-        !whatsNew && u.platform.target == UpdateTarget.appStore,
       ),
     );
     if (release == null) return const SizedBox.shrink();
@@ -36,14 +30,13 @@ class UpdateDetailBody extends StatelessWidget {
     final meta = [
       l.appUpdateDate(DateFormat.MMMd(locale.toString()).format(release.date)),
       if (size > 0) updateSize(size),
-      if (store) 'App Store',
     ].join(' · ');
-    final inset = desktop ? 24.0 : 20.0;
+    const inset = 20.0;
     final dark = cs.brightness == Brightness.dark;
     final secondary = cs.onSurface.withValues(alpha: dark ? .68 : .66);
     final tertiary = cs.onSurface.withValues(alpha: .50);
     final header = Padding(
-      padding: EdgeInsets.fromLTRB(inset, desktop ? 24 : 8, inset, 16),
+      padding: const EdgeInsets.fromLTRB(inset, 8, inset, 16),
       child: Row(
         children: [
           ClipRRect(
@@ -129,8 +122,8 @@ class UpdateDetailBody extends StatelessWidget {
       ),
     );
     final notes = release.notesFor(locale.languageCode);
-    final lineHeight = desktop ? 20.0 : 22.0;
-    final textSize = desktop ? 14.0 : 15.0;
+    const lineHeight = 22.0;
+    const textSize = 15.0;
     final bulletTop =
         (MediaQuery.textScalerOf(context).scale(textSize) *
                 lineHeight /
@@ -189,8 +182,8 @@ class UpdateDetailBody extends StatelessWidget {
       ],
     ];
     final footer = Padding(
-      padding: EdgeInsets.fromLTRB(inset, 16, inset, desktop ? 20 : 8),
-      child: _UpdateActions(desktop: desktop, whatsNew: whatsNew),
+      padding: const EdgeInsets.fromLTRB(inset, 16, inset, 8),
+      child: _UpdateActions(whatsNew: whatsNew),
     );
     final handle = GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -202,7 +195,7 @@ class UpdateDetailBody extends StatelessWidget {
         child: UpdateSheetHandle(),
       ),
     );
-    final heading = [if (!desktop) handle, header, headerRule];
+    final heading = [handle, header, headerRule];
     return LayoutBuilder(
       builder: (context, panel) => Column(
         mainAxisSize: MainAxisSize.min,
@@ -228,9 +221,7 @@ class UpdateDetailBody extends StatelessWidget {
                     ...heading,
                     Flexible(
                       child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: desktop ? 303 : 311,
-                        ),
+                        constraints: BoxConstraints(maxHeight: 311),
                         child: _UpdateScrollView(
                           inset: inset,
                           entries: sections,
@@ -338,15 +329,15 @@ class _UpdateScrollView extends StatelessWidget {
 }
 
 class _UpdateActions extends StatelessWidget {
-  const _UpdateActions({required this.desktop, required this.whatsNew});
-  final bool desktop, whatsNew;
+  const _UpdateActions({required this.whatsNew});
+  final bool whatsNew;
   @override
   Widget build(BuildContext context) {
     final u = context.watch<UpdateProvider>();
     final l = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     void close() => Navigator.of(context).pop();
-    final later = UpdateButton(l.appUpdateLater, close, tonal: desktop);
+    final later = UpdateButton(l.appUpdateLater, close);
     final skip = UpdateButton(l.appUpdateSkip, () {
       u.skip();
       close();
@@ -421,37 +412,24 @@ class _UpdateActions extends StatelessWidget {
     } else {
       switch (u.phase) {
         case UpdatePhase.available:
-          final store = u.platform.target == UpdateTarget.appStore;
           final external = u.external;
-          final android = u.platform.target == UpdateTarget.android;
           final action = UpdateButton(
-            store
-                ? l.appUpdateStore
-                : external
-                ? l.appUpdateReleaseLink
-                : android
-                ? l.appUpdateDownloadInstall
-                : l.appUpdateDownload,
-            external ? () => u.openRelease(store: store) : u.download,
+            external ? l.appUpdateReleaseLink : l.appUpdateDownloadInstall,
+            external ? u.openRelease : u.download,
             primary: true,
-            wide: !desktop,
+            wide: true,
             icon: external ? LucideIcons.externalLink : LucideIcons.download,
-            iconAfter: store && !desktop,
           );
-          if (desktop) {
-            widgets.add(buttons([later, action], leading: skip));
-          } else {
-            widgets.addAll([
-              action,
-              Row(
-                spacing: 8,
-                children: [
-                  Expanded(child: skip),
-                  Expanded(child: later),
-                ],
-              ),
-            ]);
-          }
+          widgets.addAll([
+            action,
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(child: skip),
+                Expanded(child: later),
+              ],
+            ),
+          ]);
         case UpdatePhase.downloading:
           final cancel = UpdateButton(
             l.appUpdateCancelDownload,
@@ -498,19 +476,15 @@ class _UpdateActions extends StatelessWidget {
                 ),
               ],
             ),
-            if (desktop)
-              buttons([background], leading: cancel)
-            else
-              Row(
-                spacing: 8,
-                children: [
-                  Expanded(child: cancel),
-                  Expanded(child: background),
-                ],
-              ),
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(child: cancel),
+                Expanded(child: background),
+              ],
+            ),
           ]);
         case UpdatePhase.ready:
-          final android = u.platform.target == UpdateTarget.android;
           final status = Text.rich(
             TextSpan(
               children: [
@@ -522,39 +496,27 @@ class _UpdateActions extends StatelessWidget {
                     color: context.appColors.success,
                   ),
                 ),
-                TextSpan(
-                  text:
-                      '  ${u.waitingForReplies ? l.appUpdateWaiting : l.appUpdateDownloaded}',
-                ),
+                TextSpan(text: '  ${l.appUpdateDownloaded}'),
               ],
             ),
             textAlign: TextAlign.center,
             style: TextStyle(color: context.appColors.success, fontSize: 13),
           );
-          final action = u.waitingForReplies
-              ? UpdateButton(l.homePageCancel, u.cancelWaiting, tonal: true)
-              : UpdateButton(
-                  android ? l.appUpdateInstall : l.appUpdateRestartInstall,
-                  () => runUpdateInstall(context),
-                  primary: true,
-                  wide: !desktop,
-                  icon: android ? null : LucideIcons.rotateCw,
-                );
-          if (desktop) {
-            widgets.add(buttons([later, action], leading: status));
-          } else {
-            widgets.addAll([status, action]);
-          }
-          if (android) {
-            widgets.addAll([
-              Text(
-                l.appUpdateAndroidHint,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-              ),
-              link,
-            ]);
-          }
+          final action = UpdateButton(
+            l.appUpdateInstall,
+            () => runUpdateInstall(context),
+            primary: true,
+            wide: true,
+          );
+          widgets.addAll([status, action]);
+          widgets.addAll([
+            Text(
+              l.appUpdateAndroidHint,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+            link,
+          ]);
         case UpdatePhase.failed:
           widgets.add(
             section(
@@ -574,64 +536,9 @@ class _UpdateActions extends StatelessWidget {
                 : l.appUpdateResumeDownload,
             u.download,
             primary: true,
-            wide: !desktop,
+            wide: true,
           );
-          if (desktop) {
-            widgets.add(buttons([later, resume], leading: link));
-          } else {
-            widgets.addAll([resume, link]);
-          }
-        case UpdatePhase.unreadable:
-          widgets.add(
-            section(
-              l.appUpdateCannotRead,
-              l.appUpdateCannotReadHint,
-              LucideIcons.triangleAlert,
-              cs.error,
-            ),
-          );
-          widgets.add(
-            buttons([
-              UpdateButton(
-                l.appUpdateDownloadAgain,
-                u.waitingForReplies ? null : u.download,
-                tonal: true,
-              ),
-              u.waitingForReplies
-                  ? UpdateButton(l.homePageCancel, u.cancelWaiting)
-                  : UpdateButton(
-                      l.retry,
-                      () => runUpdateInstall(context),
-                      primary: true,
-                    ),
-            ], leading: later),
-          );
-        case UpdatePhase.manual:
-          widgets.add(
-            section(
-              l.appUpdateManual,
-              switch (u.platform.target) {
-                UpdateTarget.macos => l.appUpdateManualMac,
-                UpdateTarget.linuxAppImage => l.appUpdateManualLinux,
-                _ => l.appUpdateManualDesktop,
-              },
-              LucideIcons.info,
-              context.appColors.warning,
-            ),
-          );
-          widgets.add(
-            buttons([
-              later,
-              UpdateButton(
-                u.platform.target == UpdateTarget.linuxAppImage
-                    ? l.appUpdateOpenFolder
-                    : l.appUpdateOpenPackage,
-                () => runUpdateInstall(context),
-                primary: true,
-                icon: LucideIcons.folderOpen,
-              ),
-            ]),
-          );
+          widgets.addAll([resume, link]);
         case UpdatePhase.installing:
           widgets.addAll([
             Text(
@@ -640,9 +547,6 @@ class _UpdateActions extends StatelessWidget {
             ),
             const LinearProgressIndicator(),
           ]);
-          if (u.platform.target != UpdateTarget.android) {
-            widgets.add(Text(l.appUpdateReopen, textAlign: TextAlign.center));
-          }
         case UpdatePhase.idle:
           break;
       }
@@ -655,7 +559,7 @@ class _UpdateActions extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: desktop ? 12 : 8,
+      spacing: 8,
       children: widgets,
     );
   }

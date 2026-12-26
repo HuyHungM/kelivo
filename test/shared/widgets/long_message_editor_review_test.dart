@@ -1,22 +1,14 @@
 import 'package:Kelivo/shared/widgets/long_message_editor.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_editor/re_editor.dart';
 
 void main() {
-  // Run each desktop platform in a separate test process so the dependency's
-  // platform constants cannot be initialized by another platform's test.
-  const platform = String.fromEnvironment('EDITOR_TEST_PLATFORM');
-  final target = platform == 'macos'
-      ? TargetPlatform.macOS
-      : platform == 'linux'
-      ? TargetPlatform.linux
-      : TargetPlatform.windows;
+  const target = TargetPlatform.android;
   final source = List.generate(150, (i) => '$i 中文 long message').join('\n');
 
-  void testDesktop(String description, WidgetTesterCallback callback) {
+  void testAndroid(String description, WidgetTesterCallback callback) {
     testWidgets(
       description,
       callback,
@@ -48,9 +40,7 @@ void main() {
     LogicalKeyboardKey key, {
     bool shift = false,
   }) async {
-    final modifier = target == TargetPlatform.macOS
-        ? LogicalKeyboardKey.metaLeft
-        : LogicalKeyboardKey.controlLeft;
+    const modifier = LogicalKeyboardKey.controlLeft;
     await tester.sendKeyDownEvent(modifier);
     if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await tester.sendKeyEvent(key);
@@ -60,64 +50,16 @@ void main() {
     await tester.pump();
   }
 
-  for (final initial in ['abc\ndef', 'abc\ndef\n$source']) {
-    testDesktop(
-      'collapsed cut/copy preserve text and clipboard (${initial.length} characters)',
-      (tester) async {
-        String? clipboard = 'previous clipboard';
-        var writes = 0;
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          (call) async {
-            if (call.method == 'Clipboard.setData') {
-              clipboard = (call.arguments as Map)['text'] as String;
-              writes++;
-            }
-            return null;
-          },
-        );
-        addTearDown(
-          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            SystemChannels.platform,
-            null,
-          ),
-        );
-        final text = TextEditingController(text: initial);
-        addTearDown(text.dispose);
-        await show(tester, text);
-        text.selection = const TextSelection.collapsed(offset: 1);
-        await tester.pump();
-        for (final key in [LogicalKeyboardKey.keyX, LogicalKeyboardKey.keyC]) {
-          await shortcut(tester, key);
-          expect(text.text, initial);
-          expect(text.selection, const TextSelection.collapsed(offset: 1));
-          expect(clipboard, 'previous clipboard');
-          expect(writes, 0);
-        }
-        text.selection = const TextSelection(baseOffset: 1, extentOffset: 5);
-        await tester.pump();
-        await shortcut(tester, LogicalKeyboardKey.keyX);
-        expect(text.text, initial.replaceRange(1, 5, ''));
-        expect(clipboard, 'bc\nd');
-        expect(writes, 1);
-        await tester.pump(const Duration(milliseconds: 600));
-        await shortcut(tester, LogicalKeyboardKey.keyZ);
-        expect(text.text, initial);
-        await tester.pumpWidget(const SizedBox.shrink());
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
-
-  testDesktop('desktop secondary click opens a working selection menu', (
-    tester,
-  ) async {
-    String? copied;
+  testAndroid('collapsed cut/copy preserve text and clipboard', (tester) async {
+    const initial = 'abc\ndef';
+    String? clipboard = 'previous clipboard';
+    var writes = 0;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async {
         if (call.method == 'Clipboard.setData') {
-          copied = (call.arguments as Map)['text'] as String;
+          clipboard = (call.arguments as Map)['text'] as String;
+          writes++;
         }
         return null;
       },
@@ -128,44 +70,39 @@ void main() {
         null,
       ),
     );
-    final text = TextEditingController(text: source);
+    final text = TextEditingController(text: initial);
     addTearDown(text.dispose);
     await show(tester, text);
-    await shortcut(tester, LogicalKeyboardKey.keyA);
-    final gesture = await tester.startGesture(
-      tester.getTopLeft(find.byType(CodeEditor)) + const Offset(40, 12),
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.text('Copy'), findsOneWidget);
-    await tester.tap(find.text('Copy'));
+    text.selection = const TextSelection.collapsed(offset: 1);
     await tester.pump();
-    expect(copied, source);
-    expect(find.text('Copy'), findsNothing);
-    final again = await tester.startGesture(
-      tester.getTopLeft(find.byType(CodeEditor)) + const Offset(40, 12),
-      kind: PointerDeviceKind.mouse,
-      buttons: kSecondaryMouseButton,
-    );
-    await again.up();
-    await tester.pumpAndSettle();
-    expect(find.text('Copy'), findsOneWidget);
-    text.text = 'short';
+    for (final key in [LogicalKeyboardKey.keyX, LogicalKeyboardKey.keyC]) {
+      await shortcut(tester, key);
+      expect(text.text, initial);
+      expect(text.selection, const TextSelection.collapsed(offset: 1));
+      expect(clipboard, 'previous clipboard');
+      expect(writes, 0);
+    }
+    text.selection = const TextSelection(baseOffset: 1, extentOffset: 5);
     await tester.pump();
-    expect(find.text('Copy'), findsNothing);
+    await shortcut(tester, LogicalKeyboardKey.keyX);
+    expect(text.text, initial.replaceRange(1, 5, ''));
+    expect(clipboard, 'bc\nd');
+    expect(writes, 1);
+    await tester.pump(const Duration(milliseconds: 600));
+    await shortcut(tester, LogicalKeyboardKey.keyZ);
+    expect(text.text, initial);
+    await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
   });
 
-  testDesktop('delete across the threshold can undo and redo by keyboard', (
+  testAndroid('delete across the threshold can undo and redo by keyboard', (
     tester,
   ) async {
     final text = TextEditingController(text: source);
     addTearDown(text.dispose);
     await show(tester, text);
-    await shortcut(tester, LogicalKeyboardKey.keyA);
+    text.selection = TextSelection(baseOffset: 0, extentOffset: source.length);
+    await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
     await tester.pump();
@@ -181,7 +118,7 @@ void main() {
     expect(find.byType(TextField), findsOneWidget);
   });
 
-  testDesktop('paragraph layouts stay bounded while editing and scrolling', (
+  testAndroid('paragraph layouts stay bounded while editing and scrolling', (
     tester,
   ) async {
     final text = TextEditingController(text: source);
@@ -238,7 +175,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testDesktop('paste across the threshold preserves earlier undo history', (
+  testAndroid('paste across the threshold preserves earlier undo history', (
     tester,
   ) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -279,7 +216,7 @@ void main() {
 
   for (final reversed in [false, true]) {
     for (final deltas in [false, true]) {
-      testDesktop('cross-line IME newline reversed=$reversed deltas=$deltas', (
+      testAndroid('cross-line IME newline reversed=$reversed deltas=$deltas', (
         tester,
       ) async {
         final original = 'abc\ndef\nghi\n$source';

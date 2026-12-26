@@ -1,16 +1,13 @@
-import '../../../utils/platform_utils.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:io';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/models/image_edit_document.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../utils/image_edit_renderer.dart';
@@ -144,7 +141,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   double _pinchTextSize = 42;
   Map<int, ImageEditDocument>? _textBefore, _gestureBefore, _sizeBefore;
   List<Offset> _points = [];
-  Offset? _start, _hover;
+  Offset? _start;
   _CropHandle? _cropHandle;
   double? _aspect;
   Size _viewport = Size.zero;
@@ -344,30 +341,18 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     _finishText();
     if (_dirty) {
       _confirming = true;
-      final desktop =
-          (ResponsiveHelper.isDesktop(context) ||
-          PlatformUtils.isDesktopTarget);
-      final confirmed = desktop
-          ? await showDialog<bool>(
-              context: context,
-              builder: (ctx) => Dialog(
-                backgroundColor: Colors.transparent,
-                constraints: const BoxConstraints(maxWidth: 320),
-                child: _discardCard(ctx, false),
-              ),
-            )
-          : await showModalBottomSheet<bool>(
-              context: context,
-              backgroundColor: Colors.transparent,
-              showDragHandle: false,
-              useSafeArea: true,
-              isScrollControlled: true,
-              builder: (ctx) => SafeArea(
-                top: false,
-                minimum: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: SingleChildScrollView(child: _discardCard(ctx, true)),
-              ),
-            );
+      final confirmed = await showModalBottomSheet<bool>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        showDragHandle: false,
+        useSafeArea: true,
+        isScrollControlled: true,
+        builder: (ctx) => SafeArea(
+          top: false,
+          minimum: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: SingleChildScrollView(child: _discardCard(ctx, true)),
+        ),
+      );
       _confirming = false;
       if (confirmed != true || !mounted) return;
     }
@@ -997,12 +982,8 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   @override
   Widget build(BuildContext context) {
     if (_images.isEmpty) return const SizedBox.shrink();
-    final desktop =
-        (ResponsiveHelper.isDesktop(context) || PlatformUtils.isDesktopTarget);
     final typing =
-        !desktop &&
-        _editingText != null &&
-        MediaQuery.viewInsetsOf(context).bottom > 0;
+        _editingText != null && MediaQuery.viewInsetsOf(context).bottom > 0;
     return PopScope(
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, result) {
@@ -1019,32 +1000,19 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
             focusNode: _focus,
             autofocus: true,
             onKeyEvent: _key,
-            child: SafeArea(
-              child: desktop ? _desktopLayout() : _mobileLayout(typing),
-            ),
+            child: SafeArea(child: _mobileLayout(typing)),
           ),
         ),
       ),
     );
   }
 
-  Widget _desktopLayout() => Column(
-    children: [
-      _topBar(true),
-      Expanded(child: _stage(false)),
-      _editorControls(),
-      Padding(padding: const EdgeInsets.only(bottom: 16), child: _rail(true)),
-    ],
-  );
   Widget _mobileLayout(bool typing) => Column(
     children: [
-      SizedBox(
-        height: 56,
-        child: typing ? const SizedBox.shrink() : _topBar(false),
-      ),
+      SizedBox(height: 56, child: typing ? const SizedBox.shrink() : _topBar()),
       Expanded(child: _stage(typing)),
       _editorControls(typing: typing),
-      if (!typing) SizedBox(height: 64, child: _rail(false)),
+      if (!typing) SizedBox(height: 64, child: _rail()),
     ],
   );
   Widget _editorControls({bool typing = false}) => Column(
@@ -1059,16 +1027,14 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       SizedBox(height: 60, child: _bottomSlot()),
     ],
   );
-  Widget _topBar(bool desktop) => SizedBox(
-    height: desktop ? 58 : 56,
+  Widget _topBar() => SizedBox(
+    height: 56,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: CustomMultiChildLayout(
         delegate: _EditorToolbarLayout(
           Directionality.of(context),
-          windowControlsWidth: defaultTargetPlatform == TargetPlatform.macOS
-              ? 84
-              : 0,
+          windowControlsWidth: 0,
         ),
         children: [
           LayoutId(
@@ -1162,11 +1128,8 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       builder: (context, constraints) {
         _viewport = constraints.biggest;
         final geometry = _geometry;
-        final desktop =
-            (ResponsiveHelper.isDesktop(context) ||
-            PlatformUtils.isDesktopTarget);
         final available = Size(
-          math.max(1, _viewport.width - (desktop ? 184 : 24)),
+          math.max(1, _viewport.width - 24),
           math.max(1, _viewport.height - 20),
         );
         final fitted = applyBoxFit(
@@ -1226,156 +1189,126 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
         return Stack(
           children: [
             Positioned.fill(
-              child: MouseRegion(
-                onHover: (e) {
-                  if (_tool == _Tool.mosaic) {
-                    setState(() => _hover = e.localPosition);
-                  }
-                },
-                onExit: (_) => setState(() => _hover = null),
-                child: Listener(
-                  key: const ValueKey('image-editor-stage'),
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: _pointerDown,
-                  onPointerMove: _pointerMove,
-                  onPointerUp: _pointerUp,
-                  onPointerCancel: _pointerUp,
-                  child: InteractiveViewer(
-                    transformationController: _zoom,
-                    minScale: 1,
-                    maxScale: 5,
-                    scaleEnabled:
-                        !(_tool == _Tool.text &&
-                            _selectedText != null &&
-                            _editingText == null),
-                    onInteractionStart: (_) {
-                      if (_tool == _Tool.text &&
+              child: Listener(
+                key: const ValueKey('image-editor-stage'),
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: _pointerDown,
+                onPointerMove: _pointerMove,
+                onPointerUp: _pointerUp,
+                onPointerCancel: _pointerUp,
+                child: InteractiveViewer(
+                  transformationController: _zoom,
+                  minScale: 1,
+                  maxScale: 5,
+                  scaleEnabled:
+                      !(_tool == _Tool.text &&
                           _selectedText != null &&
-                          _editingText == null) {
-                        _pinchBefore = Map.of(_docs);
-                        _pinchTextSize = _doc.texts[_selectedText!].size;
-                      }
-                    },
-                    onInteractionUpdate: (details) {
-                      if (_pinchBefore != null &&
-                          _pointers.length > 1 &&
-                          _selectedText != null) {
-                        final texts = List<ImageEditText>.of(_doc.texts);
-                        _textSize = (_pinchTextSize * details.scale).clamp(
-                          18,
-                          96,
-                        );
-                        texts[_selectedText!] = texts[_selectedText!].copyWith(
-                          size: _textSize,
-                        );
-                        setState(
-                          () => _docs[_image.id] = _doc.copyWith(texts: texts),
-                        );
-                      }
-                    },
-                    onInteractionEnd: (_) {
-                      if (_pinchBefore != null) {
-                        setState(() => _record(_pinchBefore!));
-                        _pinchBefore = null;
-                      }
-                    },
-                    panEnabled: _tool == null || _pointers.length > 1,
-                    child: SizedBox(
-                      width: _viewport.width,
-                      height: _viewport.height,
-                      child: Stack(
-                        children: [
-                          Positioned.fromRect(
-                            rect: _fit,
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
+                          _editingText == null),
+                  onInteractionStart: (_) {
+                    if (_tool == _Tool.text &&
+                        _selectedText != null &&
+                        _editingText == null) {
+                      _pinchBefore = Map.of(_docs);
+                      _pinchTextSize = _doc.texts[_selectedText!].size;
+                    }
+                  },
+                  onInteractionUpdate: (details) {
+                    if (_pinchBefore != null &&
+                        _pointers.length > 1 &&
+                        _selectedText != null) {
+                      final texts = List<ImageEditText>.of(_doc.texts);
+                      _textSize = (_pinchTextSize * details.scale).clamp(
+                        18,
+                        96,
+                      );
+                      texts[_selectedText!] = texts[_selectedText!].copyWith(
+                        size: _textSize,
+                      );
+                      setState(
+                        () => _docs[_image.id] = _doc.copyWith(texts: texts),
+                      );
+                    }
+                  },
+                  onInteractionEnd: (_) {
+                    if (_pinchBefore != null) {
+                      setState(() => _record(_pinchBefore!));
+                      _pinchBefore = null;
+                    }
+                  },
+                  panEnabled: _tool == null || _pointers.length > 1,
+                  child: SizedBox(
+                    width: _viewport.width,
+                    height: _viewport.height,
+                    child: Stack(
+                      children: [
+                        Positioned.fromRect(
+                          rect: _fit,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned.fill(
+                                child: CustomPaint(
+                                  painter: ImageEditPainter(
+                                    source: _source!,
+                                    pixels: _pixels[_image.id],
+                                    document: _doc,
+                                    full: _tool == _Tool.crop,
+                                    selectedText: _editingText == null
+                                        ? _selectedText
+                                        : null,
+                                    editingText: _editingText,
+                                  ),
+                                ),
+                              ),
+                              if (typing)
                                 Positioned.fill(
-                                  child: CustomPaint(
-                                    painter: ImageEditPainter(
-                                      source: _source!,
-                                      pixels: _pixels[_image.id],
-                                      document: _doc,
-                                      full: _tool == _Tool.crop,
-                                      selectedText: _editingText == null
-                                          ? _selectedText
-                                          : null,
-                                      editingText: _editingText,
+                                  child: IgnorePointer(
+                                    child: ColoredBox(
+                                      color: Colors.black.withValues(
+                                        alpha: .34,
+                                      ),
                                     ),
                                   ),
                                 ),
-                                if (typing)
-                                  Positioned.fill(
-                                    child: IgnorePointer(
-                                      child: ColoredBox(
-                                        color: Colors.black.withValues(
-                                          alpha: .34,
-                                        ),
+                              if (_editingText != null)
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: CustomPaint(
+                                      painter: ImageEditPainter(
+                                        source: _source!,
+                                        pixels: _pixels[_image.id],
+                                        document: _doc,
+                                        textOnly: _editingText,
                                       ),
                                     ),
                                   ),
-                                if (_editingText != null)
-                                  Positioned.fill(
-                                    child: IgnorePointer(
-                                      child: CustomPaint(
-                                        painter: ImageEditPainter(
-                                          source: _source!,
-                                          pixels: _pixels[_image.id],
-                                          document: _doc,
-                                          textOnly: _editingText,
-                                        ),
+                                ),
+                              if (_tool == _Tool.crop)
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: CustomPaint(
+                                      painter: _CropPainter(
+                                        geometry,
+                                        _doc.crop ??
+                                            const Rect.fromLTWH(0, 0, 1, 1),
                                       ),
                                     ),
                                   ),
-                                if (_tool == _Tool.crop)
-                                  Positioned.fill(
-                                    child: IgnorePointer(
-                                      child: CustomPaint(
-                                        painter: _CropPainter(
-                                          geometry,
-                                          _doc.crop ??
-                                              const Rect.fromLTWH(0, 0, 1, 1),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                if (_editingText != null)
-                                  _editable(geometry, fitted),
-                              ],
-                            ),
+                                ),
+                              if (_editingText != null)
+                                _editable(geometry, fitted),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
             ),
-            if (_tool == _Tool.mosaic &&
-                _hover != null &&
-                !_boxMosaic &&
-                desktop)
-              Positioned(
-                left:
-                    _hover!.dx -
-                    _mosaicWidth * fitted.width / geometry.size.width / 2,
-                top:
-                    _hover!.dy -
-                    _mosaicWidth * fitted.width / geometry.size.width / 2,
-                child: IgnorePointer(
-                  child: Container(
-                    width: _mosaicWidth * fitted.width / geometry.size.width,
-                    height: _mosaicWidth * fitted.width / geometry.size.width,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white70),
-                    ),
-                  ),
-                ),
-              ),
             if (_tool != null && _tool != _Tool.crop)
               Positioned(
-                left: desktop ? 16 : 8,
+                left: 8,
                 top: _viewport.height * .3,
                 child: _SizeWedge(
                   onStart: () => _sizeBefore = Map.of(_docs),
@@ -1542,48 +1475,46 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     );
   }
 
-  Widget _rail(bool desktop) {
+  Widget _rail() {
     final entries = [
       (LucideIcons.crop, _l.imageEditorToolCrop),
       (LucideIcons.brush, _l.imageEditorToolDraw),
       (LucideIcons.type, _l.imageEditorToolText),
       (LucideIcons.grid3x3, _l.imageEditorToolMosaic),
     ];
-    final row = Row(
-      mainAxisSize: desktop ? MainAxisSize.min : MainAxisSize.max,
+    return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         for (var i = 0; i < entries.length; i++)
-          _toolButton(_Tool.values[i], entries[i].$1, entries[i].$2, desktop),
+          _toolButton(_Tool.values[i], entries[i].$1, entries[i].$2),
       ],
     );
-    return desktop ? _panel(row, padding: const EdgeInsets.all(5)) : row;
   }
 
-  Widget _toolButton(_Tool tool, IconData icon, String label, bool desktop) {
+  Widget _toolButton(_Tool tool, IconData icon, String label) {
     final active = _tool == tool;
-    final content = [
-      Icon(icon, size: 23, color: active ? _accent : Colors.white),
-      SizedBox(width: desktop ? 8 : 0, height: desktop ? 0 : 4),
-      Text(
-        label,
-        style: TextStyle(
-          fontSize: desktop ? 13 : 11.5,
-          color: active ? _accent : Colors.white,
-        ),
-      ),
-    ];
     return IosCardPress(
       key: ValueKey('image-editor-tool-${tool.name}'),
       onTap: _unavailable || _saving ? null : () => _selectTool(tool),
       baseColor: active ? _accent.withValues(alpha: .18) : Colors.transparent,
       borderRadius: BorderRadius.circular(14),
-      padding: EdgeInsets.symmetric(horizontal: desktop ? 14 : 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Opacity(
         opacity: _unavailable ? .35 : 1,
-        child: desktop
-            ? Row(children: content)
-            : Column(mainAxisSize: MainAxisSize.min, children: content),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 23, color: active ? _accent : Colors.white),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: active ? _accent : Colors.white,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

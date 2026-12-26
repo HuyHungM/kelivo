@@ -30,10 +30,10 @@ import 'package:Kelivo/utils/sandbox_path_resolver.dart';
 import '../../../support/business_test_harness.dart';
 import '../../../support/fake_workspace_runtime.dart';
 
-class _SandboxRuntime extends FakeWorkspaceRuntime {
+class _FailedStatusRuntime extends FakeWorkspaceRuntime {
   @override
   Future<RuntimeStatus> status() async =>
-      const RuntimeStatus(ready: true, engine: 'fake', sandboxed: true);
+      throw StateError('status unavailable');
 }
 
 class _FakePathProviderPlatform extends PathProviderPlatform {
@@ -117,105 +117,141 @@ void main() {
     );
   }
 
-  for (final sandboxed in [true, false]) {
+  for (final registered in [true, false]) {
     test(
-      'parent tools and file previews read the exact artifact written by a subtask (sandboxed=$sandboxed)',
+      'retains guest paths when runtime status is unavailable (registered=$registered)',
       () async {
-        final workspace = await workspaces.create(name: 'Shared workspace');
+        final workspace = await workspaces.create(name: 'Guest files');
         final binding = WorkspaceBinding(workspaceId: workspace.id);
         chat.newConversationExtras = (_) => binding.applyTo({});
-        final parent = await chat.createConversation(
+        final conversation = await chat.createConversation(
           title: 'Parent',
           assistantId: 'asst-1',
         );
-        final message = await chat.addMessage(
-          conversationId: parent.id,
-          role: 'assistant',
-          content: 'Delegating',
-        );
-        final child = Conversation(
-          title: 'Worker',
-          assistantId: 'asst-2',
-          extras: {
-            ...parent.extras,
-            'subagent': {
-              'parent': parent.id,
-              'message': message.id,
-              'shareParentFiles': true,
-            },
-          },
-        );
-        await chat.createSubtasks(parent.id, message.id, [child]);
-        final unrelated = await chat.createConversation(title: 'Unrelated');
-        final runtime = WorkspaceRuntimeProvider()
-          ..register(sandboxed ? _SandboxRuntime() : FakeWorkspaceRuntime());
-        final service = WorkspaceToolsService(
-          registry: ToolRunRegistry(),
+        final runtime = WorkspaceRuntimeProvider();
+        addTearDown(runtime.dispose);
+        if (registered) runtime.register(_FailedStatusRuntime());
+        final context = (await WorkspaceToolsService.resolve(
+          conversationId: conversation.id,
+          workspaceProvider: workspaces,
           runtimeProvider: runtime,
+          chatService: chat,
+        ))!;
+        expect(context.runtimeStatus, isNull);
+        expect(context.paths.modelRoot, '/workspace');
+        expect(context.paths.modelSessionDir, '/chat');
+        expect(context.paths.modelSkillsDir, '/skills');
+        expect(context.paths.toModelPath(context.paths.tmpHostRoot), '/tmp');
+        final result = ClientToolResult.fromHandler(
+          await WorkspaceToolsService(runtimeProvider: runtime).handle(
+            context,
+            'shell',
+            {'command': 'pwd'},
+            toolCallId: 'unready-shell',
+          ),
         );
-        Future<WorkspaceToolContext> contextFor(Conversation c) async =>
-            (await WorkspaceToolsService.resolve(
-              conversationId: c.id,
-              workspaceProvider: workspaces,
-              runtimeProvider: runtime,
-              chatService: chat,
-            ))!;
-        final writer = await contextFor(child);
-        final reader = await contextFor(parent);
-        expect(writer.conversationId, child.id);
-        expect(writer.assistantId, child.assistantId);
-        expect(writer.sessionDir.path, reader.sessionDir.path);
-        final path = writer.paths.toModelPath(
-          '${writer.outputsDir.path}/report.txt',
-        );
-        if (sandboxed) expect(path, '/chat/outputs/report.txt');
-        const report = 'Verified from the parent';
-        final write = ClientToolResult.fromHandler(
-          await service.handle(writer, 'write_file', {
-            'path': path,
-            'content': report,
-          }, toolCallId: 'write'),
-        );
-        expect(jsonDecode(write.content)['ok'], isTrue);
-        final read = ClientToolResult.fromHandler(
-          await service.handle(reader, 'read_file', {
-            'path': path,
-          }, toolCallId: 'read'),
-        );
-        expect(read.content, contains(report));
-        final resolver = FileLinkResolver(
-          workspaces: workspaces,
-          conversationById: chat.getConversation,
-        );
-        final link = WorkspaceToolMetadata.fromJson(
-          write.metadata!,
-        ).files.single.link!;
-        for (final owner in [parent, child]) {
-          final file = await resolver.resolveToHostFile(
-            KelivoLink.tryParse(link)!,
-            conversationId: owner.id,
-            binding: binding,
-          );
-          expect(await file!.readAsString(), report);
-        }
-        final fromOther = await resolver.resolveToHostFile(
-          KelivoLink.tryParse(link)!,
-          conversationId: unrelated.id,
-          binding: binding,
-        );
-        expect(fromOther, isNull);
-        final qualified = KelivoLink.tryParse(
-          'kelivo://chat/${child.id}/outputs/report.txt',
-        )!;
-        final explicit = await resolver.resolveToHostFile(
-          qualified,
-          conversationId: unrelated.id,
-          binding: binding,
-        );
-        expect(await explicit!.readAsString(), report);
+        expect(jsonDecode(result.content)['error'], 'environment_not_ready');
       },
     );
   }
+
+  test(
+    'parent tools and file previews read the exact artifact written by a subtask',
+    () async {
+      final workspace = await workspaces.create(name: 'Shared workspace');
+      final binding = WorkspaceBinding(workspaceId: workspace.id);
+      chat.newConversationExtras = (_) => binding.applyTo({});
+      final parent = await chat.createConversation(
+        title: 'Parent',
+        assistantId: 'asst-1',
+      );
+      final message = await chat.addMessage(
+        conversationId: parent.id,
+        role: 'assistant',
+        content: 'Delegating',
+      );
+      final child = Conversation(
+        title: 'Worker',
+        assistantId: 'asst-2',
+        extras: {
+          ...parent.extras,
+          'subagent': {
+            'parent': parent.id,
+            'message': message.id,
+            'shareParentFiles': true,
+          },
+        },
+      );
+      await chat.createSubtasks(parent.id, message.id, [child]);
+      final unrelated = await chat.createConversation(title: 'Unrelated');
+      final runtime = WorkspaceRuntimeProvider()
+        ..register(FakeWorkspaceRuntime());
+      final service = WorkspaceToolsService(
+        registry: ToolRunRegistry(),
+        runtimeProvider: runtime,
+      );
+      Future<WorkspaceToolContext> contextFor(Conversation c) async =>
+          (await WorkspaceToolsService.resolve(
+            conversationId: c.id,
+            workspaceProvider: workspaces,
+            runtimeProvider: runtime,
+            chatService: chat,
+          ))!;
+      final writer = await contextFor(child);
+      final reader = await contextFor(parent);
+      expect(writer.conversationId, child.id);
+      expect(writer.assistantId, child.assistantId);
+      expect(writer.sessionDir.path, reader.sessionDir.path);
+      final path = writer.paths.toModelPath(
+        '${writer.outputsDir.path}/report.txt',
+      );
+      expect(path, '/chat/outputs/report.txt');
+      const report = 'Verified from the parent';
+      final write = ClientToolResult.fromHandler(
+        await service.handle(writer, 'write_file', {
+          'path': path,
+          'content': report,
+        }, toolCallId: 'write'),
+      );
+      expect(jsonDecode(write.content)['ok'], isTrue);
+      final read = ClientToolResult.fromHandler(
+        await service.handle(reader, 'read_file', {
+          'path': path,
+        }, toolCallId: 'read'),
+      );
+      expect(read.content, contains(report));
+      final resolver = FileLinkResolver(
+        workspaces: workspaces,
+        conversationById: chat.getConversation,
+      );
+      final link = WorkspaceToolMetadata.fromJson(
+        write.metadata!,
+      ).files.single.link!;
+      for (final owner in [parent, child]) {
+        final file = await resolver.resolveToHostFile(
+          KelivoLink.tryParse(link)!,
+          conversationId: owner.id,
+          binding: binding,
+        );
+        expect(await file!.readAsString(), report);
+      }
+      final fromOther = await resolver.resolveToHostFile(
+        KelivoLink.tryParse(link)!,
+        conversationId: unrelated.id,
+        binding: binding,
+      );
+      expect(fromOther, isNull);
+      final qualified = KelivoLink.tryParse(
+        'kelivo://chat/${child.id}/outputs/report.txt',
+      )!;
+      final explicit = await resolver.resolveToHostFile(
+        qualified,
+        conversationId: unrelated.id,
+        binding: binding,
+      );
+      expect(await explicit!.readAsString(), report);
+    },
+  );
 
   test('bind writes only the conversation binding', () async {
     final conversation = await chat.createConversation(

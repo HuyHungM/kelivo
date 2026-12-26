@@ -21,7 +21,9 @@ class OAuthMessageRecovery extends StatelessWidget {
     if (config == null || !config.isOAuth) return const SizedBox.shrink();
     final l = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
+    final conflict = config.hasAuthConflict;
     final connected =
+        !conflict &&
         config.oauthCredentials != null &&
         !config.oauthCredentials!.requiresLogin;
     return Padding(
@@ -37,13 +39,17 @@ class OAuthMessageRecovery extends StatelessWidget {
             color: connected ? context.appColors.success : cs.error,
           ),
           Text(
-            connected ? l.oauthLoginRestored : l.oauthExpired(config.name),
+            conflict
+                ? l.oauthRequestFailed
+                : connected
+                ? l.oauthLoginRestored
+                : l.oauthExpired(config.name),
             style: TextStyle(
               fontSize: 13,
               color: connected ? context.appColors.success : cs.error,
             ),
           ),
-          if (!connected)
+          if (!connected && !conflict)
             IosCardPress(
               baseColor: Colors.transparent,
               onTap: () => showOAuthProviderDetails(

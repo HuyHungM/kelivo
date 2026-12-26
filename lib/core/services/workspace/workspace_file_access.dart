@@ -1,5 +1,3 @@
-import '../../models/tool_permission_mode.dart';
-import 'network_path_check.dart';
 import 'package:path/path.dart' as p;
 import '../conversation_tool_permissions.dart';
 import '../api/tool_call_cancellation.dart';
@@ -26,26 +24,7 @@ class WorkspaceFileAccess {
     String? cwd, {
     bool write = false,
   }) async {
-    final state = permission.check();
-    final networkTarget =
-        !paths.sandboxed && state.mode != ToolPermissionMode.fullAccess
-        ? await networkTargetForApproval(path, cwd ?? paths.modelRoot)
-        : null;
-    if (networkTarget != null) {
-      await permission.authorize(
-        needed: true,
-        arguments: arguments,
-        requestedPath: path,
-        realTarget: networkTarget,
-      );
-      if (networkTarget !=
-          await networkTargetForApproval(path, cwd ?? paths.modelRoot)) {
-        throw const ToolPermissionException(
-          'path_changed',
-          'Network target changed while awaiting approval',
-        );
-      }
-    }
+    permission.check();
     await paths.refreshExternalMounts();
     final lexical = paths.resolve(path, cwd: paths.normalizeCwd(cwd));
     final resolved = await paths.resolveReal(
@@ -97,7 +76,7 @@ class WorkspaceFileAccess {
         'read_file is limited to /skills',
       );
     }
-    if (paths.sandboxed && real.zone == WorkspaceZone.outside) {
+    if (real.zone == WorkspaceZone.outside) {
       throw const ToolPermissionException(
         'path_outside',
         'Target is outside the authorized area',

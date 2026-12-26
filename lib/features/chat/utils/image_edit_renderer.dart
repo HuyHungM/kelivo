@@ -221,12 +221,7 @@ TextStyle imageEditTextStyle(ImageEditText text, {Paint? foreground}) {
         : null,
     foreground: foreground,
     fontSize: text.size,
-    fontFamily: switch (defaultTargetPlatform) {
-      TargetPlatform.iOS || TargetPlatform.macOS => '.SF Pro Text',
-      TargetPlatform.windows => 'Segoe UI',
-      TargetPlatform.linux => 'Noto Sans',
-      _ => 'Roboto',
-    },
+    fontFamily: 'Roboto',
     fontWeight: FontWeight.w600,
     height: text.style == ImageTextStyle.fill ? 1.56 : 1.24,
     fontFeatures: const [ui.FontFeature('palt')],

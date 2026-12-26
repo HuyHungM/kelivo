@@ -208,7 +208,10 @@ void main() {
       expect(restored.perRequestController.text, isEmpty);
       expect(restored.isOverridden(ModelSpecField.pricing), isFalse);
     },
-    variant: TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.macOS}),
+    variant: TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
   );
 
   test('switching to a media model ignores incomplete chat pricing', () async {

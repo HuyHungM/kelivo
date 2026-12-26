@@ -93,8 +93,10 @@ void main() {
         save: (value) => saved = value,
       );
       expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('恢复默认'));
       await tester.tap(find.text('恢复默认'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('保存'));
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(saved!.isEmpty, isTrue);

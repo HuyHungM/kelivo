@@ -56,17 +56,15 @@ Widget _host({
 );
 
 void main() {
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     testWidgets(
-      '${desktop ? 'desktop' : 'mobile'} output supports mixed Markdown, '
+      '${wide ? 'wide Android' : 'phone Android'} output supports mixed Markdown, '
       'selection and math preferences',
       (tester) async {
-        debugDefaultTargetPlatformOverride = desktop
-            ? TargetPlatform.windows
-            : TargetPlatform.android;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
           tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = Size(desktop ? 1000 : 390, 1100);
+          tester.view.physicalSize = Size(wide ? 1280 : 390, 1100);
           addTearDown(tester.view.reset);
           final settings = SettingsProvider(createBusinessTestPreferences());
           addTearDown(settings.dispose);
@@ -116,16 +114,14 @@ void main() {
     );
 
     testWidgets(
-      '${desktop ? 'desktop' : 'mobile'} output scrolls long text and wide tables '
+      '${wide ? 'wide Android' : 'phone Android'} output scrolls long text and wide tables '
       'without moving the reading position on streamed updates',
       (tester) async {
-        debugDefaultTargetPlatformOverride = desktop
-            ? TargetPlatform.windows
-            : TargetPlatform.android;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
           tester.view.devicePixelRatio = 1;
-          // The desktop result occupies one pane of a two-column page.
-          tester.view.physicalSize = Size(desktop ? 500 : 390, 650);
+          // The wide result also exercises a constrained reading pane.
+          tester.view.physicalSize = Size(wide ? 640 : 390, 650);
           addTearDown(tester.view.reset);
           final settings = SettingsProvider(createBusinessTestPreferences());
           addTearDown(settings.dispose);

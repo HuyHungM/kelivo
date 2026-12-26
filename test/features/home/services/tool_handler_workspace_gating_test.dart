@@ -47,7 +47,7 @@ void main() {
         updatedAt: DateTime.utc(2026, 1, 1),
       ),
       binding: const WorkspaceBinding(workspaceId: 'ws1'),
-      paths: WorkspacePaths.native(
+      paths: WorkspacePaths.sandboxed(
         workspaceHostRoot: workspace.path,
         sessionHostDir: session.path,
         skillsHostDir: skills.path,

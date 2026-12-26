@@ -111,11 +111,7 @@ void main() {
       ),
       sessionDir: session,
       outputsDir: Directory(p.join(session.path, 'outputs'))..createSync(),
-      runtimeStatus: const RuntimeStatus(
-        ready: true,
-        engine: 'proot',
-        sandboxed: true,
-      ),
+      runtimeStatus: const RuntimeStatus(ready: true, engine: 'proot'),
       runtimeRegistered: true,
     );
   });
@@ -135,69 +131,46 @@ void main() {
         runtimeRegistered: status != null,
       );
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
-    test('fragment includes the ${platform.name} directory description', () {
-      debugDefaultTargetPlatformOverride = platform;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      final android = platform == TargetPlatform.android;
-      final context = withRuntimeStatus(
-        RuntimeStatus(
-          ready: true,
-          engine: android ? 'proot' : 'ish',
-          sandboxed: true,
-        ),
-      );
-      final fragment = WorkspaceToolsService.buildPromptFragment(context);
-      expect(fragment, contains('<workspace>'));
-      expect(fragment, contains('/workspace'));
-      expect(fragment, contains('/chat'));
-      expect(fragment, contains('/skills'));
-      expect(fragment, contains('/tmp'));
-      expect(fragment, contains('- /mounts/<name>/'));
-      expect(
-        fragment.contains('from iOS Files'),
-        platform == TargetPlatform.iOS,
-      );
-      expect(fragment.contains('iCloud'), platform == TargetPlatform.iOS);
-      expect(
-        fragment.contains('on-device folders'),
-        platform == TargetPlatform.android,
-      );
-      expect(fragment, contains('list /mounts/ first for external/user files'));
-      expect(
-        fragment,
-        contains('File tools reject writes to read-only mounts'),
-      );
-      expect(
-        fragment.indexOf('/mounts/<name>/'),
-        lessThan(fragment.indexOf('cwd:')),
-      );
-      expect(fragment, isNot(contains('<external_mounts>')));
-      expect(fragment, contains('cwd: /workspace'));
-      expect(fragment, contains('kelivo://workspace/rel/path'));
-      expect(fragment, contains('kelivo://chat/outputs/x.txt'));
-      expect(fragment, contains('kelivo://workspace/plot.png'));
-      expect(
-        fragment,
-        contains(
-          android
-              ? 'Engine: Linux (PRoot); check /etc/os-release for distro'
-              : 'Engine: Alpine (iSH)',
-        ),
-      );
-      final shell =
-          WorkspaceToolsService()
-                  .buildToolDefinitions(context)
-                  .singleWhere(
-                    (tool) => tool['function']['name'] == 'shell',
-                  )['function']['description']
-              as String;
-      expect(shell, contains(android ? 'configured shell -lc' : 'sh -lc'));
-      expect(shell.contains('Environment > PRoot settings'), android);
-      expect(shell, contains('/chat/outputs/<id>.txt'));
-      expect(fragment.length, lessThan(1200));
-    });
-  }
+  test('fragment includes the Android directory description', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final fragment = WorkspaceToolsService.buildPromptFragment(sandboxed);
+    expect(fragment, contains('<workspace>'));
+    expect(fragment, contains('/workspace'));
+    expect(fragment, contains('/chat'));
+    expect(fragment, contains('/skills'));
+    expect(fragment, contains('/tmp'));
+    expect(fragment, contains('- /mounts/<name>/'));
+    expect(fragment, isNot(contains('from iOS Files')));
+    expect(fragment, isNot(contains('iCloud')));
+    expect(fragment, contains('from Environment settings (on-device folders)'));
+    expect(fragment, contains('list /mounts/ first for external/user files'));
+    expect(fragment, contains('File tools reject writes to read-only mounts'));
+    expect(
+      fragment.indexOf('/mounts/<name>/'),
+      lessThan(fragment.indexOf('cwd:')),
+    );
+    expect(fragment, isNot(contains('<external_mounts>')));
+    expect(fragment, contains('cwd: /workspace'));
+    expect(fragment, contains('kelivo://workspace/rel/path'));
+    expect(fragment, contains('kelivo://chat/outputs/x.txt'));
+    expect(fragment, contains('kelivo://workspace/plot.png'));
+    expect(
+      fragment,
+      contains('Engine: Linux (PRoot); check /etc/os-release for distro'),
+    );
+    final shell =
+        WorkspaceToolsService()
+                .buildToolDefinitions(sandboxed)
+                .singleWhere(
+                  (tool) => tool['function']['name'] == 'shell',
+                )['function']['description']
+            as String;
+    expect(shell, contains('configured shell -lc'));
+    expect(shell, contains('Environment > PRoot settings'));
+    expect(shell, contains('/chat/outputs/<id>.txt'));
+    expect(fragment.length, lessThan(1200));
+  });
 
   test('fragment warns when the sandbox is not installed', () {
     final fragment = WorkspaceToolsService.buildPromptFragment(
@@ -351,11 +324,12 @@ void main() {
       addTearDown(() => ContextLogger.setEnabled(loggingEnabled));
       late SettingsProvider settings;
       await tester.runAsync(() async {
-        await ContextLogger.setEnabled(false);
         settings = SettingsProvider(createBusinessTestPreferences());
         await settings.loaded;
+        await ContextLogger.setEnabled(false);
       });
       addTearDown(settings.dispose);
+      expect(ContextLogger.enabled, isFalse);
       await tester.pumpWidget(const SizedBox());
       final context = tester.element(find.byType(SizedBox));
       final chat = _FakeChatService();

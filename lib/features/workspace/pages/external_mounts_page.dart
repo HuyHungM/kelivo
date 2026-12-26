@@ -10,11 +10,9 @@ import 'package:Kelivo/core/models/external_mount.dart';
 import 'package:Kelivo/core/models/workspace_directory_access.dart';
 import 'package:Kelivo/core/providers/external_mounts_provider.dart';
 import 'package:Kelivo/core/services/sandbox/workspace_channel.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/features/workspace/widgets/files/file_browser.dart';
 import 'package:Kelivo/features/workspace/widgets/files/file_browser_ops.dart';
 import 'package:Kelivo/features/workspace/widgets/files/workspace_prompts.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/form_sheet.dart';
@@ -218,11 +216,7 @@ Future<void> _editMount(
   WorkspaceDirectory? directory,
 }) async {
   final editor = _MountEditor(mount: mount, directory: directory);
-  if (useDesktopWorkspaceLayout(context)) {
-    await showAppDialog<void>(context, maxWidth: 540, child: editor);
-  } else {
-    await showFormSheet<void>(context, builder: (_) => editor);
-  }
+  await showFormSheet<void>(context, builder: (_) => editor);
 }
 
 class _MountEditor extends StatefulWidget {

@@ -378,7 +378,7 @@ void main() {
   testWidgets('summary details continue action opens the compact new chat', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
       late ContextOperation operation;
       late SettingsProvider settings;
@@ -452,7 +452,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(ContextOperationContent), findsOneWidget);
-      await tester.tap(find.byTooltip('More'));
+      await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue in new chat'));
       await pumpUntil(() => opened.isCompleted);

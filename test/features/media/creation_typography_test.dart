@@ -1,9 +1,8 @@
 import 'package:flutter/cupertino.dart' show CupertinoTextField;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:Kelivo/desktop/desktop_context_menu.dart';
-import 'package:Kelivo/features/media/widgets/creation_menu.dart';
 import 'package:Kelivo/features/media/widgets/creation_picker.dart';
+import 'package:Kelivo/shared/widgets/action_sheet.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
 import 'package:Kelivo/shared/widgets/plain_text_input.dart';
 
@@ -47,10 +46,9 @@ void main() {
           )
           .text
           .style;
-      showCreationMenu(
+      showCreationActions(
         anchor,
-        globalAnchor: const Rect.fromLTWH(50, 50, 0, 0),
-        items: [DesktopContextMenuItem(label: 'Menu choice', onTap: () {})],
+        items: [ActionSheetItem(label: 'Menu choice', onTap: () {})],
       );
       await tester.pumpAndSettle();
       check(rendered('Menu choice'));
@@ -58,7 +56,6 @@ void main() {
       await tester.pumpAndSettle();
       showCreationPicker<void>(
         anchor,
-        desktop: false,
         title: 'Sheet title',
         builder: (_) => const Text('Picker item'),
       );

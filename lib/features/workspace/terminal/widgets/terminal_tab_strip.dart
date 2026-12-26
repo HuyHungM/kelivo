@@ -112,9 +112,8 @@ class _TerminalTabStripState extends State<TerminalTabStrip> {
     Offset globalPosition,
   ) async {
     final l10n = AppLocalizations.of(context)!;
-    await showAdaptiveActionMenu(
+    await showMobileActionSheet(
       context,
-      anchor: globalPosition,
       title: session.title,
       items: [
         ActionSheetItem(

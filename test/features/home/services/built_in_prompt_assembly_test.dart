@@ -47,7 +47,7 @@ class _StreamController extends Fake implements stream.StreamController {}
 class _Runtime extends FakeWorkspaceRuntime {
   @override
   Future<RuntimeStatus> status() async =>
-      const RuntimeStatus(ready: true, engine: 'proot', sandboxed: true);
+      const RuntimeStatus(ready: true, engine: 'proot');
 }
 
 String systemText(UnprocessedRequestContext request) =>

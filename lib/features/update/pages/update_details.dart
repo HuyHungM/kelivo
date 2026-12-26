@@ -11,7 +11,6 @@ import '../widgets/update_controls.dart';
 
 Future<void> showUpdateDetails(BuildContext context, {bool whatsNew = false}) {
   final update = context.read<UpdateProvider>();
-  final desktop = desktopUpdateLayout(context);
   final box = context.findRenderObject() as RenderBox?;
   final anchor = !whatsNew && box != null && box.hasSize
       ? box.localToGlobal(Offset.zero) & box.size
@@ -26,18 +25,18 @@ Future<void> showUpdateDetails(BuildContext context, {bool whatsNew = false}) {
     barrierColor: Colors.black.withValues(alpha: dark ? .5 : .28),
     transitionDuration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : Duration(milliseconds: desktop ? 300 : 350),
+        : const Duration(milliseconds: 350),
     // Flow listens to the route animation at paint time. Keep its delegate and
     // child in the cached route page throughout the flight.
     pageBuilder: (_, animation, _) {
       final panel = ChangeNotifierProvider.value(
         value: update,
-        child: _UpdatePanel(desktop: desktop, whatsNew: whatsNew),
+        child: _UpdatePanel(whatsNew: whatsNew),
       );
       return SafeArea(
-        bottom: desktop,
+        bottom: false,
         child: _PanelFlow(
-          delegate: _PanelTransition(animation, anchor, desktop),
+          delegate: _PanelTransition(animation, anchor),
           children: [
             if (anchor == null)
               FadeScaleTransition(animation: animation, child: panel)
@@ -71,27 +70,23 @@ class _PanelRenderFlow extends RenderFlow {
 }
 
 class _PanelTransition extends FlowDelegate {
-  _PanelTransition(this.animation, this.anchor, this.desktop)
-    : super(repaint: animation);
+  _PanelTransition(this.animation, this.anchor) : super(repaint: animation);
   final Animation<double> animation;
   final Rect? anchor;
-  final bool desktop;
   @override
   BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
       BoxConstraints(
-        maxWidth: desktop
-            ? math.min(520, math.max(0, constraints.maxWidth - 32))
-            : constraints.maxWidth,
-        maxHeight: math.max(0, constraints.maxHeight - (desktop ? 32 : 8)),
+        maxWidth: constraints.maxWidth,
+        maxHeight: math.max(0, constraints.maxHeight - 8),
       );
   @override
   void paintChildren(covariant _PanelRenderFlow context) {
     final size = context.getChildSize(0)!;
     if (size.isEmpty) return;
-    final end = Alignment(
-      0,
-      desktop ? 0 : 1,
-    ).inscribe(size, Offset.zero & context.size);
+    final end = Alignment.bottomCenter.inscribe(
+      size,
+      Offset.zero & context.size,
+    );
     var rect = end;
     if (anchor case final origin? when animation.value < 1) {
       // The card uses screen coordinates. The flow starts inside the safe
@@ -119,17 +114,15 @@ class _PanelTransition extends FlowDelegate {
   }
 
   @override
-  bool shouldRelayout(_PanelTransition old) => old.desktop != desktop;
+  bool shouldRelayout(_PanelTransition old) => false;
   @override
   bool shouldRepaint(_PanelTransition old) =>
-      old.anchor != anchor ||
-      old.animation != animation ||
-      old.desktop != desktop;
+      old.anchor != anchor || old.animation != animation;
 }
 
 class _UpdatePanel extends StatelessWidget {
-  const _UpdatePanel({required this.desktop, required this.whatsNew});
-  final bool desktop, whatsNew;
+  const _UpdatePanel({required this.whatsNew});
+  final bool whatsNew;
   @override
   Widget build(BuildContext context) {
     if (ModalRoute.isCurrentOf(context) == false) {
@@ -146,42 +139,11 @@ class _UpdatePanel extends StatelessWidget {
       });
       return const SizedBox.shrink();
     }
-    final radius = desktop ? updateDialogRadius : updateSheetRadius;
-    final panel = Material(
+    return Material(
       color: updatePanelSurface(context),
-      borderRadius: radius,
+      borderRadius: updateSheetRadius,
       clipBehavior: Clip.antiAlias,
-      child: SafeArea(
-        top: false,
-        bottom: !desktop,
-        child: UpdateDetailBody(desktop: desktop, whatsNew: whatsNew),
-      ),
-    );
-    if (!desktop) return panel;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? .60 : .22),
-            blurRadius: 80,
-            offset: const Offset(0, 24),
-          ),
-          if (dark)
-            BoxShadow(
-              color: Colors.white.withValues(alpha: .06),
-              spreadRadius: 1,
-            )
-          else
-            const BoxShadow(
-              color: Color(0x14000000),
-              blurRadius: 8,
-              offset: Offset(0, 2),
-            ),
-        ],
-      ),
-      child: panel,
+      child: SafeArea(top: false, child: UpdateDetailBody(whatsNew: whatsNew)),
     );
   }
 }

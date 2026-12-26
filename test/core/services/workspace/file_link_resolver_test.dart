@@ -231,7 +231,7 @@ void main() {
         conversationId: 'conv-1',
         binding: binding(),
       );
-      expect(resolved?.path, file.path);
+      expect(p.equals(resolved!.path, file.path), isTrue);
     });
 
     test('returns null when workspace is unbound', () async {
@@ -305,8 +305,8 @@ void main() {
           conversationId: conversationId,
           binding: const WorkspaceBinding(),
         );
-        expect(attachResolved?.path, attach.path);
-        expect(outputResolved?.path, output.path);
+        expect(p.equals(attachResolved!.path, attach.path), isTrue);
+        expect(p.equals(outputResolved!.path, output.path), isTrue);
       },
     );
 
@@ -322,7 +322,7 @@ void main() {
         conversationId: 'conv-1',
         binding: const WorkspaceBinding(),
       );
-      expect(resolved?.path, skillFile.path);
+      expect(p.equals(resolved!.path, skillFile.path), isTrue);
 
       final escaped = await resolver.resolveToHostFile(
         const KelivoLink(
@@ -365,7 +365,7 @@ void main() {
           conversationId: 'conv-1',
           binding: binding(),
         );
-        expect(resolved?.path, file.path);
+        expect(p.equals(resolved!.path, file.path), isTrue);
       },
     );
 
@@ -385,7 +385,7 @@ void main() {
         conversationId: 'other-conv',
         binding: const WorkspaceBinding(),
       );
-      expect(resolved?.path, output.path);
+      expect(p.equals(resolved!.path, output.path), isTrue);
     });
 
     test(
@@ -398,7 +398,7 @@ void main() {
           binding: binding(),
         );
         expect(directory, isA<Directory>());
-        expect(directory?.path, workspaceRoot.path);
+        expect(p.equals(directory!.path, workspaceRoot.path), isTrue);
         expect(
           await resolver.resolveToHostFile(
             rootLink,
@@ -507,7 +507,7 @@ void main() {
               conversationId: 'conv-1',
               binding: binding(),
             ))?.path,
-            file.path,
+            p.canonicalize(file.path),
           );
           final rootLink = KelivoLink.tryParse(
             'kelivo://mounts/${parsed.mountId}',

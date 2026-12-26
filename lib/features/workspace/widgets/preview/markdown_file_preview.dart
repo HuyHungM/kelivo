@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/shared/markdown/markdown_with_code_highlight.dart';
 import 'package:Kelivo/shared/widgets/app_selection_area.dart';
 import 'package:Kelivo/shared/widgets/segmented_tabs.dart';
@@ -141,12 +139,7 @@ class _MarkdownRenderedView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = useDesktopWorkspaceLayout(context);
-    final bool isDesktopPlatform =
-        defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux;
-    final double baseSize = isDesktopPlatform ? 14.0 : 15.7;
+    const double baseSize = 15.7;
     final baseStyle = TextStyle(fontSize: baseSize, height: 1.5);
 
     final markdown = AppSelectionArea(
@@ -162,15 +155,7 @@ class _MarkdownRenderedView extends StatelessWidget {
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      child: desktop
-          ? Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: markdown,
-              ),
-            )
-          : markdown,
+      child: markdown,
     );
   }
 }

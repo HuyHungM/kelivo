@@ -40,7 +40,7 @@ void main() {
       expect(moonshot.modelOverrides, isEmpty);
     });
 
-    test('built-in provider order does not add Kimi preset', () async {
+    test('retired provider order is removed on load', () async {
       final harness = await createBusinessTestHarness(
         initial: {
           'providers_order_v1': <String>['OpenAI', 'Zhipu AI', 'Grok'],
@@ -54,8 +54,13 @@ void main() {
 
       await settings.loaded;
 
+      expect(settings.providersOrder, [
+        'OpenRouter',
+        'OpenCode Free',
+        'OpenCode Zen',
+        'Nous Research',
+      ]);
       expect(settings.providersOrder, isNot(contains('Kimi')));
-      expect(settings.providersOrder.take(3), ['OpenAI', 'Zhipu AI', 'Grok']);
     });
 
     test('latest model ids infer only their documented capabilities', () {
@@ -408,19 +413,19 @@ void main() {
         ReasoningLevel.medium,
         budgetTokens: 16000,
       );
-      await settings.setReasoningChoice('OpenAI', 'gpt-5.1', choice);
+      await settings.setReasoningChoice('OpenAI Custom', 'gpt-5.1', choice);
 
-      expect(settings.reasoningChoiceFor('OpenAI', 'gpt-5.1'), choice);
-      expect(settings.reasoningChoiceFor('OpenAI', 'other'), isNull);
+      expect(settings.reasoningChoiceFor('OpenAI Custom', 'gpt-5.1'), choice);
+      expect(settings.reasoningChoiceFor('OpenAI Custom', 'other'), isNull);
       expect(
-        SettingsProvider.reasoningChoiceKey('OpenAI', 'gpt-5.1'),
-        'OpenAI::gpt-5.1',
+        SettingsProvider.reasoningChoiceKey('OpenAI Custom', 'gpt-5.1'),
+        'OpenAI Custom::gpt-5.1',
       );
 
       final raw = harness.preferences.getString('reasoning_choice_by_model_v1');
       expect(raw, isNotNull);
       expect(jsonDecode(raw!), {
-        'OpenAI::gpt-5.1': {'level': 'medium', 'budgetTokens': 16000},
+        'OpenAI Custom::gpt-5.1': {'level': 'medium', 'budgetTokens': 16000},
       });
       expect(
         BusinessKeyRegistry.classify('reasoning_choice_by_model_v1'),
@@ -433,10 +438,10 @@ void main() {
 
       final reloaded = SettingsProvider(harness.preferences);
       await reloaded.loaded;
-      expect(reloaded.reasoningChoiceFor('OpenAI', 'gpt-5.1'), choice);
+      expect(reloaded.reasoningChoiceFor('OpenAI Custom', 'gpt-5.1'), choice);
 
-      await reloaded.setReasoningChoice('OpenAI', 'gpt-5.1', null);
-      expect(reloaded.reasoningChoiceFor('OpenAI', 'gpt-5.1'), isNull);
+      await reloaded.setReasoningChoice('OpenAI Custom', 'gpt-5.1', null);
+      expect(reloaded.reasoningChoiceFor('OpenAI Custom', 'gpt-5.1'), isNull);
       expect(
         harness.preferences.getString('reasoning_choice_by_model_v1'),
         isNull,

@@ -65,6 +65,10 @@ class SafeLaunchShortcut {
     }
   }
 
+  static void removeAndroidBackHandler(VoidCallback handler) {
+    if (_onBack == handler) unawaited(setAndroidBackHandler(null));
+  }
+
   static Future<void> backgroundAndroidTask() =>
       _channel.invokeMethod<void>('background');
 
@@ -88,6 +92,10 @@ class SafeLaunchShortcut {
   static void listen(VoidCallback? listener) {
     _listener = listener;
     if (listener != null && takePending()) listener();
+  }
+
+  static void removeListener(VoidCallback listener) {
+    if (_listener == listener) _listener = null;
   }
 }
 

@@ -7,14 +7,13 @@ import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 import 'package:Kelivo/features/workspace/terminal/terminal_page.dart';
 import 'package:Kelivo/features/workspace/terminal/terminal_session_manager.dart';
-import 'package:Kelivo/features/workspace/terminal/widgets/system_terminal_card.dart';
 import 'package:Kelivo/features/workspace/terminal/widgets/terminal_key_bar.dart';
 import 'package:Kelivo/features/workspace/terminal/widgets/terminal_tab_strip.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/responsive/breakpoints.dart';
 import 'package:Kelivo/shared/responsive/screen_type_helper.dart';
 import 'package:Kelivo/shared/widgets/custom_bottom_sheet.dart';
-import 'package:Kelivo/shared/widgets/ios_tile_button.dart';
+import 'package:Kelivo/shared/widgets/snackbar.dart';
 import 'package:Kelivo/theme/theme_factory.dart';
 
 import '../../../support/business_test_harness.dart';
@@ -60,6 +59,7 @@ void main() {
           locale: const Locale('en'),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          builder: (_, child) => AppSnackBarOverlay(child: child!),
           home: TerminalPage(
             hostDir: hostDir ?? '/tmp/workspace',
             cwd: '/workspace',
@@ -227,10 +227,10 @@ void main() {
     expect(session.fontSize, greaterThanOrEqualTo(8));
   });
 
-  testWidgets('desktop fallback renders the system-terminal card', (
+  testWidgets('a failed second open keeps the active tab and shows an error', (
     tester,
   ) async {
-    final runtime = FakeWorkspaceRuntime(ptySupported: false);
+    final runtime = FakeWorkspaceRuntime();
     final runtimeProvider = WorkspaceRuntimeProvider()..register(runtime);
     final manager = TerminalSessionManager(setWakelock: (_) async {});
     addTearDown(() async {
@@ -238,22 +238,43 @@ void main() {
       manager.dispose();
     });
 
+    final existing = await manager.open(
+      runtime: runtime,
+      mounts: const [],
+      cwd: '/workspace',
+      title: 'Demo',
+    );
     final l10n = await pumpPage(
       tester,
       manager: manager,
       runtimeProvider: runtimeProvider,
-      hostDir: '/Users/me/project',
-      size: const Size(1280, 800),
     );
+    await flushIo(tester);
+    runtime.ptyOpenError = StateError(l10n.terminalNotAvailable);
 
-    expect(find.byKey(SystemTerminalCard.cardKey), findsOneWidget);
-    expect(find.byKey(TerminalKeyBar.barKey), findsNothing);
-    expect(find.text(l10n.terminalOpenInSystem), findsOneWidget);
-    expect(find.text('/Users/me/project'), findsOneWidget);
-
-    await tester.tap(find.byKey(SystemTerminalCard.openKey));
+    await tester.tap(find.byKey(TerminalTabStrip.addKey));
     await tester.pump();
-    expect(runtime.lastSystemDir, '/Users/me/project');
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(manager.sessions, [same(existing)]);
+    expect(runtime.ptys, hasLength(1));
+    expect(
+      tester.widget<TerminalTabStrip>(find.byType(TerminalTabStrip)).activeId,
+      existing.id,
+    );
+    expect(find.byKey(TerminalTabStrip.tabKey(existing.id)), findsOneWidget);
+    expect(
+      tester.widget<TerminalView>(find.byType(TerminalView)).terminal,
+      same(existing.terminal),
+    );
+    final notification = tester.widget<NotificationWidget>(
+      find.byType(NotificationWidget),
+    );
+    expect(notification.notification.type, NotificationType.error);
+    final message = StateError(l10n.terminalNotAvailable).toString();
+    expect(notification.notification.message, message);
+    expect(find.text(message), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('tab labels are center-aligned', (tester) async {
@@ -365,7 +386,9 @@ void main() {
     );
   });
 
-  testWidgets('more menu opens as a desktop menu, not a sheet', (tester) async {
+  testWidgets('more menu opens as a mobile action sheet at wide width', (
+    tester,
+  ) async {
     final runtime = FakeWorkspaceRuntime();
     final runtimeProvider = WorkspaceRuntimeProvider()..register(runtime);
     final manager = TerminalSessionManager(setWakelock: (_) async {});
@@ -389,72 +412,18 @@ void main() {
     await flushIo(tester);
 
     final pageContext = tester.element(find.byType(TerminalPage));
-    expect(ResponsiveHelper.isDesktop(pageContext), isTrue);
+    expect(ResponsiveHelper.isMobile(pageContext), isFalse);
     expect(
       MediaQuery.sizeOf(pageContext).width,
-      greaterThanOrEqualTo(AppBreakpoints.desktop),
+      greaterThanOrEqualTo(AppBreakpoints.wide),
     );
 
     await tester.tap(find.byKey(TerminalPage.moreKey));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.byKey(CustomBottomSheet.panelKey), findsNothing);
+    expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.text(l10n.terminalCopyAllOutput), findsOneWidget);
     expect(find.text(l10n.terminalCloseSession), findsOneWidget);
-  });
-
-  testWidgets('shows the system-terminal card when there is no session', (
-    tester,
-  ) async {
-    final runtime = FakeWorkspaceRuntime();
-    final runtimeProvider = WorkspaceRuntimeProvider()..register(runtime);
-    final manager = TerminalSessionManager(setWakelock: (_) async {});
-    addTearDown(() async {
-      await manager.closeAll();
-      manager.dispose();
-    });
-
-    await pumpPage(tester, manager: manager, runtimeProvider: runtimeProvider);
-
-    expect(find.byKey(SystemTerminalCard.cardKey), findsOneWidget);
-    expect(find.byKey(TerminalPage.pinchAreaKey), findsNothing);
-    final button = tester.widget<IosTileButton>(
-      find.descendant(
-        of: find.byKey(SystemTerminalCard.openKey),
-        matching: find.byType(IosTileButton),
-      ),
-    );
-    expect(button.enabled, isFalse);
-  });
-
-  testWidgets('system-terminal open button is disabled when onOpen is null', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(400, 900);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildLightTheme(null),
-        locale: const Locale('en'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: const Scaffold(
-          body: SystemTerminalCard(hostDir: '/tmp/workspace'),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    final button = tester.widget<IosTileButton>(
-      find.descendant(
-        of: find.byKey(SystemTerminalCard.openKey),
-        matching: find.byType(IosTileButton),
-      ),
-    );
-    expect(button.enabled, isFalse);
   });
 }

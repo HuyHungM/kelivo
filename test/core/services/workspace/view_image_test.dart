@@ -74,10 +74,7 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  WorkspaceToolContext context({
-    bool sandboxed = false,
-    bool disabled = false,
-  }) {
+  WorkspaceToolContext context({bool disabled = false}) {
     return WorkspaceToolContext(
       workspace: Workspace(
         id: 'w',
@@ -88,17 +85,11 @@ void main() {
         updatedAt: DateTime(2026),
       ),
       binding: const WorkspaceBinding(workspaceId: 'w'),
-      paths: sandboxed
-          ? WorkspacePaths.sandboxed(
-              workspaceHostRoot: workspace.path,
-              sessionHostDir: session.path,
-              skillsHostDir: skills.path,
-            )
-          : WorkspacePaths.native(
-              workspaceHostRoot: workspace.path,
-              sessionHostDir: session.path,
-              skillsHostDir: skills.path,
-            ),
+      paths: WorkspacePaths.sandboxed(
+        workspaceHostRoot: workspace.path,
+        sessionHostDir: session.path,
+        skillsHostDir: skills.path,
+      ),
       sessionDir: session,
       outputsDir: Directory(p.join(session.path, 'outputs')),
     );
@@ -134,37 +125,29 @@ void main() {
     );
   });
 
-  for (final sandboxed in [false, true]) {
-    test(
-      'reads ${sandboxed ? 'sandbox' : 'native'} image and snapshots its pixels',
-      () async {
-        final file = File(p.join(workspace.path, '图 (1).png'));
-        final original = img.Image(width: 20, height: 10);
-        img.fill(original, color: img.ColorRgb8(255, 0, 0));
-        await file.writeAsBytes(img.encodePng(original));
-        final result = await view(
-          sandboxed ? '/workspace/图 (1).png' : file.path,
-          ctx: context(sandboxed: sandboxed),
-        );
-        expect(result.metadata!['workspace']['status'], 'ok');
-        final uri = mcpResultImageUris(
-          readMcpResultMetadata(result.metadata),
-        ).single;
-        expect(uri, startsWith('kelivo-file:///images/view_image_'));
-        await file.delete();
-        final media = await ToolResultContent.read(
-          'view_image',
-          result.content,
-          metadata: result.metadata,
-        );
-        final decoded = img.decodeImage(
-          Uri.parse(media.imageUrls.single).data!.contentAsBytes(),
-        )!;
-        expect((decoded.width, decoded.height), (20, 10));
-        expect(decoded.getPixel(0, 0).r, 255);
-      },
+  test('reads a guest image and snapshots its pixels', () async {
+    final file = File(p.join(workspace.path, '图 (1).png'));
+    final original = img.Image(width: 20, height: 10);
+    img.fill(original, color: img.ColorRgb8(255, 0, 0));
+    await file.writeAsBytes(img.encodePng(original));
+    final result = await view('/workspace/图 (1).png');
+    expect(result.metadata!['workspace']['status'], 'ok');
+    final uri = mcpResultImageUris(
+      readMcpResultMetadata(result.metadata),
+    ).single;
+    expect(uri, startsWith('kelivo-file:///images/view_image_'));
+    await file.delete();
+    final media = await ToolResultContent.read(
+      'view_image',
+      result.content,
+      metadata: result.metadata,
     );
-  }
+    final decoded = img.decodeImage(
+      Uri.parse(media.imageUrls.single).data!.contentAsBytes(),
+    )!;
+    expect((decoded.width, decoded.height), (20, 10));
+    expect(decoded.getPixel(0, 0).r, 255);
+  });
 
   group('public image URLs', () {
     late HttpServer server;
@@ -289,7 +272,7 @@ void main() {
 
     test('follows a redirect and returns a replayable snapshot', () async {
       final result = await withFixtureSocket(
-        () => view(' $origin/redirect ', ctx: context(sandboxed: true)),
+        () => view(' $origin/redirect ', ctx: context()),
       );
       expect(requests, ['/redirect', '/image.bin']);
       expect(result.metadata!['workspace']['status'], 'ok');
@@ -506,10 +489,7 @@ void main() {
   test('reads chat attachments using the same sandbox path mapping', () async {
     final file = File(p.join(session.path, 'sample.bin'));
     await file.writeAsBytes(img.encodePng(img.Image(width: 2, height: 3)));
-    final result = await view(
-      '/chat/sample.bin',
-      ctx: context(sandboxed: true),
-    );
+    final result = await view('/chat/sample.bin', ctx: context());
     expect(result.metadata!['workspace']['status'], 'ok');
     expect(result.metadata!['workspace']['path'], '/chat/sample.bin');
   });
@@ -575,7 +555,7 @@ void main() {
     await File(
       p.join(workspace.path, name),
     ).writeAsBytes(img.encodePng(img.Image(width: 2, height: 3)));
-    final result = await view(name, ctx: context(sandboxed: true));
+    final result = await view(name, ctx: context());
     expect(result.metadata!['workspace']['status'], 'ok');
     expect(result.metadata!['workspace']['path'], '/workspace/$name');
   }, skip: Platform.isWindows);
@@ -608,7 +588,7 @@ void main() {
       )['error'],
       'tool_disabled',
     );
-    final ctx = context(sandboxed: true);
+    final ctx = context();
     for (final path in [
       '/workspace/../outside.png',
       '/etc/passwd',
@@ -644,7 +624,7 @@ void main() {
       await private.writeAsBytes(bytes);
       final result = await view(
         '/invalid/![](${private.path})',
-        ctx: context(sandboxed: true),
+        ctx: context(),
       );
       expect(jsonDecode(result.content)['error'], 'path_error');
       expect(result.metadata!['workspace']['status'], 'error');

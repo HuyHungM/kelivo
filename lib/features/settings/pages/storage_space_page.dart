@@ -5,14 +5,12 @@ import '../widgets/storage_image_sources.dart';
 import 'dart:async';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:provider/provider.dart';
 
-import '../../../desktop/macos_window_drag_area.dart';
-import '../../../desktop/hotkeys/chat_action_bus.dart';
+import '../../home/services/chat_action_bus.dart';
 import '../../../core/database/business_repository.dart';
 import '../../../core/services/chat/chat_service.dart';
 import '../../../core/services/haptics.dart';
@@ -31,7 +29,6 @@ import '../../../shared/widgets/ios_tile_button.dart';
 import '../../../shared/widgets/selection_back_scope.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../../theme/app_font_weights.dart';
-import '../../../utils/platform_utils.dart';
 import '../../../utils/safe_resize_image.dart';
 import '../../backup/pages/local_snapshots_page.dart';
 import '../../chat/pages/image_viewer_page.dart';
@@ -40,7 +37,6 @@ import '../../workspace/pages/skills_page.dart';
 import '../../workspace/pages/workspaces_page.dart';
 import 'log_viewer_page.dart';
 import '../widgets/storage_contents_list.dart';
-import '../widgets/windows_data_directory_tile.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
 import 'package:Kelivo/shared/widgets/section_card.dart';
 
@@ -75,8 +71,6 @@ class _StorageSpacePageState extends State<StorageSpacePage> {
   late final StorageUploadSession _uploads;
   int _reportRequest = 0;
   bool _loading = false;
-  bool _clearing = false;
-  StorageUsageCategoryKey _selected = StorageUsageCategoryKey.images;
 
   @override
   void initState() {
@@ -120,10 +114,6 @@ class _StorageSpacePageState extends State<StorageSpacePage> {
         _uploads.reset(rep.uploads);
         _report = rep;
         _loading = false;
-        final keys = rep.categories.map((c) => c.key).toSet();
-        if (!keys.contains(_selected)) {
-          _selected = StorageUsageCategoryKey.images;
-        }
       });
       return rep;
     } catch (_) {
@@ -289,324 +279,6 @@ class _StorageSpacePageState extends State<StorageSpacePage> {
     }
   }
 
-  Future<void> _doClearCache({required bool avatarsOnly}) async {
-    if (_clearing) return;
-    final l10n = AppLocalizations.of(context)!;
-    final targetName = avatarsOnly
-        ? l10n.storageSpaceSubCacheAvatars
-        : l10n.storageSpaceCategoryCache;
-    final ok = await _confirmStorageAction(
-      context,
-      title: l10n.storageSpaceClearConfirmTitle,
-      message: l10n.storageSpaceClearConfirmMessage(targetName),
-      actionLabel: l10n.storageSpaceClearButton,
-    );
-    if (!ok || !mounted) return;
-
-    setState(() => _clearing = true);
-    try {
-      await StorageUsageService.clearCache(avatarsOnly: avatarsOnly);
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearDone(targetName),
-        type: NotificationType.success,
-      );
-      await _refreshReport();
-    } catch (e) {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearFailed(e.toString()),
-        type: NotificationType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  Future<void> _doClearOtherCache() async {
-    if (_clearing) return;
-    final l10n = AppLocalizations.of(context)!;
-    final targetName = l10n.storageSpaceSubCacheOther;
-    final ok = await _confirmStorageAction(
-      context,
-      title: l10n.storageSpaceClearConfirmTitle,
-      message: l10n.storageSpaceClearConfirmMessage(targetName),
-      actionLabel: l10n.storageSpaceClearButton,
-    );
-    if (!ok || !mounted) return;
-
-    setState(() => _clearing = true);
-    try {
-      await StorageUsageService.clearOtherCache();
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearDone(targetName),
-        type: NotificationType.success,
-      );
-      await _refreshReport();
-    } catch (e) {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearFailed(e.toString()),
-        type: NotificationType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  Future<void> _doClearSystemCache() async {
-    if (_clearing) return;
-    final l10n = AppLocalizations.of(context)!;
-    final targetName = l10n.storageSpaceSubCacheSystem;
-    final ok = await _confirmStorageAction(
-      context,
-      title: l10n.storageSpaceClearConfirmTitle,
-      message: l10n.storageSpaceClearConfirmMessage(targetName),
-      actionLabel: l10n.storageSpaceClearButton,
-    );
-    if (!ok || !mounted) return;
-
-    setState(() => _clearing = true);
-    try {
-      await StorageUsageService.clearSystemCache();
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearDone(targetName),
-        type: NotificationType.success,
-      );
-      await _refreshReport();
-    } catch (e) {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearFailed(e.toString()),
-        type: NotificationType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  Future<void> _doClearLogs() async {
-    if (_clearing) return;
-    final l10n = AppLocalizations.of(context)!;
-    final targetName = l10n.storageSpaceCategoryLogs;
-    final ok = await _confirmStorageAction(
-      context,
-      title: l10n.storageSpaceClearConfirmTitle,
-      message: l10n.storageSpaceClearConfirmMessage(targetName),
-      actionLabel: l10n.storageSpaceClearButton,
-    );
-    if (!ok || !mounted) return;
-
-    setState(() => _clearing = true);
-    try {
-      await StorageUsageService.clearLogs();
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearDone(targetName),
-        type: NotificationType.success,
-      );
-      await _refreshReport();
-    } catch (e) {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearFailed(e.toString()),
-        type: NotificationType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  Future<void> _doClearLegacyChatData() async {
-    if (_clearing) return;
-    final l10n = AppLocalizations.of(context)!;
-    final targetName = l10n.storageSpaceCategoryLegacyChatData;
-    final ok = await _confirmStorageAction(
-      context,
-      title: l10n.storageSpaceClearConfirmTitle,
-      message: l10n.storageSpaceClearLegacyChatDataConfirmMessage,
-      actionLabel: l10n.storageSpaceClearButton,
-    );
-    if (!ok || !mounted) return;
-
-    setState(() => _clearing = true);
-    try {
-      await StorageUsageService.clearLegacyChatData();
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearDone(targetName),
-        type: NotificationType.success,
-      );
-      await _refreshReport();
-    } catch (e) {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearFailed(e.toString()),
-        type: NotificationType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  Future<void> _doClearRestoreTraces() async {
-    if (_clearing) return;
-    final l10n = AppLocalizations.of(context)!;
-    final targetName = l10n.storageSpaceCategoryRestoreTraces;
-    final ok = await _confirmStorageAction(
-      context,
-      title: l10n.storageSpaceClearConfirmTitle,
-      message: l10n.storageSpaceClearRestoreTracesConfirmMessage,
-      actionLabel: l10n.storageSpaceClearButton,
-    );
-    if (!ok || !mounted) return;
-
-    setState(() => _clearing = true);
-    try {
-      await StorageUsageService.clearRestoreTraces();
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearDone(targetName),
-        type: NotificationType.success,
-      );
-      await _refreshReport();
-    } catch (e) {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearFailed(e.toString()),
-        type: NotificationType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  Future<void> _doClearDisplacedDatabases() async {
-    if (_clearing) return;
-    final l10n = AppLocalizations.of(context)!;
-    final targetName = l10n.storageSpaceCategoryDisplacedDatabases;
-    final ok = await _confirmStorageAction(
-      context,
-      title: l10n.storageSpaceClearConfirmTitle,
-      message: l10n.storageSpaceClearDisplacedDatabasesConfirmMessage,
-      actionLabel: l10n.storageSpaceClearButton,
-    );
-    if (!ok || !mounted) return;
-
-    setState(() => _clearing = true);
-    try {
-      await StorageUsageService.clearDisplacedDatabases();
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearDone(targetName),
-        type: NotificationType.success,
-      );
-      await _refreshReport();
-    } catch (e) {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearFailed(e.toString()),
-        type: NotificationType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  Future<void> _doClearFonts() async {
-    if (_clearing) return;
-    final l10n = AppLocalizations.of(context)!;
-    final targetName = l10n.storageSpaceCategoryFonts;
-    final ok = await _confirmStorageAction(
-      context,
-      title: l10n.storageSpaceClearConfirmTitle,
-      message: l10n.storageSpaceClearConfirmMessage(targetName),
-      actionLabel: l10n.storageSpaceClearButton,
-    );
-    if (!ok || !mounted) return;
-
-    setState(() => _clearing = true);
-    try {
-      await StorageUsageService.clearFonts();
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearDone(targetName),
-        type: NotificationType.success,
-      );
-      await _refreshReport();
-    } catch (e) {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearFailed(e.toString()),
-        type: NotificationType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  Future<void> _doClearLocalModels() async {
-    if (_clearing) return;
-    final l10n = AppLocalizations.of(context)!;
-    final targetName = l10n.storageSpaceCategoryLocalModels;
-    final ok = await _confirmStorageAction(
-      context,
-      title: l10n.storageSpaceClearConfirmTitle,
-      message: l10n.storageSpaceClearConfirmMessage(targetName),
-      actionLabel: l10n.storageSpaceClearButton,
-    );
-    if (!ok || !mounted) return;
-
-    setState(() => _clearing = true);
-    try {
-      await StorageUsageService.clearLocalModels();
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearDone(targetName),
-        type: NotificationType.success,
-      );
-      await _refreshReport();
-    } catch (e) {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.storageSpaceClearFailed(e.toString()),
-        type: NotificationType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _clearing = false);
-    }
-  }
-
-  Future<void> _doCleanOrphanSessionFiles() async {
-    if (_clearing) return;
-    await _cleanSessionFiles(
-      context,
-      fmtBytes: _fmtBytes,
-      setClearing: (value) => setState(() => _clearing = value),
-      refresh: _refreshReport,
-    );
-  }
-
   Future<void> _openCategoryDetail(StorageUsageCategoryKey key) async {
     final report = _report;
     if (report == null) return;
@@ -632,8 +304,6 @@ class _StorageSpacePageState extends State<StorageSpacePage> {
     if (!widget.active) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
-    final isDesktop = PlatformUtils.isDesktopTarget;
-
     final body = _loading && _report == null
         ? const Center(child: CircularProgressIndicator())
         : _report == null
@@ -643,22 +313,9 @@ class _StorageSpacePageState extends State<StorageSpacePage> {
               style: TextStyle(color: cs.onSurface.withValues(alpha: 0.7)),
             ),
           )
-        : isDesktop
-        ? _buildDesktop(context, _report!)
         : _buildMobile(context, _report!);
 
-    if (widget.embedded) {
-      // Desktop pages in the main IndexedStack are not wrapped by Scaffold/AppBar.
-      // Ensure a Material ancestor + correct background to avoid odd text artifacts
-      // (e.g., yellow underlines) and unreadable contrast in light mode.
-      if (isDesktop) {
-        return Material(
-          color: Theme.of(context).scaffoldBackgroundColor,
-          child: body,
-        );
-      }
-      return body;
-    }
+    if (widget.embedded) return body;
 
     return Scaffold(
       appBar: AppBar(
@@ -690,165 +347,6 @@ class _StorageSpacePageState extends State<StorageSpacePage> {
       ),
       body: body,
     );
-  }
-
-  Widget _buildDesktop(BuildContext context, StorageUsageReport report) {
-    final cs = Theme.of(context).colorScheme;
-    final l10n = AppLocalizations.of(context)!;
-    final total = report.totalBytes;
-    final clearable = report.clearable.bytes;
-    final showTopBar = widget.embedded;
-
-    StorageUsageCategory cat(StorageUsageCategoryKey k) =>
-        report.categories.firstWhere((c) => c.key == k);
-
-    final selectedCat = cat(_selected);
-
-    final topBar = SizedBox(
-      height: 36,
-      child: Row(
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 16, top: 8),
-            child: Text(
-              l10n.storageSpacePageTitle,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: AppFontWeights.semibold,
-                color: cs.onSurface,
-                decoration: TextDecoration.none,
-              ),
-            ),
-          ),
-          const Spacer(),
-          AttachmentCleanupButton(
-            size: 18,
-            minSize: 32,
-            onChanged: () async {
-              await _refreshReport();
-            },
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8, top: 2),
-            child: IosIconButton(
-              icon: Lucide.RefreshCw,
-              size: 18,
-              enabled: !_loading,
-              onTap: _loading ? null : _refreshReport,
-              semanticLabel: l10n.storageSpaceRefreshTooltip,
-            ),
-          ),
-        ],
-      ),
-    );
-
-    final content = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (PlatformUtils.isWindows) const WindowsDataDirectoryTile(),
-              Row(
-                children: [
-                  Text(
-                    '${l10n.storageSpaceTotalLabel}: ${_fmtBytes(total)}',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: cs.onSurface.withValues(alpha: 0.7),
-                      decoration: TextDecoration.none,
-                    ),
-                  ),
-                  if (clearable > 0) ...[
-                    const SizedBox(width: 12),
-                    Text(
-                      l10n.storageSpaceClearableLabel(_fmtBytes(clearable)),
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: cs.onSurface.withValues(alpha: 0.7),
-                        decoration: TextDecoration.none,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 280,
-                      child: _CategoryMenu(
-                        categories: report.categories,
-                        selected: _selected,
-                        iconFor: _iconFor,
-                        titleFor: (k) => _titleFor(k, l10n),
-                        fmtBytes: _fmtBytes,
-                        onSelect: (k) => setState(() => _selected = k),
-                      ),
-                    ),
-                    VerticalDivider(
-                      width: 24,
-                      color: cs.onSurface.withValues(alpha: 0.08),
-                    ),
-                    Expanded(
-                      child: _CategoryDetail(
-                        uploads: _uploads,
-                        category: selectedCat,
-                        title: _titleFor(selectedCat.key, l10n),
-                        fmtBytes: _fmtBytes,
-                        subTitleFor: (id) => _subTitleFor(id, l10n),
-                        clearing: _clearing,
-                        onClearCache: _clearing ? null : _doClearCache,
-                        onClearOtherCache: _clearing
-                            ? null
-                            : _doClearOtherCache,
-                        onClearSystemCache: _clearing
-                            ? null
-                            : _doClearSystemCache,
-                        onClearLogs: _clearing ? null : _doClearLogs,
-                        onClearLegacyChatData: _clearing
-                            ? null
-                            : _doClearLegacyChatData,
-                        onClearRestoreTraces: _clearing
-                            ? null
-                            : _doClearRestoreTraces,
-                        onClearDisplacedDatabases: _clearing
-                            ? null
-                            : _doClearDisplacedDatabases,
-                        onClearFonts: _clearing ? null : _doClearFonts,
-                        onClearLocalModels: _clearing
-                            ? null
-                            : _doClearLocalModels,
-                        onCleanOrphanSessionFiles: _clearing
-                            ? null
-                            : _doCleanOrphanSessionFiles,
-                        refreshReport: _refreshReport,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    if (showTopBar) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MacosWindowDragArea(child: topBar),
-          Expanded(child: content),
-        ],
-      );
-    }
-
-    return content;
   }
 
   Widget _buildMobile(BuildContext context, StorageUsageReport report) {
@@ -1486,93 +984,6 @@ class _UsageLegend extends StatelessWidget {
   }
 }
 
-class _CategoryMenu extends StatelessWidget {
-  const _CategoryMenu({
-    required this.categories,
-    required this.selected,
-    required this.iconFor,
-    required this.titleFor,
-    required this.fmtBytes,
-    required this.onSelect,
-  });
-
-  final List<StorageUsageCategory> categories;
-  final StorageUsageCategoryKey selected;
-  final IconData Function(StorageUsageCategoryKey) iconFor;
-  final String Function(StorageUsageCategoryKey) titleFor;
-  final String Function(int) fmtBytes;
-  final ValueChanged<StorageUsageCategoryKey> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final border = cs.onSurface.withValues(alpha: 0.08);
-
-    return ListView(
-      children: [
-        for (final c in categories)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: border),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: IosCardPress(
-                onTap: () => onSelect(c.key),
-                haptics: false,
-                pressedScale: 1.0,
-                borderRadius: BorderRadius.circular(10),
-                baseColor: c.key == selected
-                    ? cs.onSurface.withValues(alpha: 0.06)
-                    : cs.onSurface.withValues(alpha: 0.03),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 10,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      iconFor(c.key),
-                      size: 18,
-                      color: c.key == selected
-                          ? cs.onSurface.withValues(alpha: 0.9)
-                          : cs.onSurface.withValues(alpha: 0.82),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        titleFor(c.key),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: AppFontWeights.semibold,
-                          color: c.key == selected
-                              ? cs.onSurface.withValues(alpha: 0.92)
-                              : cs.onSurface.withValues(alpha: 0.88),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      fmtBytes(c.stats.bytes),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: cs.onSurface.withValues(alpha: 0.65),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 Future<void> _cleanSessionFiles(
   BuildContext context, {
   required String Function(int) fmtBytes,
@@ -2106,30 +1517,11 @@ class _CategoryDetail extends StatelessWidget {
   }) async {
     final l10n = AppLocalizations.of(context)!;
     try {
-      if (Platform.isAndroid || Platform.isIOS) {
-        final saved = await NativeFileSave.saveFileFromPath(
-          sourcePath: sourcePath,
-          fileName: fileName,
-        );
-        if (saved && context.mounted) {
-          showAppSnackBar(
-            context,
-            message: l10n.storageSpaceExportDone(fileName),
-            type: NotificationType.success,
-          );
-        }
-        return;
-      }
-      final savePath = await FilePicker.platform.saveFile(
-        dialogTitle: l10n.backupPageExportToFile,
+      final saved = await NativeFileSave.saveFileFromPath(
+        sourcePath: sourcePath,
         fileName: fileName,
-        type: FileType.custom,
-        allowedExtensions: ['hive'],
       );
-      if (savePath == null) return;
-      await File(savePath).parent.create(recursive: true);
-      await File(sourcePath).copy(savePath);
-      if (context.mounted) {
+      if (saved && context.mounted) {
         showAppSnackBar(
           context,
           message: l10n.storageSpaceExportDone(fileName),
@@ -2688,25 +2080,10 @@ class _UploadManagerState extends State<_UploadManager> {
     int initialIndex,
   ) async {
     final images = entries.map((e) => e.path).toList(growable: false);
-    final route = PlatformUtils.isDesktopTarget
-        ? PageRouteBuilder(
-            pageBuilder: (_, __, ___) =>
-                ImageViewerPage(images: images, initialIndex: initialIndex),
-            transitionDuration: const Duration(milliseconds: 180),
-            reverseTransitionDuration: const Duration(milliseconds: 160),
-            transitionsBuilder: (ctx, anim, sec, child) {
-              final curved = CurvedAnimation(
-                parent: anim,
-                curve: Curves.easeOutCubic,
-                reverseCurve: Curves.easeInCubic,
-              );
-              return FadeTransition(opacity: curved, child: child);
-            },
-          )
-        : MaterialPageRoute(
-            builder: (_) =>
-                ImageViewerPage(images: images, initialIndex: initialIndex),
-          );
+    final route = MaterialPageRoute<void>(
+      builder: (_) =>
+          ImageViewerPage(images: images, initialIndex: initialIndex),
+    );
     await Navigator.of(context).push(route);
   }
 

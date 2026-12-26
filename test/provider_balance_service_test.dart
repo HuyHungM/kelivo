@@ -146,7 +146,7 @@ void main() {
 
   group('ProviderBalanceService', () {
     test(
-      'MaruCode defaults support manual balance queries while disabled',
+      'custom providers support manual balance queries while disabled',
       () async {
         final requests = <HttpRequest>[];
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -158,11 +158,17 @@ void main() {
           await request.response.close();
         });
 
-        final config = ProviderConfig.defaultsFor('MaruCode').copyWith(
+        final config = ProviderConfig(
+          id: 'CustomBalance',
+          name: 'CustomBalance',
+          enabled: false,
           baseUrl: 'http://${server.address.address}:${server.port}/v1',
           apiKey: 'balance-key',
+          providerType: ProviderKind.openai,
+          balanceEnabled: true,
+          balanceApiPath: '/usage',
+          balanceResultPath: 'remaining',
         );
-        expect(config.enabled, isFalse);
         expect(config.balanceEnabled, isTrue);
         expect(await ProviderBalanceService.fetchBalance(config), '606.26');
         expect(requests, hasLength(1));
@@ -346,37 +352,16 @@ void main() {
   });
 
   group('ProviderConfig balance defaults', () {
-    test(
-      'uses provider specific balance endpoints for OpenAI compatible presets',
-      () {
-        final aihubmix = ProviderConfig.defaultsFor('AIhubmix');
-        final openRouter = ProviderConfig.defaultsFor('OpenRouter');
-        final siliconFlow = ProviderConfig.defaultsFor('SiliconFlow');
-        final vercel = ProviderConfig.defaultsFor('Vercel');
-        final deepSeek = ProviderConfig.defaultsFor('DeepSeek');
-        final moonshot = ProviderConfig.defaultsFor('Moonshot');
+    test('keeps the OpenRouter balance endpoint default', () {
+      final openRouter = ProviderConfig.defaultsFor('OpenRouter');
 
-        expect(aihubmix.balanceEnabled, isFalse);
-        expect(aihubmix.balanceApiPath, '/user/balance');
-        expect(aihubmix.balanceResultPath, 'balance_infos[0].total_balance');
-        expect(openRouter.balanceEnabled, isFalse);
-        expect(openRouter.balanceApiPath, '/credits');
-        expect(
-          openRouter.balanceResultPath,
-          'data.total_credits - data.total_usage',
-        );
-        expect(siliconFlow.balanceEnabled, isFalse);
-        expect(vercel.balanceEnabled, isFalse);
-        expect(vercel.balanceApiPath, '/credits');
-        expect(vercel.balanceResultPath, 'balance');
-        expect(deepSeek.balanceEnabled, isFalse);
-        expect(deepSeek.balanceApiPath, '/user/balance');
-        expect(deepSeek.balanceResultPath, 'balance_infos[0].total_balance');
-        expect(moonshot.balanceEnabled, isFalse);
-        expect(moonshot.balanceApiPath, '/users/me/balance');
-        expect(moonshot.balanceResultPath, 'data.available_balance');
-      },
-    );
+      expect(openRouter.balanceEnabled, isFalse);
+      expect(openRouter.balanceApiPath, '/credits');
+      expect(
+        openRouter.balanceResultPath,
+        'data.total_credits - data.total_usage',
+      );
+    });
   });
 
   for (final kind in ProviderKind.values) {

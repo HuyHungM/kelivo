@@ -15,9 +15,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
-// Exercise the Windows implementation resolved by flutter_inappwebview itself.
+// Exercise the Android path handler resolved by flutter_inappwebview itself.
 // ignore: depend_on_referenced_packages
-import 'package:flutter_inappwebview_windows/flutter_inappwebview_windows.dart';
+import 'package:flutter_inappwebview_android/flutter_inappwebview_android.dart'
+    show AndroidCustomPathHandler;
 
 const _androidDataUrl = 'data:text/html;charset=utf-8;base64,';
 
@@ -49,14 +50,60 @@ void main() {
     }
   });
 
+  test('failed headless disposal releases the background controller', () async {
+    final failure = StateError('native cleanup failed');
+    platform.disposeError = failure;
+    final engine = await _createEngine(
+      tab: const BrowserTab(id: 'cleanup'),
+      settings: const BrowserSettings(),
+      onChanged: (_) {},
+      onDownload: (_, __) {},
+      onNewWindow: (_, __) async => false,
+      isAgentActive: () => false,
+    );
+    final background = platform.createdControllers.last;
+    expect(background.disposed, isFalse);
+    await expectLater(engine.dispose(), throwsA(same(failure)));
+    expect(background.disposed, isTrue);
+    await engine.dispose();
+  });
+
+  testWidgets('failed converted keep-alive disposal releases the controller', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final engine = await _createEngine(
+      tab: const BrowserTab(id: 'converted-cleanup'),
+      settings: const BrowserSettings(),
+      onChanged: (_) {},
+      onDownload: (_, __) {},
+      onNewWindow: (_, __) async => false,
+      isAgentActive: () => false,
+    );
+    try {
+      await tester.pumpWidget(engine.buildView());
+      await engine.viewReady;
+      final background = platform.createdControllers.last;
+      expect(background.disposed, isFalse);
+      final failure = StateError('keep-alive cleanup failed');
+      platform.keepAliveDisposeError = failure;
+      await expectLater(engine.dispose(), throwsA(same(failure)));
+      expect(background.disposed, isTrue);
+      await engine.dispose();
+    } finally {
+      platform.keepAliveDisposeError = null;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await engine.dispose();
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   test(
     'initialization failure survives a second failure during cleanup',
     () async {
       final failure = PlatformException(
-        code: '0x80070005',
-        message:
-            'CreateCoreWebView2CompositionController failed: Access is denied.',
-        details: {'stage': 'CreateCoreWebView2CompositionController'},
+        code: 'android-webview-create-failed',
+        message: 'Android WebView creation failed.',
       );
       platform.runError = failure;
       platform.disposeError = StateError('cleanup failed');
@@ -141,28 +188,30 @@ void main() {
       final view = platform.views.single;
       final uri = view.params.initialUrlRequest!.url!;
       expect(uri.host, startsWith('ws-'));
+      expect(uri.scheme, 'https');
+      final loader = view.params.initialSettings!.webViewAssetLoader!;
+      expect(loader.domain, uri.host);
+      expect(loader.httpAllowed, isFalse);
+      final other = await resources.scope(
+        'chat-a',
+        pageUrl: 'kelivo://workspace/index.html',
+      );
       expect(
-        view.params.initialSettings!.resourceCustomSchemes,
-        contains('kelivo'),
+        other.owns(Uri.parse('https://other.invalid/index.html')),
+        isFalse,
       );
-      final response = await view.params.onLoadResourceWithCustomScheme!(
-        view.callbackController,
-        WebResourceRequest(url: uri, method: 'GET'),
-      );
-      expect(utf8.decode(response!.data), '<h1>Local</h1>');
-      expect(
-        await view.params.onLoadResourceWithCustomScheme!(
-          view.callbackController,
-          WebResourceRequest(
-            url: WebUri('kelivo://other/index.html'),
-            method: 'GET',
-          ),
-        ),
-        isNull,
-      );
+      other.close();
+      final handler =
+          (loader.pathHandlers!.single as CustomPathHandler).platform
+              as AndroidCustomPathHandler;
+      final response = await handler.eventHandler!.handle('index.html');
+      expect(response!.statusCode, 200);
+      expect(utf8.decode(response.data!), '<h1>Local</h1>');
       await view.start(uri.toString());
       await view.stop(uri.toString());
       expect(service.tabs.single.url, 'kelivo://workspace/index.html');
+      await service.closeTab(tab.id);
+      expect(handler.eventHandler, isNull);
     },
   );
 
@@ -191,40 +240,31 @@ void main() {
       await service.navigate('kelivo://workspace/index.html', tabId: tab.id);
       final view = platform.views.single;
       final scopeB = await resources.scope('b');
-      final uriB = scopeB.internalUrl(
-        'kelivo://workspace/index.html',
-        android: false,
-      );
+      final uriB = scopeB.internalUrl('kelivo://workspace/index.html');
       await view.start(uriB.toString());
       await view.stop(uriB.toString());
-      final response = await view.params.onLoadResourceWithCustomScheme!(
-        view.callbackController,
-        WebResourceRequest(url: WebUri(uriB.toString()), method: 'GET'),
-      );
-      expect(utf8.decode(response!.data), 'B');
+      final loaderB = view.document.appliedSettings.last.webViewAssetLoader!;
+      expect(loaderB.domain, uriB.host);
+      final handlerB =
+          (loaderB.pathHandlers!.single as CustomPathHandler).platform
+              as AndroidCustomPathHandler;
+      final response = await handlerB.eventHandler!.handle('index.html');
+      expect(utf8.decode(response!.data!), 'B');
       await service.moveTabToSession(tab.id, 'a');
-      expect(
-        await view.params.onLoadResourceWithCustomScheme!(
-          view.callbackController,
-          WebResourceRequest(url: WebUri(uriB.toString()), method: 'GET'),
-        ),
-        isNull,
-      );
+      expect(handlerB.eventHandler, isNull);
       await service.evaluateJavascript('1', tabId: tab.id);
       final next = platform.views.last;
       final scopeA = await resources.scope('a');
-      final responseA = await next.params.onLoadResourceWithCustomScheme!(
-        next.callbackController,
-        WebResourceRequest(
-          url: WebUri(
-            scopeA
-                .internalUrl('kelivo://workspace/index.html', android: false)
-                .toString(),
-          ),
-          method: 'GET',
-        ),
-      );
-      expect(utf8.decode(responseA!.data), 'A');
+      final loaderA = next.params.initialSettings!.webViewAssetLoader!;
+      expect(loaderA.domain, scopeA.host);
+      expect(loaderA.domain, isNot(uriB.host));
+      final handlerA =
+          (loaderA.pathHandlers!.single as CustomPathHandler).platform
+              as AndroidCustomPathHandler;
+      final responseA = await handlerA.eventHandler!.handle('index.html');
+      expect(utf8.decode(responseA!.data!), 'A');
+      scopeA.close();
+      scopeB.close();
       expect(view.disposed, true);
     },
   );
@@ -312,20 +352,12 @@ void main() {
       expect(service.tabs.single.ownerSessionId, 'b');
       expect(service.tabs.single.url, 'https://example.com');
       final view = platform.views.single;
-      final scopeA = await resources.scope('a');
+      expect(view.params.initialSettings!.webViewAssetLoader, isNull);
       expect(
-        await view.params.onLoadResourceWithCustomScheme!(
-          view.callbackController,
-          WebResourceRequest(
-            url: WebUri(
-              scopeA
-                  .internalUrl('kelivo://workspace/index.html', android: false)
-                  .toString(),
-            ),
-            method: 'GET',
-          ),
+        view.document.appliedSettings.where(
+          (settings) => settings.webViewAssetLoader != null,
         ),
-        isNull,
+        isEmpty,
       );
     },
   );
@@ -340,47 +372,6 @@ void main() {
 
   const faviconPng =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
-
-  test(
-    'Windows opens a page without the unsupported native find factory',
-    () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      platform.useWindowsFindFactory = true;
-      final engine = await _createEngine(
-        tab: const BrowserTab(id: 'windows', url: 'https://example.com'),
-        settings: const BrowserSettings(),
-        onChanged: (_) {},
-        onDownload: (_, __) {},
-        onNewWindow: (_, __) async => false,
-        isAgentActive: () => false,
-      );
-      try {
-        final native = platform.views.single;
-        expect(native.params.findInteractionController, isNull);
-        await native.start('https://example.com');
-        await native.stop('https://example.com');
-        await engine.waitForLoad(const Duration(seconds: 1));
-        const query = 'a"b\\c\n';
-        await engine.find(query);
-        expect(
-          native.document.evaluations.last,
-          'window.find(${jsonEncode(query)}, false, false, true)',
-        );
-        await engine.findNext(false);
-        expect(
-          native.document.evaluations.last,
-          'window.find(${jsonEncode(query)}, false, true, true)',
-        );
-        await engine.clearFind();
-        final afterClear = native.document.evaluations.length;
-        await engine.findNext(true);
-        expect(native.document.evaluations.length, afterClear);
-      } finally {
-        await engine.dispose();
-      }
-    },
-  );
 
   for (final doubleSequence in [false, true]) {
     for (final sameUrl in [true, false]) {
@@ -899,19 +890,6 @@ void main() {
     },
   );
 
-  test('Apple native -999 maps to cancellation rather than a load failure', () {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    try {
-      final error = WebResourceError.fromMap({
-        'type': -999,
-        'description': 'The operation could not be completed.',
-      })!;
-      expect(error.type, WebResourceErrorType.CANCELLED);
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
-
   for (final action in ['back', 'navigate']) {
     test(
       '$action cancellation cannot fail the replacement navigation',
@@ -1079,42 +1057,6 @@ void main() {
         WebResourceErrorType.CONNECTION_ABORTED,
       );
       await failed;
-    },
-  );
-
-  test(
-    'Apple redirect history without another start advances commit and failure ownership',
-    () async {
-      const original = 'https://original.example/';
-      const redirect = 'https://redirect.example/';
-      final tab = await service.createTab(url: original);
-      await service.evaluateJavascript('1', tabId: tab.id);
-      final native = platform.views.single;
-      await native.start(original);
-      native.document.url = WebUri(redirect);
-      native.params.onDidReceiveServerRedirectForProvisionalNavigation!(
-        native.callbackController,
-      );
-      await native.history(redirect);
-      await native.commit(redirect);
-      await service.waitForLoad(
-        tabId: tab.id,
-        stage: BrowserLoadStage.commit,
-        timeout: const Duration(milliseconds: 50),
-      );
-      await service.waitForLoad(
-        tabId: tab.id,
-        stage: BrowserLoadStage.domcontentloaded,
-        timeout: const Duration(milliseconds: 50),
-      );
-      expect(service.requireTab(tab.id).isLoading, true);
-      final failed = expectLater(
-        service.waitForLoad(tabId: tab.id),
-        throwsA(isA<BrowserFailure>()),
-      );
-      await native.error(redirect, WebResourceErrorType.CONNECTION_ABORTED);
-      await failed;
-      expect(service.requireTab(tab.id).error, isNotNull);
     },
   );
 
@@ -1373,14 +1315,8 @@ void main() {
             .views
             .first
             .devicePixelRatio;
-        // Native screenshot dimensions use logical pixels on these platforms.
-        expect(
-          configurations[0]!.snapshotWidth! *
-              (Platform.isAndroid || Platform.isIOS || Platform.isMacOS
-                  ? dpr
-                  : 1),
-          440,
-        );
+        // Android screenshot dimensions use logical pixels.
+        expect(configurations[0]!.snapshotWidth! * dpr, 440);
         expect(configurations[0]!.compressFormat, CompressFormat.JPEG);
         expect(configurations[0]!.quality, 70);
         expect(configurations[0]!.afterScreenUpdates, isFalse);
@@ -1421,7 +1357,6 @@ void main() {
         await engine.dispose();
       }
     },
-    skip: !Platform.isMacOS,
   );
 
   test(
@@ -1451,7 +1386,7 @@ void main() {
     },
   );
 
-  for (final target in [TargetPlatform.android, TargetPlatform.iOS]) {
+  for (final target in [TargetPlatform.android]) {
     testWidgets('material changes reattach the same document on $target', (
       tester,
     ) async {
@@ -1551,7 +1486,10 @@ void main() {
     await service.updateSettings(
       service.settings.copyWith(customUserAgent: '', desktopMode: true),
     );
-    expect(view.document.appliedSettings.last.userAgent, isEmpty);
+    expect(
+      view.document.appliedSettings.last.userAgent,
+      'Mozilla/5.0 (X11; Linux x86_64) Safari',
+    );
     expect(
       view.document.appliedSettings.last.preferredContentMode,
       UserPreferredContentMode.DESKTOP,
@@ -2107,7 +2045,7 @@ void main() {
         ),
       );
       await service.loadHtml('<title>Recovered</title>', tabId: tab.id);
-      // WebView2 NavigateToString can commit without a Fetch-based load-start.
+      // HTML loads can commit without a Fetch-based load-start.
       await native.commit('about:blank');
       await service.waitForLoad(
         tabId: tab.id,
@@ -2121,9 +2059,6 @@ void main() {
   );
 }
 
-// Mock browser tests must not initialize an actual Windows profile, including
-// when this suite itself runs on Windows. The runtime suite supplies a real,
-// isolated environment through the same factory seam.
 Future<BrowserEngine> _createEngine({
   required BrowserTab tab,
   required BrowserSettings settings,
@@ -2138,7 +2073,6 @@ Future<BrowserEngine> _createEngine({
   onDownload: onDownload,
   onNewWindow: onNewWindow,
   isAgentActive: isAgentActive,
-  webViewEnvironment: () async => null,
 );
 
 class _MemoryStore extends BrowserStore {
@@ -2149,8 +2083,25 @@ class _MemoryStore extends BrowserStore {
   Future<void> write(Map<String, Object?> state) async => this.state = state;
 }
 
+class _Features extends PlatformWebViewFeature {
+  _Features()
+    : super.implementation(const PlatformWebViewFeatureCreationParams());
+
+  @override
+  Future<bool> isFeatureSupported(WebViewFeature feature) async => true;
+}
+
 class _BrowserPlatform extends InAppWebViewPlatform {
+  final createdControllers = <_Controller>[];
   Object? messageListenerError;
+
+  @override
+  PlatformWebViewFeature createPlatformWebViewFeatureStatic() => _Features();
+
+  @override
+  AndroidCustomPathHandler createPlatformCustomPathHandler(
+    PlatformCustomPathHandlerCreationParams params,
+  ) => AndroidCustomPathHandler(params);
 
   @override
   PlatformWebMessageListener createPlatformWebMessageListener(
@@ -2162,7 +2113,7 @@ class _BrowserPlatform extends InAppWebViewPlatform {
 
   Object? runError;
   Object? disposeError;
-  bool useWindowsFindFactory = false;
+  Object? keepAliveDisposeError;
   final List<_HeadlessView> views = [];
   final Map<Object, _Document> documents = {};
   final List<_WidgetView> widgets = [];
@@ -2186,7 +2137,7 @@ class _BrowserPlatform extends InAppWebViewPlatform {
       _Controller(
         const PlatformInAppWebViewControllerCreationParams(id: 'static'),
         _Document(),
-      );
+      )..keepAliveDisposeError = keepAliveDisposeError;
 
   @override
   PlatformCookieManager createPlatformCookieManager(
@@ -2196,16 +2147,16 @@ class _BrowserPlatform extends InAppWebViewPlatform {
   @override
   PlatformFindInteractionController createPlatformFindInteractionController(
     PlatformFindInteractionControllerCreationParams params,
-  ) => useWindowsFindFactory
-      ? WindowsInAppWebViewPlatform().createPlatformFindInteractionController(
-          params,
-        )
-      : _FindController(params);
+  ) => _FindController(params);
 
   @override
   PlatformInAppWebViewController createPlatformInAppWebViewController(
     PlatformInAppWebViewControllerCreationParams params,
-  ) => _Controller(params, documents[params.id] ?? _Document());
+  ) {
+    final next = _Controller(params, documents[params.id] ?? _Document());
+    createdControllers.add(next);
+    return next;
+  }
 
   @override
   PlatformHeadlessInAppWebView createPlatformHeadlessInAppWebView(
@@ -2385,6 +2336,15 @@ class _Controller extends PlatformInAppWebViewController {
   _Controller(super.params, this.document) : super.implementation();
   final _Document document;
   bool disposed = false;
+  Object? keepAliveDisposeError;
+
+  @override
+  Future<String> getDefaultUserAgent() async =>
+      'Mozilla/5.0 (Linux; Android 15) Mobile Safari';
+
+  @override
+  Future<WebViewPackageInfo?> getCurrentWebViewPackage() async =>
+      WebViewPackageInfo(versionName: '152.0.0.0');
   @override
   Future<CallAsyncJavaScriptResult?> callAsyncJavaScript({
     required String functionBody,
@@ -2478,6 +2438,10 @@ class _Controller extends PlatformInAppWebViewController {
   @override
   Future<void> pauseAllMediaPlayback() async => document.mediaPauses++;
   @override
+  Future<void> pause() async {}
+  @override
+  Future<void> resume() async {}
+  @override
   Future<void> reload() async {
     document.reloads++;
   }
@@ -2492,7 +2456,10 @@ class _Controller extends PlatformInAppWebViewController {
   @override
   void dispose({bool isKeepAlive = false}) => disposed = true;
   @override
-  Future<void> disposeKeepAlive(InAppWebViewKeepAlive keepAlive) async {}
+  Future<void> disposeKeepAlive(InAppWebViewKeepAlive keepAlive) async {
+    if (keepAliveDisposeError != null) throw keepAliveDisposeError!;
+  }
+
   @override
   void addJavaScriptHandler({
     required String handlerName,

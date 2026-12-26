@@ -11,7 +11,6 @@ import '../../../core/models/compression_config.dart';
 import '../../../core/models/auto_retry_options.dart';
 import '../../../core/services/chat/compression_templates.dart';
 import '../../../core/models/context_operation.dart';
-import '../../../core/services/scheduled_tasks_service.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -663,7 +662,6 @@ class HomeViewModel extends ChangeNotifier {
     if (input.draftSubmission != null && sourceConversation == null) {
       return ChatInputSubmissionResult.rejected;
     }
-    await ScheduledTasksService.instance.reconcileBeforeSend();
     if (input.isEmpty) {
       return ChatInputSubmissionResult.rejected;
     }

@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/models/assistant.dart';
-import '../../../core/models/health_data_type.dart';
 import '../../../core/services/browser/browser_tools_service.dart';
 import '../../../core/services/media/chat_image_options.dart';
 import '../../../core/services/media/media_request.dart';
@@ -51,18 +50,9 @@ class LocalToolNames {
     phoneControl,
     appControl,
     browser,
-    weather,
-    healthSummary,
-    remindersQuery,
-    remindersCreate,
-    remindersComplete,
   ];
 
-  static const List<String> requiresUserApproval = [
-    calendarCreate,
-    remindersCreate,
-    remindersComplete,
-  ];
+  static const List<String> requiresUserApproval = [calendarCreate];
 }
 
 class PhoneControlStatus {
@@ -116,43 +106,10 @@ class DeviceLocalTools {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   static bool get calendarSupported =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS);
-
-  static bool get iosDeviceToolsSupported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   static bool get locationSupported =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS);
-
-  /// WeatherKit is iOS 16+. Defaults false until [prefetchIosCapabilities].
-  static bool? _weatherKitAvailable;
-
-  /// HealthKit may be absent on older iPads. Defaults false until prefetch.
-  static bool? _healthDataAvailable;
-  static List<String>? _availableHealthTypeIds;
-  static Future<bool>? _prefetchFuture;
-  static int _capabilityEpoch = 0;
-
-  static bool get weatherSupported =>
-      iosDeviceToolsSupported && (_weatherKitAvailable ?? false);
-
-  static bool get healthSupported =>
-      iosDeviceToolsSupported && (_healthDataAvailable ?? false);
-
-  /// HealthKit type IDs the current OS can query. Until prefetch finishes,
-  /// version-gated types (daylight) are omitted.
-  static List<String> get availableHealthTypeIds {
-    if (!iosDeviceToolsSupported) return const [];
-    return List<String>.unmodifiable(
-      _availableHealthTypeIds ?? HealthDataTypeIds.withoutOsVersionGate,
-    );
-  }
-
-  static bool get remindersSupported => iosDeviceToolsSupported;
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// Whether Android Usage Access (PACKAGE_USAGE_STATS) is granted.
   static Future<bool> hasUsageStatsPermission() async {
@@ -245,157 +202,6 @@ class DeviceLocalTools {
     }
   }
 
-  static Future<bool> hasRemindersPermission() async {
-    if (!remindersSupported) return false;
-    try {
-      final result = await _channel.invokeMethod<bool>(
-        'hasRemindersPermission',
-      );
-      return result == true;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    }
-  }
-
-  static Future<bool> requestRemindersPermission() async {
-    if (!remindersSupported) return false;
-    try {
-      final result = await _channel.invokeMethod<bool>(
-        'requestRemindersPermission',
-      );
-      return result == true;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    }
-  }
-
-  /// Warms WeatherKit and HealthKit availability caches used by the sync
-  /// [weatherSupported] / [healthSupported] getters.
-  static Future<bool> prefetchIosCapabilities() {
-    final existing = _prefetchFuture;
-    if (existing != null) return existing;
-    final epoch = _capabilityEpoch;
-    final future = _queryIosCapabilities(epoch);
-    _prefetchFuture = future;
-    return future;
-  }
-
-  static Future<bool> _queryIosCapabilities(int epoch) async {
-    if (!iosDeviceToolsSupported) {
-      if (epoch == _capabilityEpoch) {
-        _weatherKitAvailable = false;
-        _healthDataAvailable = false;
-        _availableHealthTypeIds = const [];
-      }
-      return false;
-    }
-    final results = await Future.wait([
-      _invokeCapabilityFlag('isWeatherKitAvailable'),
-      _invokeCapabilityFlag('isHealthDataAvailable'),
-    ]);
-    final weatherAvailable = results[0];
-    final healthAvailable = results[1];
-    final typeIds = healthAvailable
-        ? await _invokeHealthTypeIds()
-        : const <String>[];
-    if (epoch == _capabilityEpoch) {
-      _weatherKitAvailable = weatherAvailable;
-      _healthDataAvailable = healthAvailable;
-      _availableHealthTypeIds = typeIds;
-    }
-    return _weatherKitAvailable ?? weatherAvailable;
-  }
-
-  static Future<bool> _invokeCapabilityFlag(String method) async {
-    try {
-      final result = await _channel.invokeMethod<bool>(method);
-      return result == true;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    }
-  }
-
-  static Future<List<String>> _invokeHealthTypeIds() async {
-    try {
-      final result = await _channel.invokeMethod<List<dynamic>>(
-        'availableHealthTypes',
-      );
-      if (result == null) {
-        return List<String>.from(HealthDataTypeIds.withoutOsVersionGate);
-      }
-      return HealthDataTypeIds.knownOnly(result.whereType<String>());
-    } on MissingPluginException {
-      return List<String>.from(HealthDataTypeIds.withoutOsVersionGate);
-    } on PlatformException {
-      return List<String>.from(HealthDataTypeIds.withoutOsVersionGate);
-    }
-  }
-
-  @visibleForTesting
-  static void debugResetIosCapabilities() {
-    _capabilityEpoch++;
-    _weatherKitAvailable = null;
-    _healthDataAvailable = null;
-    _availableHealthTypeIds = null;
-    _prefetchFuture = null;
-  }
-
-  @visibleForTesting
-  static void debugSetWeatherKitAvailable(bool? value) {
-    _capabilityEpoch++;
-    _weatherKitAvailable = value;
-    _prefetchFuture = value == null ? null : Future<bool>.value(value);
-  }
-
-  @visibleForTesting
-  static void debugSetHealthDataAvailable(bool? value) {
-    _capabilityEpoch++;
-    _healthDataAvailable = value;
-    _availableHealthTypeIds = value == true
-        ? List<String>.from(HealthDataTypeIds.all)
-        : (value == false ? const <String>[] : null);
-    _prefetchFuture = value == null
-        ? null
-        : Future<bool>.value(_weatherKitAvailable ?? false);
-  }
-
-  @visibleForTesting
-  static void debugSetAvailableHealthTypeIds(List<String>? ids) {
-    _availableHealthTypeIds = ids == null
-        ? null
-        : HealthDataTypeIds.knownOnly(ids);
-  }
-
-  /// Presents the HealthKit read sheet for [types] only. The returned flag is
-  /// only that the request completed; iOS does not reveal per-type read grants.
-  static Future<bool> requestHealthPermission({
-    List<String> types = const [],
-  }) async {
-    if (!healthSupported) return false;
-    final filtered = HealthDataTypeIds.intersectAvailable(
-      types,
-      availableHealthTypeIds,
-    );
-    if (filtered.isEmpty) return true;
-    try {
-      final result = await _channel.invokeMethod<bool>(
-        'requestHealthPermission',
-        jsonEncode({'types': filtered}),
-      );
-      return result == true;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    }
-  }
-
   /// Opens this app's system settings page on Android or iOS.
   static Future<void> openAppSettings() async {
     if (!locationSupported) return;
@@ -417,13 +223,7 @@ class LocalToolsService {
   static bool isAvailableOnThisPlatform(String name) {
     switch (name) {
       case LocalToolNames.browser:
-        return !kIsWeb &&
-            const {
-              TargetPlatform.android,
-              TargetPlatform.iOS,
-              TargetPlatform.macOS,
-              TargetPlatform.windows,
-            }.contains(defaultTargetPlatform);
+        return !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
       case LocalToolNames.phoneControl:
         return DeviceLocalTools.phoneControlSupported;
       case LocalToolNames.screenTime:
@@ -433,14 +233,6 @@ class LocalToolsService {
         return DeviceLocalTools.calendarSupported;
       case LocalToolNames.currentLocation:
         return DeviceLocalTools.locationSupported;
-      case LocalToolNames.weather:
-        return DeviceLocalTools.weatherSupported;
-      case LocalToolNames.healthSummary:
-        return DeviceLocalTools.healthSupported;
-      case LocalToolNames.remindersQuery:
-      case LocalToolNames.remindersCreate:
-      case LocalToolNames.remindersComplete:
-        return DeviceLocalTools.remindersSupported;
       default:
         return true;
     }
@@ -480,16 +272,6 @@ class LocalToolsService {
         return _calendarCreateDefinition();
       case LocalToolNames.currentLocation:
         return _currentLocationDefinition;
-      case LocalToolNames.weather:
-        return _weatherDefinition();
-      case LocalToolNames.healthSummary:
-        return _healthSummaryDefinition();
-      case LocalToolNames.remindersQuery:
-        return _remindersQueryDefinition();
-      case LocalToolNames.remindersCreate:
-        return _remindersCreateDefinition();
-      case LocalToolNames.remindersComplete:
-        return _remindersCompleteDefinition;
       default:
         throw ArgumentError.value(name, 'name', 'Unknown local tool');
     }
@@ -502,10 +284,6 @@ class LocalToolsService {
   }) {
     if (!supportsTools || assistant == null) {
       return const <Map<String, dynamic>>[];
-    }
-
-    if (DeviceLocalTools.iosDeviceToolsSupported) {
-      unawaited(DeviceLocalTools.prefetchIosCapabilities());
     }
 
     final tools = <Map<String, dynamic>>[];
@@ -524,15 +302,6 @@ class LocalToolsService {
             ),
           );
         }
-      } else if (id == LocalToolNames.healthSummary) {
-        tools.add(
-          _healthSummaryDefinition(
-            HealthDataTypeIds.intersectAvailable(
-              assistant.healthDataTypeIds,
-              DeviceLocalTools.availableHealthTypeIds,
-            ),
-          ),
-        );
       } else {
         tools.add(definitionFor(id));
       }
@@ -580,46 +349,6 @@ class LocalToolsService {
     if (name == LocalToolNames.phoneControl &&
         DeviceLocalTools.phoneControlSupported) {
       return _invokeDeviceTool('phoneControl', args);
-    }
-    if (name == LocalToolNames.weather &&
-        DeviceLocalTools.iosDeviceToolsSupported) {
-      await DeviceLocalTools.prefetchIosCapabilities();
-      if (!DeviceLocalTools.weatherSupported) {
-        return jsonEncode({
-          'error': 'unsupported_os',
-          'message': 'Weather requires iOS 16 or later.',
-        });
-      }
-      return _invokeDeviceTool('getWeather', args);
-    }
-    if (name == LocalToolNames.healthSummary &&
-        DeviceLocalTools.iosDeviceToolsSupported) {
-      await DeviceLocalTools.prefetchIosCapabilities();
-      if (!DeviceLocalTools.healthSupported) {
-        return jsonEncode({
-          'error': 'unsupported_os',
-          'message': 'Health data is not available on this device.',
-        });
-      }
-      // Always send the collaborator's configured types. Ignore any `types`
-      // the model may have passed so unselected metrics cannot be queried.
-      final types = HealthDataTypeIds.intersectAvailable(
-        assistant.healthDataTypeIds,
-        DeviceLocalTools.availableHealthTypeIds,
-      );
-      return _invokeDeviceTool('getHealthSummary', {'types': types});
-    }
-    if (name == LocalToolNames.remindersQuery &&
-        DeviceLocalTools.remindersSupported) {
-      return _invokeDeviceTool('queryReminders', args);
-    }
-    if (name == LocalToolNames.remindersCreate &&
-        DeviceLocalTools.remindersSupported) {
-      return _invokeDeviceTool('createReminder', args);
-    }
-    if (name == LocalToolNames.remindersComplete &&
-        DeviceLocalTools.remindersSupported) {
-      return _invokeDeviceTool('completeReminder', args);
     }
     return null;
   }
@@ -842,78 +571,6 @@ class LocalToolsService {
     },
   };
 
-  static Map<String, dynamic> _healthSummaryDefinition([
-    List<String>? typeIds,
-  ]) {
-    final ids =
-        typeIds ??
-        HealthDataTypeIds.intersectAvailable(
-          HealthDataTypeIds.defaultSelected,
-          DeviceLocalTools.availableHealthTypeIds.isEmpty
-              ? HealthDataTypeIds.defaultSelected
-              : DeviceLocalTools.availableHealthTypeIds,
-        );
-    final labels = [for (final id in ids) HealthDataTypeIds.toolLabel(id)];
-    final listed = labels.isEmpty ? 'none' : labels.join(', ');
-    final sleepDescription = ids.contains(HealthDataTypeIds.sleep)
-        ? ' Sleep covers the past 24 hours, including naps and daytime sleep. '
-              'Asleep, in_bed, awake and each stage have separate recorded durations '
-              'and merged intervals clipped to the query window. In-bed time is not '
-              'actual sleep. Missing states are unavailable, not zero. Awake means '
-              'recorded wakefulness within sleep tracking, not all waking time in '
-              'the day. Stages from different sources may overlap; use asleep for '
-              'the total instead of adding stages or states. A query_error means '
-              'the query failed. Sleep schedules are not recorded sleep.'
-        : '';
-    final menstrualDescription = ids.contains(HealthDataTypeIds.menstrualFlow)
-        ? ' Menstrual flow returns up to 180 recorded samples overlapping the past '
-              '90 days, newest first, with original dates, flow, and cycle-start '
-              'markers when available. A sample is not necessarily a whole period; '
-              'multiple samples or sources may overlap. These are records, not '
-              'predictions. Missing records do not mean no menstruation, and '
-              'truncated means older records were omitted. A query_error means '
-              'the query failed, not that no data exists.'
-        : '';
-    return {
-      'type': 'function',
-      'function': {
-        'name': LocalToolNames.healthSummary,
-        'description':
-            'Get a privacy-preserving health activity summary from the device. '
-            'Currently enabled metrics: $listed. '
-            'Each metric includes its time interval. '
-            'A metric with status "unavailable" means there is no authorized or recorded '
-            'data — never treat unavailable as 0. Do not request metrics that are not in '
-            'the enabled list. '
-            'Requires Health access.$sleepDescription$menstrualDescription',
-        'parameters': {'type': 'object', 'properties': <String, dynamic>{}},
-      },
-    };
-  }
-
-  static const Map<String, dynamic> _remindersCompleteDefinition = {
-    'type': 'function',
-    'function': {
-      'name': LocalToolNames.remindersComplete,
-      'description':
-          'Mark a reminder as completed. Requires the reminder id returned by '
-          'reminders_query or reminders_create. The user will be asked to confirm '
-          'before the reminder is updated. '
-          'Requires the Reminders permission; if it is not granted, an error is returned.',
-      'parameters': {
-        'type': 'object',
-        'properties': {
-          'id': {
-            'type': 'string',
-            'description':
-                'Reminder id from reminders_query or reminders_create.',
-          },
-        },
-        'required': ['id'],
-      },
-    },
-  };
-
   static Map<String, dynamic> _screenTimeDefinition() => {
     'type': 'function',
     'function': {
@@ -1050,123 +707,6 @@ class LocalToolsService {
           },
         },
         'required': ['title', 'start'],
-      },
-    },
-  };
-
-  static Map<String, dynamic> _weatherDefinition() => {
-    'type': 'function',
-    'function': {
-      'name': LocalToolNames.weather,
-      'description':
-          'Get current weather, hourly forecast, and daily forecast from Apple Weather. '
-          'Omit coordinates to use the current device location; or pass latitude and '
-          'longitude to query a specific place. '
-          'Returns temperature, apparent temperature, precipitation chance, and forecasts. '
-          'Always mention that weather data is from Apple Weather when presenting results. '
-          '${_deviceTimezoneHint()} '
-          'Requires Location permission when coordinates are omitted.',
-      'parameters': {
-        'type': 'object',
-        'properties': {
-          'latitude': {
-            'type': 'number',
-            'description':
-                'Latitude in decimal degrees. Required together with longitude '
-                'when querying a specific place.',
-          },
-          'longitude': {
-            'type': 'number',
-            'description':
-                'Longitude in decimal degrees. Required together with latitude '
-                'when querying a specific place.',
-          },
-        },
-      },
-    },
-  };
-
-  static Map<String, dynamic> _remindersQueryDefinition() => {
-    'type': 'function',
-    'function': {
-      'name': LocalToolNames.remindersQuery,
-      'description':
-          "Query reminders on the user's device. Filter by date range, completion "
-          'status, and an optional keyword. Reminders without a due date are included '
-          'unless an explicit begin time is provided. '
-          '${_deviceTimezoneHint()} '
-          'Requires the Reminders permission; if it is not granted, an error is returned.',
-      'parameters': {
-        'type': 'object',
-        'properties': {
-          'begin': {
-            'type': 'string',
-            'description':
-                "Start time (inclusive). Accepts an ISO-8601 date 'yyyy-MM-dd', a local "
-                "date-time 'yyyy-MM-ddTHH:mm:ss', an offset date-time, or epoch milliseconds. "
-                "When provided, 'range' is ignored.",
-          },
-          'end': {
-            'type': 'string',
-            'description': "End time (exclusive), same formats as 'begin'.",
-          },
-          'range': {
-            'type': 'string',
-            'enum': ['today', 'week', 'month'],
-            'description':
-                "Convenience preset, used only when 'begin' is omitted: today, week, or month. Default today.",
-          },
-          'completed': {
-            'type': 'string',
-            'enum': ['all', 'true', 'false'],
-            'description':
-                'Filter by completion: all, true (completed only), or false (incomplete only). Default all.',
-          },
-          'query': {
-            'type': 'string',
-            'description':
-                'Optional keyword to filter reminders by title or notes (case-insensitive substring).',
-          },
-          'limit': {
-            'type': 'integer',
-            'description': 'Maximum number of reminders to return. Default 20.',
-          },
-        },
-      },
-    },
-  };
-
-  static Map<String, dynamic> _remindersCreateDefinition() => {
-    'type': 'function',
-    'function': {
-      'name': LocalToolNames.remindersCreate,
-      'description':
-          "Create a reminder on the user's device. Requires a title. "
-          'The user will be asked to confirm before the reminder is created. '
-          '${_deviceTimezoneHint()} '
-          'Requires the Reminders permission; if it is not granted, an error is returned.',
-      'parameters': {
-        'type': 'object',
-        'properties': {
-          'title': {'type': 'string', 'description': 'Reminder title.'},
-          'notes': {
-            'type': 'string',
-            'description': 'Optional notes or description.',
-          },
-          'due': {
-            'type': 'string',
-            'description':
-                "Optional due time. Accepts an ISO-8601 date 'yyyy-MM-dd', a local "
-                "date-time 'yyyy-MM-ddTHH:mm:ss', an offset date-time, or epoch milliseconds.",
-          },
-          'priority': {
-            'type': 'string',
-            'description':
-                'Optional priority: none, high, medium, low, or an EventKit integer 0-9 '
-                '(0 none, 1 high, 5 medium, 9 low).',
-          },
-        },
-        'required': ['title'],
       },
     },
   };

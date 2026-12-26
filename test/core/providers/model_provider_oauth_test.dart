@@ -46,7 +46,9 @@ void main() {
     late SettingsProvider settings;
     late ProviderConfig config;
     setUp(() async {
-      final harness = await createBusinessTestHarness();
+      final harness = await createBusinessTestHarness(
+        initial: {'request_log_enabled_v1': false},
+      );
       settings = SettingsProvider(harness.preferences);
       await settings.loaded;
       final oauth = ProviderOAuthService.instance..bind(settings);
@@ -345,7 +347,9 @@ void main() {
   test(
     'Claude OAuth connection tests apply model ceilings and thinking budgets',
     () async {
-      final harness = await createBusinessTestHarness();
+      final harness = await createBusinessTestHarness(
+        initial: {'request_log_enabled_v1': false},
+      );
       final settings = SettingsProvider(harness.preferences);
       await settings.loaded;
       final oauth = ProviderOAuthService.instance..bind(settings);

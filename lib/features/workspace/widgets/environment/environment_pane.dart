@@ -8,14 +8,9 @@ import 'package:Kelivo/features/workspace/pages/proot_options_page.dart';
 import 'package:Kelivo/features/workspace/widgets/files/workspace_prompts.dart';
 import 'package:Kelivo/features/workspace/pages/environment_variables_page.dart';
 import 'environment_dependencies_section.dart';
-import 'native_shell_dialog.dart';
-import 'package:Kelivo/core/services/workspace/desktop_process_runtime.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 
@@ -31,7 +26,6 @@ import 'package:Kelivo/features/workspace/widgets/environment/environment_keys.d
 import 'package:Kelivo/features/workspace/widgets/environment/environment_labels.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/shared/utils/format_bytes.dart';
 import 'package:Kelivo/shared/widgets/animated_progress_bar.dart';
 import 'package:Kelivo/shared/widgets/ios_settings_rows.dart';
@@ -357,16 +351,6 @@ class _EnvironmentPaneState extends State<EnvironmentPane> {
     }
   }
 
-  Future<void> _copyPath(String path) async {
-    await Clipboard.setData(ClipboardData(text: path));
-    if (!mounted) return;
-    showAppSnackBar(
-      context,
-      message: AppLocalizations.of(context)!.workspaceEnvPathCopied,
-      type: NotificationType.success,
-    );
-  }
-
   Future<void> _detectAll() async {
     final mirrors = context.read<MirrorService?>();
     final manager = context.read<EnvironmentManager?>();
@@ -395,9 +379,7 @@ class _EnvironmentPaneState extends State<EnvironmentPane> {
     context.watch<EnvironmentManager?>();
     context.watch<MirrorService?>();
     final padding = widget.padding ?? const EdgeInsets.fromLTRB(16, 12, 16, 16);
-    final children = workspaceEnvIsDesktopTarget()
-        ? _nativeChildren()
-        : _sandboxChildren();
+    final children = _sandboxChildren();
     if (widget.embedded) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -408,77 +390,6 @@ class _EnvironmentPaneState extends State<EnvironmentPane> {
     return ListView(padding: padding, children: children);
   }
 
-  List<Widget> _nativeChildren() {
-    final l10n = AppLocalizations.of(context)!;
-    final provider = context.watch<WorkspaceRuntimeProvider>();
-    final env = context.watch<EnvironmentProvider>();
-    final runtime = provider.runtime;
-    final shell = provider.lastStatus?.shell;
-    final path = shell?.executable ?? l10n.workspaceEnvNativeShellUnavailable;
-    return [
-      _StatusCard(
-        diskUsageBytes: null,
-        rootfsPath: path,
-        desktopNative: true,
-        onCopyPath: shell == null
-            ? null
-            : () => unawaited(_copyPath(shell.executable)),
-      ),
-      KeyedSubtree(
-        key: EnvironmentPane.nativeExplanationKey,
-        child: IosSectionFooter(text: l10n.workspaceEnvNativeExplanation),
-      ),
-      IosSectionFooter(text: l10n.workspaceEnvNativeUnsandboxed),
-      SectionCard(
-        children: [
-          IosNavRow(
-            key: const ValueKey('native-shell-settings'),
-            icon: Lucide.Terminal,
-            label: l10n.workspaceEnvNativeShellTitle,
-            subtitle: env.nativeShellPath.isEmpty
-                ? l10n.workspaceEnvShellAutomatic
-                : env.nativeShellPath,
-            subtitleMaxLines: 2,
-            onTap: runtime is! DesktopProcessRuntime
-                ? null
-                : () async {
-                    await env.loaded;
-                    if (!mounted) return;
-                    await showAppDialog<void>(
-                      context,
-                      maxWidth: 520,
-                      child: NativeShellDialog(
-                        environment: env,
-                        runtime: runtime,
-                        runtimeProvider: provider,
-                      ),
-                    );
-                  },
-          ),
-          const IosRowDivider(),
-          IosNavRow(
-            key: const ValueKey('native-shell-detect'),
-            icon: Lucide.RefreshCw,
-            label: l10n.workspaceEnvNativeShellDetect,
-            trailing: _busy ? const EnvironmentInlineSpinner() : null,
-            onTap: _busy || runtime is! DesktopProcessRuntime
-                ? null
-                : () async {
-                    setState(() => _busy = true);
-                    try {
-                      runtime.refreshShell();
-                      await provider.refresh();
-                    } finally {
-                      if (mounted) setState(() => _busy = false);
-                    }
-                  },
-          ),
-        ],
-      ),
-      ..._variablesSection(),
-    ];
-  }
-
   List<Widget> _sandboxChildren() {
     final l10n = AppLocalizations.of(context)!;
     final state = context.watch<EnvironmentProvider>().state;
@@ -487,7 +398,7 @@ class _EnvironmentPaneState extends State<EnvironmentPane> {
     final dependencies = context.watch<EnvironmentDependencies?>();
     final busy = _busy || (dependencies?.busy ?? false);
     final ready = state.phase == EnvironmentPhase.ready;
-    final showBrowse = ready && !workspaceEnvIsDesktopTarget();
+    final showBrowse = ready;
     final showExternalMounts = WorkspaceChannel.isSupportedPlatform;
     final showMirrors = ready && manager != null;
     final showActions =
@@ -500,14 +411,10 @@ class _EnvironmentPaneState extends State<EnvironmentPane> {
       _StatusCard(
         diskUsageBytes: _diskUsageBytes,
         diskUsageTimedOut: _diskUsageTimedOut,
-        rootfsPath: _rootfsPath,
         busy: busy,
         onInstall: () => unawaited(_install()),
         onCancel: () => unawaited(_cancel()),
         onRetry: () => unawaited(_install()),
-        onCopyPath: _rootfsPath == null
-            ? null
-            : () => unawaited(_copyPath(_rootfsPath!)),
       ),
       if (showBrowse || showExternalMounts) ...[
         IosSectionHeader(text: l10n.workspaceEnvBrowseSection),
@@ -667,24 +574,18 @@ class _StatusCard extends StatelessWidget {
   const _StatusCard({
     this.diskUsageBytes,
     this.diskUsageTimedOut = false,
-    this.rootfsPath,
-    this.desktopNative = false,
     this.busy = false,
     this.onInstall,
     this.onCancel,
     this.onRetry,
-    this.onCopyPath,
   });
 
   final int? diskUsageBytes;
   final bool diskUsageTimedOut;
-  final String? rootfsPath;
-  final bool desktopNative;
   final bool busy;
   final VoidCallback? onInstall;
   final VoidCallback? onCancel;
   final VoidCallback? onRetry;
-  final VoidCallback? onCopyPath;
 
   @override
   Widget build(BuildContext context) {
@@ -700,11 +601,7 @@ class _StatusCard extends StatelessWidget {
       state: state,
       status: status,
     );
-    final icon = workspaceEnvEngineIcon(
-      state: state,
-      status: status,
-      desktopNative: desktopNative,
-    );
+    final icon = workspaceEnvEngineIcon(state: state, status: status);
 
     final installing =
         state.phase == EnvironmentPhase.downloading ||
@@ -720,30 +617,11 @@ class _StatusCard extends StatelessWidget {
           children: [
             IosNavRow(
               icon: icon,
-              label: desktopNative ? (status?.shell?.name ?? engine) : engine,
-              subtitle: desktopNative
-                  ? null
-                  : workspaceEnvPhaseLabel(l10n, state.phase),
+              label: engine,
+              subtitle: workspaceEnvPhaseLabel(l10n, state.phase),
               trailing: const SizedBox.shrink(),
             ),
-            if (desktopNative) ...[
-              const IosRowDivider(),
-              EnvironmentMetricRow(
-                label: l10n.workspaceEnvPathLabel,
-                onTap: onCopyPath,
-                value: Text(
-                  workspaceEnvMiddleTruncate(rootfsPath ?? ''),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontFamily: 'monospace',
-                    color: cs.onSurface,
-                  ),
-                ),
-              ),
-            ] else if (state.phase == EnvironmentPhase.notInstalled)
+            if (state.phase == EnvironmentPhase.notInstalled)
               _NotInstalledBody(busy: busy, onInstall: onInstall)
             else if (installing)
               _InstallingBody(state: state, onCancel: onCancel)
@@ -779,29 +657,7 @@ class _StatusCard extends StatelessWidget {
                   value: _sizeValue(context, l10n, cs),
                 ),
               ),
-              if (useDesktopWorkspaceLayout(context) &&
-                  rootfsPath != null &&
-                  rootfsPath!.isNotEmpty) ...[
-                const IosRowDivider(),
-                KeyedSubtree(
-                  key: EnvironmentPane.pathRowKey,
-                  child: EnvironmentMetricRow(
-                    label: l10n.workspaceEnvPathLabel,
-                    onTap: onCopyPath,
-                    value: Text(
-                      workspaceEnvMiddleTruncate(rootfsPath!),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontFamily: 'monospace',
-                        color: cs.onSurface,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+
               if (state.installedAt != null) ...[
                 const IosRowDivider(),
                 EnvironmentMetricRow(
@@ -901,9 +757,7 @@ class _NotInstalledBody extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            defaultTargetPlatform == TargetPlatform.iOS
-                ? l10n.workspaceEnvInstallSubtitleIos
-                : l10n.workspaceEnvInstallSubtitleAndroid,
+            l10n.workspaceEnvInstallSubtitleAndroid,
             style: TextStyle(
               fontSize: 12,
               color: cs.onSurface.withValues(alpha: 0.6),
@@ -961,9 +815,7 @@ class _InstallingBody extends StatelessWidget {
               color: cs.onSurface.withValues(alpha: 0.6),
             ),
           ),
-          if ((state.phase == EnvironmentPhase.downloading ||
-                  (state.phase == EnvironmentPhase.patching &&
-                      defaultTargetPlatform == TargetPlatform.iOS)) &&
+          if (state.phase == EnvironmentPhase.downloading &&
               onCancel != null) ...[
             const SizedBox(height: 12),
             KeyedSubtree(

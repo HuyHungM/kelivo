@@ -181,21 +181,19 @@ class BrowserWorkspaceScope {
     }
   }
 
-  Uri internalUrl(String publicUrl, {required bool android}) {
+  Uri internalUrl(String publicUrl) {
     final normalized = BrowserWorkspaceResources.normalizeLocalUrl(publicUrl);
     if (Uri.parse(normalized).host != authority) {
       throw const FormatException('Invalid workspace URL');
     }
-    return Uri.parse(
-      normalized,
-    ).replace(scheme: android ? 'https' : 'kelivo', host: host);
+    return Uri.parse(normalized).replace(scheme: 'https', host: host);
   }
 
   bool owns(Uri uri) =>
+      uri.scheme == 'https' &&
       uri.host == host &&
       uri.userInfo.isEmpty &&
-      !uri.hasPort &&
-      (uri.scheme == 'kelivo' || uri.scheme == 'https');
+      !uri.hasPort;
 
   String publicUrl(String value) {
     final uri = Uri.tryParse(value);

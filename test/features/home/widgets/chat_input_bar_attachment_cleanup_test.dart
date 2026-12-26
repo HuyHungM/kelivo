@@ -1,18 +1,20 @@
 import "../../../support/business_test_harness.dart";
-import '../../../support/windows_key_events.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:Kelivo/core/database/composer_draft_store.dart';
 import 'package:Kelivo/core/models/chat_input_data.dart';
+import 'package:Kelivo/core/models/composer_draft.dart';
+import 'package:Kelivo/core/models/quote_ref.dart';
 import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/core/services/storage/windows_data_directory.dart';
-import 'package:Kelivo/desktop/windows_paste_fix.dart';
+import 'package:Kelivo/features/chat/controllers/quote_editing_controller.dart';
 import 'package:Kelivo/features/home/widgets/chat_input_bar.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/utils/image_compressor.dart';
+import 'package:Kelivo/utils/sandbox_path_resolver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +24,9 @@ import 'package:irondash_message_channel/irondash_message_channel.dart';
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:path/path.dart' as p;
+import '../../../support/home_page_test_app.dart'
+    show finishHomeIo, pumpHomeUntil;
+import '../../../support/native_message_input_harness.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages, implementation_imports
@@ -172,6 +177,7 @@ void main() {
     onSend,
     ChatInputBarController? mediaController,
     SettingsProvider? settings,
+    bool hasQueuedInput = false,
   }) {
     return MultiProvider(
       providers: [
@@ -192,121 +198,13 @@ void main() {
             controller: controller,
             focusNode: focusNode,
             mediaController: mediaController,
+            hasQueuedInput: hasQueuedInput,
             onSend: onSend,
           ),
         ),
       ),
     );
   }
-
-  testWidgets('Windows 历史粘贴复用文本、长文本附件和图片入口', (tester) async {
-    await tester.runAsync(() async {
-      final storage = await WindowsDataDirectory.instance;
-      await storage.initialize();
-      addTearDown(storage.close);
-    });
-    final nativeClipboardContext = MockMessageChannelContext()
-      ..registerMockMethodCallHandler('ClipboardReader', (_) {
-        throw PlatformException(code: 'unavailable-in-widget-test');
-      });
-    setContextOverride(nativeClipboardContext);
-    var clipboardText = 'history';
-    var clipboardImages = <String>[];
-    final messenger = tester.binding.defaultBinaryMessenger;
-    const clipboardChannel = MethodChannel('app.clipboard');
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.getData') {
-        return <String, dynamic>{'text': clipboardText};
-      }
-      return null;
-    });
-    messenger.setMockMethodCallHandler(clipboardChannel, (call) async {
-      if (call.method == 'getClipboardImages') return clipboardImages;
-      return null;
-    });
-    addTearDown(() {
-      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
-      messenger.setMockMethodCallHandler(clipboardChannel, null);
-    });
-
-    final settings = (await tester.runAsync(() async {
-      final provider = SettingsProvider(createBusinessTestPreferences());
-      await provider.loaded;
-      return provider;
-    }))!;
-    addTearDown(settings.dispose);
-
-    await tester.runAsync(() => settings.setLongPasteAsFileThreshold(100));
-    final controller = TextEditingController(text: 'before after');
-    final focusNode = FocusNode();
-    final mediaController = ChatInputBarController();
-    addTearDown(controller.dispose);
-    addTearDown(focusNode.dispose);
-    await tester.pumpWidget(
-      buildHarness(
-        controller: controller,
-        focusNode: focusNode,
-        mediaController: mediaController,
-        settings: settings,
-        onSend: (_) async => ChatInputSubmissionResult.rejected,
-      ),
-    );
-    await tester.tap(find.byType(TextField));
-    controller.selection = const TextSelection.collapsed(offset: 7);
-    await tester.pump();
-    WindowsPasteFix.instance.install();
-    try {
-      await tester.runAsync(() => sendWindowsClipboardHistoryPaste(tester));
-      expect(
-        await pumpUntil(tester, () => controller.text == 'before historyafter'),
-        isTrue,
-      );
-      expect(controller.selection.baseOffset, 14);
-
-      clipboardText = List.filled(101, '长').join();
-      await tester.runAsync(() => sendWindowsClipboardHistoryPaste(tester));
-      expect(
-        await pumpUntil(
-          tester,
-          () => mediaController.snapshotInput('').documents.length == 1,
-        ),
-        isTrue,
-      );
-      expect(controller.text, 'before historyafter');
-      final document = mediaController.snapshotInput('').documents.single;
-      expect(
-        await tester.runAsync(() => File(document.path).readAsString()),
-        clipboardText,
-      );
-
-      final source = File('${appSupportDir.path}/clipboard.png');
-      await tester.runAsync(
-        () => source.writeAsBytes(
-          base64Decode(
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-          ),
-        ),
-      );
-      clipboardText = '';
-      clipboardImages = [source.path];
-      await tester.runAsync(() => sendWindowsClipboardHistoryPaste(tester));
-      expect(
-        await pumpUntil(
-          tester,
-          () =>
-              !mediaController.hasUnreadyImages &&
-              mediaController.snapshotInput('').imagePaths.length == 1,
-        ),
-        isTrue,
-      );
-      final image = File(mediaController.snapshotInput('').imagePaths.single);
-      expect(await fileExists(tester, image), isTrue);
-      expect(controller.text, 'before historyafter');
-      expect(HardwareKeyboard.instance.physicalKeysPressed, isEmpty);
-    } finally {
-      WindowsPasteFix.instance.uninstall();
-    }
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('超过 5000 个字符的粘贴内容转为文本附件', (tester) async {
     final nativeClipboardContext = MockMessageChannelContext()
@@ -510,15 +408,20 @@ void main() {
     final controller = TextEditingController();
     final focusNode = FocusNode();
     final mediaController = ChatInputBarController();
-    await tester.pumpWidget(
-      buildHarness(
-        controller: controller,
-        focusNode: focusNode,
-        mediaController: mediaController,
-        settings: settings,
-        onSend: (_) async => ChatInputSubmissionResult.rejected,
-      ),
+    Widget composer({required bool queued}) => buildHarness(
+      controller: controller,
+      focusNode: focusNode,
+      mediaController: mediaController,
+      settings: settings,
+      hasQueuedInput: queued,
+      onSend: (_) async => ChatInputSubmissionResult.rejected,
     );
+    await tester.pumpWidget(composer(queued: true));
+    clipboardText = 'queued draft must be read-only';
+    await _invokePasteShortcut(tester, focusNode);
+    await tester.pumpAndSettle();
+    expect(controller.text, isEmpty);
+    await tester.pumpWidget(composer(queued: false));
     await tester.tap(find.byType(TextField));
     await tester.pump();
 
@@ -581,7 +484,11 @@ void main() {
     await tester.pump();
 
     clipboardText = List.filled(100, 'a').join();
-    await _invokePasteShortcut(tester, focusNode);
+    await _invokePasteShortcut(
+      tester,
+      focusNode,
+      modifier: LogicalKeyboardKey.metaLeft,
+    );
     expect(
       await pumpUntil(tester, () => controller.text == clipboardText),
       isTrue,
@@ -723,6 +630,10 @@ void main() {
     );
     final lateImagePath = mediaController.snapshotInput('').imagePaths.single;
     expect(lateImagePath, isNot(imagePath));
+    await pumpHomeUntil(
+      tester,
+      () => PaintingBinding.instance.imageCache.pendingImageCount == 0,
+    );
     submissionGate.complete(ChatInputSubmissionResult.sent);
     submissionGate = null;
     await tester.pumpAndSettle();
@@ -750,10 +661,27 @@ void main() {
     expect(mediaController.snapshotInput('').imagePaths, [lateImagePath]);
     expect(mediaController.snapshotInput('').documents, [lateDocument]);
 
+    await pumpHomeUntil(
+      tester,
+      () => PaintingBinding.instance.imageCache.pendingImageCount == 0,
+    );
     controller.text = 'discarded';
     submissionGate = Completer<ChatInputSubmissionResult>();
+    // Restoring the rejected document runs its asynchronous file check again.
+    final send = find.ancestor(
+      of: find.byIcon(Lucide.ArrowUp),
+      matching: find.byType(InkWell),
+    );
+    await pumpHomeUntil(
+      tester,
+      () => tester.widget<InkWell>(send).onTap != null,
+    );
     await tester.tap(find.byIcon(Lucide.ArrowUp));
     await tester.pump();
+    expect(submitted?.text, 'discarded');
+    expect(submitted?.imagePaths, [lateImagePath]);
+    expect(await fileExists(tester, File(lateImagePath)), isTrue);
+    expect(mediaController.snapshotInput('').imagePaths, isEmpty);
     mediaController.clearDraft();
     controller.value = const TextEditingValue(
       text: 'replacement',
@@ -764,6 +692,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.text, 'replacement');
     expect(controller.selection, const TextSelection.collapsed(offset: 4));
+    await pumpHomeUntil(tester, () => !File(lateImagePath).existsSync());
+    expect(await fileExists(tester, File(imagePath)), isTrue);
+    expect(source.readAsStringSync(), 'late attachment');
 
     final cacheDir = Directory('${appSupportDir.path}/cache');
     await tester.runAsync(() => cacheDir.create(recursive: true));
@@ -819,6 +750,390 @@ void main() {
     controller.dispose();
     focusNode.dispose();
   });
+
+  testWidgets(
+    'hidden rejection merges an accepted paste into the same document',
+    (tester) async {
+      final native = NativeMessageInputHarness(tester);
+      addTearDown(native.dispose);
+      final clipboard = Completer<Map<String, String>>();
+      final requested = Completer<void>();
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method != 'Clipboard.getData') return null;
+        requested.complete();
+        return clipboard.future;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final text = QuoteEditingController(
+        text: 'first',
+        nativeInputEnabled: true,
+      );
+      final media = ChatInputBarController()..draftOwnerId = 'temporary';
+      final focus = FocusNode();
+      addTearDown(text.dispose);
+      addTearDown(focus.dispose);
+      final gate = Completer<ChatInputSubmissionResult>();
+      final sends = <ChatInputData>[];
+      Future<void> mount() => tester.pumpWidget(
+        buildHarness(
+          controller: text,
+          focusNode: focus,
+          mediaController: media,
+          onSend: (input) {
+            sends.add(input);
+            return gate.future;
+          },
+        ),
+      );
+      final quote = QuoteRef(
+        id: 'q',
+        messageId: 'm',
+        start: 0,
+        end: 1,
+        text: 'M',
+        model: null,
+        createdAt: DateTime.utc(2026),
+      );
+      await mount();
+      await tester.pump();
+      await tester.tap(find.byIcon(Lucide.ArrowUp));
+      await tester.pump();
+      expect(sends.single.text, 'first');
+      expect(text.text, isEmpty);
+      text.insertQuote(quote);
+      focus.requestFocus();
+      await tester.pump();
+      await tester.pump();
+      final paste = text.performCommand('paste');
+      await finishHomeIo(tester, requested.future);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(media.isAttached, isFalse);
+      clipboard.complete({'text': 'PASTE'});
+      await finishHomeIo(tester, paste);
+      expect(text.text, '${quotePlaceholder}PASTE');
+      expect(text.quotes, [quote]);
+      expect(text.selection, const TextSelection.collapsed(offset: 6));
+      gate.complete(ChatInputSubmissionResult.rejected);
+      await tester.pump();
+      await mount();
+      await tester.pumpAndSettle();
+      expect(text.text, 'first${quotePlaceholder}PASTE');
+      expect(text.quotes, [quote]);
+      expect(text.selection, const TextSelection.collapsed(offset: 11));
+      expect(sends, hasLength(1));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await finishHomeIo(tester, text.retireInput());
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final scenario in [
+    'restore',
+    'restore while hidden',
+    'restore after failed overwrite',
+    'clear during failed overwrite',
+    'restore across second detach',
+    'clear',
+    'clear after remount',
+    'clear while hidden',
+    'clear after hidden rejection',
+    'changed owner',
+    'changed editor',
+    'changed editor clears',
+    'live reference',
+    'detached reference',
+    'other draft',
+    'reused pending',
+    'reused sent',
+    'reused queued',
+    'reused after hidden clear sent',
+    'reused after hidden clear queued',
+    'sent',
+    'queued',
+  ]) {
+    testWidgets('temporary submission across detach: $scenario', (
+      tester,
+    ) async {
+      var text = TextEditingController.fromValue(
+        const TextEditingValue(
+          text: 'first',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      final focus = FocusNode();
+      final media = ChatInputBarController()..draftOwnerId = 'temporary';
+      addTearDown(text.dispose);
+      addTearDown(focus.dispose);
+      final locked = scenario.endsWith('failed overwrite');
+      if (scenario == 'other draft' || locked) {
+        final harness = await createBusinessTestHarness();
+        final store = ComposerDraftStore(
+          harness.database,
+          directory: () async => Directory('${appSupportDir.path}/drafts'),
+        );
+        addTearDown(store.dispose);
+        await finishHomeIo(tester, store.load('other').then((_) {}));
+        media.draftStore = store;
+        expect(media.capture().persistent, isFalse);
+      }
+      final bytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      );
+      final source = File('${userDir.path}/first.png')..writeAsBytesSync(bytes);
+      final lateImage = File('${userDir.path}/late.png')
+        ..writeAsBytesSync(bytes);
+      final reused = scenario.startsWith('reused');
+      final delayedCleanup = scenario.startsWith('reused after hidden clear');
+      final referenced =
+          reused || scenario.endsWith('reference') || scenario == 'other draft';
+      final disposable = File('${userDir.path}/discard.png')
+        ..writeAsBytesSync(bytes);
+      final gate = Completer<ChatInputSubmissionResult>();
+      final nextGate = Completer<ChatInputSubmissionResult>();
+      final sends = <ChatInputData>[];
+      Future<void> mount() => tester.pumpWidget(
+        buildHarness(
+          controller: text,
+          focusNode: focus,
+          mediaController: media,
+          onSend: (input) {
+            sends.add(input);
+            return sends.length == 1 ? gate.future : nextGate.future;
+          },
+        ),
+      );
+      await mount();
+      await tester.runAsync(
+        () async => media.enqueueImages([
+          source.path,
+          if (referenced) disposable.path,
+        ], _config),
+      );
+      await pumpHomeUntil(
+        tester,
+        () =>
+            !media.hasUnreadyImages &&
+            PaintingBinding.instance.imageCache.pendingImageCount == 0,
+      );
+      final original = media.snapshotDraft(text.text).images.first;
+      final owned = File(original.path);
+      expect(owned.existsSync(), isTrue);
+      expect(p.equals(owned.path, source.path), isFalse);
+      await tester.tap(find.byIcon(Lucide.ArrowUp));
+      await tester.pump();
+      expect(sends.single.imagePaths.first, owned.path);
+      if (referenced) expect(sends.single.imagePaths.last, isNot(owned.path));
+      expect(text.text, isEmpty);
+      expect(text.selection, const TextSelection.collapsed(offset: 0));
+      final restore = scenario.startsWith('restore');
+      if (scenario == 'clear' ||
+          (referenced && !delayedCleanup) ||
+          scenario == 'sent' ||
+          scenario == 'queued') {
+        media.clearDraft();
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(media.isAttached, isFalse);
+      final directoryGate = Completer<void>();
+      if (delayedCleanup) {
+        gate.complete(ChatInputSubmissionResult.rejected);
+        await tester.pump();
+        final beforeClear = fakePathProvider.startedAppDataRequests;
+        fakePathProvider.appDataGate = directoryGate;
+        media.clearDraft();
+        await tester.pump();
+        expect(
+          fakePathProvider.startedAppDataRequests,
+          greaterThan(beforeClear),
+        );
+        fakePathProvider.appDataGate = null;
+      }
+      if (scenario == 'clear while hidden') media.clearDraft();
+      if (scenario == 'changed owner') media.draftOwnerId = 'replacement';
+      if (scenario.startsWith('changed editor')) {
+        text = TextEditingController();
+        addTearDown(text.dispose);
+      }
+      final hidden =
+          scenario == 'restore while hidden' ||
+          scenario == 'clear after hidden rejection';
+      if (!hidden) {
+        await mount();
+        if (scenario == 'clear after remount' ||
+            scenario == 'changed editor clears') {
+          media.clearDraft();
+        }
+        text.value = const TextEditingValue(
+          text: 'next',
+          selection: TextSelection.collapsed(offset: 3),
+        );
+        media.addImages([lateImage.path]);
+        if (scenario.endsWith('reference') || reused) {
+          media.addImages([owned.path]);
+        }
+        await tester.pump();
+        await pumpHomeUntil(
+          tester,
+          () => PaintingBinding.instance.imageCache.pendingImageCount == 0,
+        );
+        if (scenario == 'detached reference') {
+          await tester.pumpWidget(const SizedBox.shrink());
+        }
+      }
+      if (scenario == 'other draft') {
+        media.draftStore!.setInput(
+          'other',
+          ComposerDraftInput(images: [DraftImage(path: owned.path)]),
+        );
+      }
+      if (reused) {
+        await tester.tap(find.byIcon(Lucide.ArrowUp));
+        await tester.pump();
+        expect(sends, hasLength(2));
+        expect(sends.last.imagePaths, [lateImage.path, owned.path]);
+        if (scenario != 'reused pending') {
+          nextGate.complete(
+            scenario.endsWith('sent')
+                ? ChatInputSubmissionResult.sent
+                : ChatInputSubmissionResult.queued,
+          );
+          await tester.pump();
+        }
+        text.value = const TextEditingValue(
+          text: 'newer',
+          selection: TextSelection.collapsed(offset: 3),
+        );
+      }
+      expect(owned.existsSync(), isTrue);
+      final acceptedBytes = owned.readAsBytesSync();
+      final overwriteGate = Completer<void>();
+      Future<void>? overwrite;
+      if (locked) {
+        final started = Completer<void>();
+        overwrite = expectLater(
+          media.draftStore!.overwrite<void>(() async {
+            started.complete();
+            await overwriteGate.future;
+            throw StateError('restore failed');
+          }),
+          throwsStateError,
+        );
+        await finishHomeIo(tester, started.future);
+        await mount();
+        expect(media.restoringDraft, isTrue);
+        expect(
+          tester.widget<EditableText>(find.byType(EditableText)).readOnly,
+          isTrue,
+        );
+      }
+      final requests = fakePathProvider.startedAppDataRequests;
+      if (delayedCleanup) {
+        expect(File(sends.first.imagePaths.last).existsSync(), isTrue);
+        directoryGate.complete();
+      } else {
+        gate.complete(switch (scenario) {
+          'sent' => ChatInputSubmissionResult.sent,
+          'queued' => ChatInputSubmissionResult.queued,
+          _ => ChatInputSubmissionResult.rejected,
+        });
+      }
+      await tester.pump();
+      if (locked) {
+        expect(text.text, 'next');
+        expect(media.snapshotInput(text.text).imagePaths, [lateImage.path]);
+        if (!restore) media.clearDraft();
+        overwriteGate.complete();
+        await finishHomeIo(tester, overwrite!);
+        expect(text.text, restore ? 'firstnext' : '');
+        await mount();
+        expect(media.restoringDraft, isFalse);
+        expect(
+          tester.widget<EditableText>(find.byType(EditableText)).readOnly,
+          isFalse,
+        );
+      }
+      if (scenario == 'changed editor clears') {
+        expect(
+          fakePathProvider.startedAppDataRequests,
+          requests,
+          reason: 'A new editor cannot request cleanup for the old one',
+        );
+      }
+      if (scenario == 'clear after hidden rejection') media.clearDraft();
+      if (scenario.startsWith('clear') || referenced) {
+        await pumpHomeUntil(
+          tester,
+          () => !File(sends.first.imagePaths.last).existsSync(),
+        );
+      }
+      if (!nextGate.isCompleted && reused) {
+        expect(owned.existsSync(), isTrue);
+        nextGate.complete(ChatInputSubmissionResult.sent);
+        await tester.pump();
+      }
+      if (!media.isAttached) await mount();
+      await pumpHomeUntil(
+        tester,
+        () => PaintingBinding.instance.imageCache.pendingImageCount == 0,
+      );
+      expect(owned.existsSync(), !scenario.startsWith('clear'));
+      if (reused) expect(owned.readAsBytesSync(), acceptedBytes);
+      if (scenario == 'other draft') {
+        await finishHomeIo(tester, media.draftStore!.flush());
+        expect(
+          File(
+            media.draftStore!.peek('other')!.active.images.single.path,
+          ).readAsBytesSync(),
+          source.readAsBytesSync(),
+        );
+      }
+      final (expected, offset) = switch (scenario) {
+        'restore while hidden' => ('first', 2),
+        'clear after hidden rejection' ||
+        'clear during failed overwrite' => ('', 0),
+        _ when restore => ('firstnext', 8),
+        _ => (reused ? 'newer' : 'next', 3),
+      };
+      expect(text.text, expected);
+      expect(text.selection, TextSelection.collapsed(offset: offset));
+      final restored = media.snapshotDraft(text.text).images;
+      if (restore) expect(restored.first.sameValue(original), isTrue);
+      expect(restored.map((i) => p.normalize(i.path)), [
+        if (restore) p.normalize(owned.path),
+        if (!hidden && !reused && scenario != 'clear during failed overwrite')
+          p.normalize(lateImage.path),
+        if (scenario.endsWith('reference')) p.normalize(owned.path),
+      ]);
+      expect(sends, hasLength(reused ? 2 : 1));
+      if (scenario == 'restore across second detach') {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await mount();
+        await pumpHomeUntil(
+          tester,
+          () => PaintingBinding.instance.imageCache.pendingImageCount == 0,
+        );
+        expect(text.text, expected);
+        expect(
+          media.snapshotDraft(text.text).images.map((i) => p.normalize(i.path)),
+          [p.normalize(owned.path), p.normalize(lateImage.path)],
+        );
+        expect(owned.readAsBytesSync(), acceptedBytes);
+      }
+      if (restore) {
+        media.clearDraft();
+        await pumpHomeUntil(tester, () => !owned.existsSync());
+      }
+      expect(source.existsSync(), isTrue);
+      expect(lateImage.existsSync(), isTrue);
+      expect(disposable.existsSync(), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('退出页面会清理排队中的应用临时图片', (tester) async {
     final controller = TextEditingController();
@@ -914,16 +1229,83 @@ void main() {
     );
     await tester.pump();
     expect(await fileExists(tester, product), isTrue);
+    await pumpHomeUntil(
+      tester,
+      () => PaintingBinding.instance.imageCache.pendingImageCount == 0,
+    );
 
     await tester.tap(find.byIcon(Lucide.ArrowUp));
     await tester.pumpAndSettle();
 
-    expect(submitted?.imagePaths.single, product.path);
+    expect(p.equals(submitted!.imagePaths.single, product.path), isTrue);
     expect(await fileExists(tester, source), isTrue);
+    expect(PaintingBinding.instance.imageCache.pendingImageCount, 0);
 
     controller.dispose();
     focusNode.dispose();
   });
+
+  testWidgets(
+    'history image submits the picked bytes after a composer remount',
+    (tester) async {
+      final root = appSupportDir.path.replaceAll(Platform.pathSeparator, '/');
+      SandboxPathResolver.debugSetDirs(docsDir: root);
+      addTearDown(SandboxPathResolver.debugSetDirs);
+      final picked = File('$root/external/images/picked.png');
+      final managed = File('$root/images/picked.png');
+      picked.parent.createSync(recursive: true);
+      managed.parent.createSync(recursive: true);
+      picked.writeAsStringSync('external');
+      managed.writeAsStringSync('internal');
+      final media = ChatInputBarController();
+      final text = TextEditingController();
+      final focus = FocusNode();
+      addTearDown(text.dispose);
+      addTearDown(focus.dispose);
+      late ChatInputData sent;
+      Future<void> mount() => tester.pumpWidget(
+        buildHarness(
+          controller: text,
+          focusNode: focus,
+          mediaController: media,
+          onSend: (input) async {
+            sent = input;
+            return ChatInputSubmissionResult.sent;
+          },
+        ),
+      );
+      await mount();
+      media.restoreInput(ChatInputData(text: '', imagePaths: [picked.path]));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await mount();
+      await pumpHomeUntil(
+        tester,
+        () => PaintingBinding.instance.imageCache.pendingImageCount == 0,
+      );
+      await tester.tap(find.byIcon(Lucide.ArrowUp));
+      await tester.pumpAndSettle();
+      expect(File(sent.imagePaths.single).readAsStringSync(), 'external');
+      expect(picked.readAsStringSync(), 'external');
+      expect(managed.readAsStringSync(), 'internal');
+      const remote = 'https://example.invalid/images/picked.png';
+      final missing = '$root/missing/images/picked.png';
+      media.restoreDraft(
+        ComposerDraftInput(
+          images: [
+            const DraftImage(path: remote, sourcePath: remote),
+            DraftImage(path: missing, sourcePath: missing),
+          ],
+        ),
+      );
+      final restored = media.snapshotDraft('').images;
+      expect(restored.first.path, remote);
+      expect(restored.first.sourcePath, remote);
+      expect(restored.last.path, missing);
+      expect(restored.last.sourcePath, missing);
+      expect(restored.last.failed, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('removing restored history images only changes the draft', (
     tester,
@@ -967,7 +1349,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         changedDraft!.imagePaths,
-        sources.skip(2 - remaining).map((f) => f.path),
+        sources
+            .skip(2 - remaining)
+            .map((f) => f.path.replaceAll(Platform.pathSeparator, '/')),
       );
       expect(controller.text, 'history caption');
       expect(submissions, 0);
@@ -1141,7 +1525,7 @@ void main() {
       final subscription = uploadDir
           .watch(events: FileSystemEvent.create | FileSystemEvent.delete)
           .listen((event) {
-            if (event.path != product.path) return;
+            if (!p.equals(event.path, product.path)) return;
             if (event.type == FileSystemEvent.create) {
               sawProductCreated = true;
             } else if (event.type == FileSystemEvent.delete &&
@@ -1324,14 +1708,15 @@ void main() {
 
 Future<void> _invokePasteShortcut(
   WidgetTester tester,
-  FocusNode focusNode,
-) async {
+  FocusNode focusNode, {
+  LogicalKeyboardKey modifier = LogicalKeyboardKey.controlLeft,
+}) async {
   final focus = tester
       .widgetList<Focus>(
         find.ancestor(of: find.byType(TextField), matching: find.byType(Focus)),
       )
       .firstWhere((widget) => widget.onKeyEvent != null);
-  await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+  await tester.sendKeyDownEvent(modifier);
   await tester.runAsync(() async {
     expect(
       focus.onKeyEvent!(
@@ -1346,7 +1731,7 @@ Future<void> _invokePasteShortcut(
     );
     await Future<void>.delayed(const Duration(milliseconds: 20));
   });
-  await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  await tester.sendKeyUpEvent(modifier);
 }
 
 Future<void> _forceDelete(Directory dir) async {

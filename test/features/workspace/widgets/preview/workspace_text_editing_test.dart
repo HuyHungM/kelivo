@@ -6,18 +6,12 @@ import 'package:Kelivo/core/models/workspace.dart';
 import 'package:Kelivo/core/models/workspace_file_owner.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/providers/workspace_provider.dart';
-import 'package:Kelivo/core/services/browser/browser_service.dart';
 import 'package:Kelivo/core/services/workspace/workspace_file_coordinator.dart';
-import 'package:Kelivo/desktop/widgets/desktop_menu.dart';
-import 'package:Kelivo/features/side_panel/desktop_side_panel_controller.dart';
-import 'package:Kelivo/features/side_panel/widgets/desktop_side_panel.dart';
 import 'package:Kelivo/features/workspace/widgets/files/file_browser.dart';
 import 'package:Kelivo/features/workspace/widgets/preview/code_file_preview.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/utils/platform_utils.dart';
 import 'package:Kelivo/shared/widgets/long_message_editor.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:re_editor/re_editor.dart' show CodeEditor;
 import 'package:flutter/services.dart';
@@ -26,7 +20,6 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../../support/business_test_harness.dart';
-import '../../../side_panel/side_panel_test_support.dart';
 
 void main() {
   late Directory root;
@@ -96,26 +89,12 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> saveShortcut(WidgetTester tester) async {
-    final modifier = defaultTargetPlatform == TargetPlatform.macOS
-        ? LogicalKeyboardKey.metaLeft
-        : LogicalKeyboardKey.controlLeft;
-    await tester.sendKeyDownEvent(modifier);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
-    await tester.sendKeyUpEvent(modifier);
-  }
-
   Future<void> openFromBrowser(
     WidgetTester tester,
     String name, {
     bool readOnly = false,
   }) async {
-    size(
-      tester,
-      PlatformUtils.isDesktopTarget
-          ? const Size(1240, 800)
-          : const Size(390, 844),
-    );
+    size(tester, const Size(390, 844));
     await tester.pumpWidget(
       harness(
         FileBrowser(
@@ -196,7 +175,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('new workspace text files immediately accept a first line', (
@@ -282,19 +261,11 @@ void main() {
           .controller!
           .replaceSelection('已改\n');
       await tester.pump();
-      if (PlatformUtils.isDesktopTarget) {
-        await saveShortcut(tester);
-      } else {
-        await tester.tap(find.text('Save'));
-      }
+      await tester.tap(find.text('Save'));
       await waitFor(tester, find.byTooltip('Edit'));
       expect(file.readAsStringSync(), '已改\n$text');
     },
-    variant: TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.macOS,
-      TargetPlatform.windows,
-    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('reload keeps a draft until the latest preview can be read', (
@@ -334,7 +305,7 @@ void main() {
           .source,
       isNull,
     );
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'a writable workspace opens a 1 GiB log in the existing paged reader',
@@ -367,132 +338,16 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
-    'desktop tab retains its draft across tabs, guards close and saves a conflict copy',
+    'mobile keeps a local draft when a blocked save races an external change',
     (tester) async {
-      size(tester, const Size(1240, 800));
       final file = File(p.join(root.path, 'notes.txt'))
-        ..writeAsStringSync('08:30');
-      final browser = BrowserService(
-        store: SidePanelMemoryStore(),
-        supported: false,
-      );
-      final panel = DesktopSidePanelController(browser: browser);
-      await tester.pumpWidget(
-        harness(
-          DesktopSidePanel(
-            controller: panel,
-            conversationId: 'chat',
-            topicsOnRight: false,
-            filesBuilder: (_) => const SizedBox(),
-            topicsBuilder: (_, _) => const SizedBox(),
-            child: const SizedBox(),
-          ),
-        ),
-      );
-      panel.openPreview(file.path, owner: owner);
-      final tab = panel.activeTab as PreviewTab;
+        ..writeAsStringSync('old');
+      await openFromBrowser(tester, 'notes.txt');
       await waitFor(tester, find.byTooltip('Edit'));
-      await tester.tap(find.byTooltip('More'));
-      await waitFor(tester, find.byType(DesktopMenuSurface));
-      expect(find.widgetWithText(DesktopMenuRow, 'Copy path'), findsOneWidget);
-      expect(find.byType(BottomSheet), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await finishTransition(tester);
-      expect(find.byType(DesktopMenuSurface), findsNothing);
-      expect(panel.activeTab.id, tab.id);
-      String? copied;
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied = (call.arguments as Map)['text'] as String;
-        }
-        return null;
-      });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-      );
-      await tester.tap(find.byTooltip('More'));
-      await waitFor(tester, find.widgetWithText(DesktopMenuRow, 'Copy path'));
-      await tester.tap(find.widgetWithText(DesktopMenuRow, 'Copy path'));
-      await finishTransition(tester);
-      expect(copied, file.path);
-      expect(find.byType(DesktopMenuSurface), findsNothing);
-      await tester.pump(const Duration(seconds: 5));
       await finishTransition(tester);
       await tester.tap(find.byTooltip('Edit'));
       await waitFor(tester, input);
-      await tester.enterText(input, '09:00');
-      const range = TextSelection(baseOffset: 0, extentOffset: 2);
-      tester.testTextInput.updateEditingValue(
-        const TextEditingValue(text: '09:00', selection: range),
-      );
-      await tester.pump();
-      panel.activate('files');
-      await tester.pump();
-      expect(editor, findsNothing);
-      panel.activate(tab.id);
-      await waitFor(tester, input);
-      expect(tester.widget<EditableText>(input).controller.text, '09:00');
-      expect(tester.widget<EditableText>(input).controller.selection, range);
-      panel.closeTab(tab.id);
-      await waitFor(tester, find.text('Keep editing'));
-      await tester.tap(find.text('Keep editing'));
-      await finishTransition(tester);
-      expect(panel.activeTab.id, tab.id);
-      file.writeAsStringSync('09:15');
-      await tester.tap(input);
-      await saveShortcut(tester);
-      await waitFor(tester, find.text('Save a copy'));
-      await tester.tap(find.text('Save a copy'));
-      await waitFor(tester, find.byTooltip('Edit'));
-      expect(file.readAsStringSync(), '09:15');
-      expect(File(tab.path).readAsStringSync(), '09:00');
-      expect(p.basename(tab.path), 'notes (1).txt');
-      await tester.pumpWidget(const SizedBox());
-      panel.dispose();
-      browser.dispose();
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant({
-      TargetPlatform.macOS,
-      TargetPlatform.windows,
-      TargetPlatform.linux,
-    }),
-  );
-
-  testWidgets(
-    'desktop reuses a tab for a recreated file and reports an offscreen conflict',
-    (tester) async {
-      size(tester, const Size(1240, 800));
-      final file = File(p.join(root.path, 'notes.txt'))
-        ..writeAsStringSync('old');
-      final browser = BrowserService(
-        store: SidePanelMemoryStore(),
-        supported: false,
-      );
-      final panel = DesktopSidePanelController(browser: browser);
-      await tester.pumpWidget(
-        harness(
-          DesktopSidePanel(
-            controller: panel,
-            conversationId: 'chat',
-            topicsOnRight: false,
-            filesBuilder: (_) => const SizedBox(),
-            topicsBuilder: (_, _) => const SizedBox(),
-            child: const SizedBox(),
-          ),
-        ),
-      );
-      panel.openPreview(file.path, owner: owner);
-      await waitFor(tester, find.byTooltip('Edit'));
-      final originalId = panel.activeTab.id;
-      file.deleteSync();
-      file.createSync();
-      panel.openPreview(file.path, owner: owner, startEditing: true);
-      await waitFor(tester, input);
-      final tab = panel.activeTab as PreviewTab;
-      expect(tab.id, originalId);
-      expect(tester.widget<EditableText>(input).controller.text, isEmpty);
+      expect(tester.widget<EditableText>(input).controller.text, 'old');
       await tester.enterText(input, 'local draft');
       await tester.pump();
       late Completer<void> release;
@@ -506,21 +361,17 @@ void main() {
         });
         await locked.future;
       });
-      await tester.tap(find.byTooltip('Save'));
-      panel.activate('files');
+      await tester.tap(find.text('Save'));
       await tester.pump();
       file.writeAsStringSync('external');
       release.complete();
       await tester.runAsync(() => blocker);
-      panel.activate(tab.id);
       await waitFor(tester, find.text('File changed on disk'));
       expect(tester.widget<EditableText>(input).controller.text, 'local draft');
       await tester.pump(const Duration(seconds: 5));
       await finishTransition(tester);
-      await tester.pumpWidget(const SizedBox());
-      panel.dispose();
-      browser.dispose();
+      expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 }

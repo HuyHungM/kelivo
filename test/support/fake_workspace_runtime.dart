@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:path/path.dart' as p;
+
 import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 
 /// Test double that records [CommandRequest]s and either replays scripted
@@ -32,7 +34,7 @@ class FakeWorkspaceRuntime extends WorkspaceRuntime {
 
   @override
   Future<RuntimeStatus> status() async {
-    return const RuntimeStatus(ready: true, engine: 'fake', sandboxed: false);
+    return const RuntimeStatus(ready: true, engine: 'fake');
   }
 
   @override
@@ -82,8 +84,9 @@ class FakeWorkspaceRuntime extends WorkspaceRuntime {
         final process = await Process.start(
           '/bin/sh',
           ['-c', request.command],
-          workingDirectory: request.cwd,
+          workingDirectory: _hostCwd(request),
           environment: request.env.isEmpty ? null : request.env,
+          includeParentEnvironment: false,
         );
         _live[request.runId] = process;
         controller.add(CommandStarted(pid: process.pid));
@@ -139,6 +142,19 @@ class FakeWorkspaceRuntime extends WorkspaceRuntime {
       }
     }());
     return controller.stream;
+  }
+
+  String _hostCwd(CommandRequest request) {
+    for (final mount in request.mounts) {
+      if (request.cwd == mount.guest) return mount.host;
+      if (p.posix.isWithin(mount.guest, request.cwd)) {
+        return p.join(
+          mount.host,
+          p.posix.relative(request.cwd, from: mount.guest),
+        );
+      }
+    }
+    throw StateError('Unmapped guest cwd');
   }
 
   @override

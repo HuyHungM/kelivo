@@ -3,7 +3,6 @@ part of 'model_fetch_picker.dart';
 class _FetchList extends StatefulWidget {
   const _FetchList({
     super.key,
-    required this.desktop,
     required this.config,
     required this.groups,
     required this.addedByGroup,
@@ -13,7 +12,6 @@ class _FetchList extends StatefulWidget {
     required this.onFold,
     required this.onToggle,
   });
-  final bool desktop;
   final ProviderConfig config;
   final Map<String, List<ModelSpec>> groups;
   final Map<String, int> addedByGroup;
@@ -211,32 +209,22 @@ class _FetchListState extends State<_FetchList>
         padding: EdgeInsets.only(top: index == 0 ? 0 : 8, bottom: 2),
         child: _FetchHeading(
           group: range,
-          desktop: widget.desktop,
           addedCount: widget.addedByGroup[range.name] ?? 0,
           folded: widget.folded.contains(range.name),
           onFold: () => widget.onFold(range.name),
           onBatch: () => widget.onToggle(range.models),
         ),
       );
-      return widget.desktop
-          ? MouseRegion(
-              onHover: (_) {
-                navigating = false;
-                _active.value = null;
-              },
-              child: heading,
-            )
-          : heading;
+      return heading;
     }
     final isAdded = widget.added.contains(model.id);
     final content = _FetchModelContent(
-      desktop: widget.desktop,
       model: model,
       added: isAdded,
       config: widget.config,
       pattern: _pattern,
     );
-    final radius = BorderRadius.circular(widget.desktop ? 11 : 12);
+    final radius = BorderRadius.circular(12);
     void toggle() => widget.onToggle([model]);
     Widget tile = ValueListenableBuilder<String?>(
       valueListenable: _active,
@@ -249,29 +237,20 @@ class _FetchListState extends State<_FetchList>
           onTap: toggle,
           haptics: false,
           borderRadius: radius,
-          pressedBlendStrength: widget.desktop ? 0 : null,
-          baseColor: widget.desktop && active == model.id
-              ? context._fill
-              : Colors.transparent,
-          padding: EdgeInsetsDirectional.fromSTEB(
-            widget.desktop ? 10 : 8,
-            4,
-            widget.desktop ? 6 : 4,
-            4,
-          ),
+          pressedBlendStrength: null,
+          baseColor: Colors.transparent,
+          padding: EdgeInsetsDirectional.fromSTEB(8, 4, 4, 4),
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: widget.desktop ? 34 : 40),
+            constraints: BoxConstraints(minHeight: 40),
             child: Row(
               spacing: 10,
               children: [
                 Expanded(child: child!),
                 Container(
-                  width: widget.desktop ? 28 : 40,
-                  height: widget.desktop ? 28 : 40,
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                    color: widget.desktop && active == model.id
-                        ? context._fill
-                        : null,
+                    color: null,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
@@ -290,21 +269,6 @@ class _FetchListState extends State<_FetchList>
         ),
       ),
     );
-    if (widget.desktop) {
-      tile = MouseRegion(
-        onEnter: (_) {
-          if (!navigating) _active.value = model.id;
-        },
-        onHover: (_) {
-          navigating = false;
-          _active.value = model.id;
-        },
-        onExit: (_) {
-          if (!navigating && _active.value == model.id) _active.value = null;
-        },
-        child: tile,
-      );
-    }
     final lastFraction = range.visible - range.visible.floor();
     tile = Padding(padding: const EdgeInsets.only(bottom: 2), child: tile);
     if (index == range.end - 1 && lastFraction > 0) {
@@ -343,12 +307,7 @@ class _FetchListState extends State<_FetchList>
             controller: _scroll,
             listController: _list,
             primary: false,
-            padding: EdgeInsets.fromLTRB(
-              widget.desktop ? 12 : 10,
-              4,
-              widget.desktop ? 12 : 10,
-              16,
-            ),
+            padding: EdgeInsets.fromLTRB(10, 4, 10, 16),
             itemCount: count,
             itemBuilder: _row,
           ),
@@ -395,14 +354,13 @@ class _FetchListState extends State<_FetchList>
 class _FetchHeading extends StatelessWidget {
   const _FetchHeading({
     required this.group,
-    required this.desktop,
     required this.folded,
     required this.addedCount,
     required this.onFold,
     required this.onBatch,
   });
   final _FetchGroupRange group;
-  final bool desktop, folded;
+  final bool folded;
   final int addedCount;
   final VoidCallback onFold, onBatch;
   @override
@@ -435,12 +393,12 @@ class _FetchHeading extends StatelessWidget {
       child: IosCardPress(
         key: ValueKey('fetch-group-${group.name}'),
         onTap: onFold,
-        pressedBlendStrength: desktop ? 0 : null,
+        pressedBlendStrength: null,
         haptics: false,
         baseColor: Colors.transparent,
         borderRadius: BorderRadius.circular(9),
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: desktop ? 36 : 40),
+          constraints: BoxConstraints(minHeight: 40),
           child: Row(
             spacing: 7,
             children: [
@@ -498,14 +456,14 @@ class _FetchHeading extends StatelessWidget {
     );
     final action = IosCardPress(
       onTap: onBatch,
-      focusable: desktop,
+      focusable: false,
       shortcuts: _fetchActionShortcuts,
       haptics: false,
       baseColor: Colors.transparent,
       borderRadius: BorderRadius.circular(7),
       child: Container(
-        constraints: BoxConstraints(minHeight: desktop ? 26 : 40),
-        padding: EdgeInsets.symmetric(horizontal: desktop ? 9 : 10),
+        constraints: BoxConstraints(minHeight: 40),
+        padding: EdgeInsets.symmetric(horizontal: 10),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           spacing: 4,
@@ -553,13 +511,12 @@ class _FetchHeading extends StatelessWidget {
 
 class _FetchModelContent extends StatelessWidget {
   const _FetchModelContent({
-    required this.desktop,
     required this.model,
     required this.added,
     required this.config,
     required this.pattern,
   });
-  final bool desktop, added;
+  final bool added;
   final ProviderConfig config;
   final ModelSpec model;
   final RegExp? pattern;
@@ -605,30 +562,21 @@ class _FetchModelContent extends StatelessWidget {
       highlight,
     );
     final showId = model.id != model.displayName;
-    final text = desktop
-        ? Text.rich(
-            TextSpan(
-              children: [
-                name,
-                if (showId) ...[const TextSpan(text: '  '), id],
-              ],
-            ),
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 1,
-            children: [Text.rich(name), if (showId) Text.rich(id)],
-          );
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 1,
+      children: [Text.rich(name), if (showId) Text.rich(id)],
+    );
     final media = model.type == ModelType.image;
     final caps = Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: desktop ? 4 : 3,
+      spacing: 3,
       children: [
         if (media || model.isEmbedding)
           Container(
-            height: desktop ? 20 : 19,
-            padding: EdgeInsets.symmetric(horizontal: desktop ? 6 : 5),
+            height: 19,
+            padding: EdgeInsets.symmetric(horizontal: 5),
             decoration: BoxDecoration(
               color: media
                   ? cs.tertiary.withValues(alpha: context._dark ? .15 : .12)
@@ -655,7 +603,7 @@ class _FetchModelContent extends StatelessWidget {
               ],
             ),
           ),
-        if (!media) ModelCapsulesRow.picker(model: model, mobile: !desktop),
+        if (!media) ModelCapsulesRow.picker(model: model, mobile: true),
       ],
     );
     return Row(

@@ -50,6 +50,48 @@ void main() {
     'task': jsonEncode(task.toJson()),
   };
 
+  test('an unreadable task releases its run ID and reports failure', () async {
+    var executions = 0;
+    await service.attach((task, cancellation, onConversation) async {
+      executions++;
+      return {'status': 'completed'};
+    });
+    await native('run', {'runId': 'invalid-row', 'task': '{}'});
+    await pumpEventQueue();
+    expect(executions, 0);
+    await native('run', run('invalid-row'));
+    await pumpEventQueue();
+    expect(executions, 1);
+    expect(
+      calls
+          .where((call) => call.method == 'finish')
+          .map((call) => (call.arguments as Map)['status']),
+      ['failed', 'completed'],
+    );
+  });
+
+  test('disposal requests cancellation of an Android run', () async {
+    final gate = Completer<void>();
+    late ScheduledRunCancellation active;
+    await service.attach((task, cancellation, onConversation) async {
+      active = cancellation;
+      await gate.future;
+      cancellation.check();
+      return {'status': 'completed'};
+    });
+    await native('run', run('finishing'));
+    service.dispose();
+    service = ScheduledTasksService(channel: channel);
+    gate.complete();
+    await pumpEventQueue();
+    expect(active.cancelled, isTrue);
+    expect(
+      (calls.singleWhere((call) => call.method == 'finish').arguments
+          as Map)['status'],
+      'failed',
+    );
+  });
+
   test(
     'native handoff returns immediately and duplicate active delivery is ignored',
     () async {

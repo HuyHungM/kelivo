@@ -120,7 +120,7 @@ void main() {
             await tester.pumpWidget(const SizedBox.shrink());
           },
           variant: TargetPlatformVariant({
-            TargetPlatform.macOS,
+            TargetPlatform.android,
             TargetPlatform.iOS,
           }),
         );

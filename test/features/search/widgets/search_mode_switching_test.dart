@@ -7,7 +7,6 @@ import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/search/search_service.dart';
 import 'package:Kelivo/core/services/api/builtin_tools.dart';
-import 'package:Kelivo/desktop/search_provider_popover.dart';
 import 'package:Kelivo/features/search/widgets/search_service_avatar.dart';
 import 'package:Kelivo/features/search/widgets/search_settings_sheet.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
@@ -98,103 +97,54 @@ void _expectExaSearchEnabled(_Fixture fixture) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets(
-    'mobile sheet keeps external providers visible and switches modes',
-    (tester) async {
-      final fixture = await _createFixture();
+  for (final width in [390.0, 1280.0]) {
+    testWidgets(
+      'mobile sheet keeps external providers visible at ${width.toInt()}px',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final fixture = await _createFixture();
 
-      await tester.pumpWidget(
-        _app(
-          fixture: fixture,
-          home: Builder(
-            builder: (context) => Center(
-              child: FilledButton(
-                onPressed: () => showSearchSettingsSheet(
-                  context,
-                  chatModelProviderKey: _providerKey,
-                  chatModelId: _modelId,
-                ),
-                child: const Text('Open mobile search'),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Open mobile search'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Built-in Search'), findsOneWidget);
-      expect(find.text('Web Search'), findsOneWidget);
-      expect(find.text('Bing (Local)'), findsOneWidget);
-      expect(
-        tester
-            .widget<SearchServiceAvatar>(find.byType(SearchServiceAvatar).first)
-            .avatar,
-        _searchIcon,
-      );
-
-      await tester.tap(find.text('Exa MCP'));
-      await tester.pumpAndSettle();
-
-      _expectExaSearchEnabled(fixture);
-    },
-  );
-
-  // The expanded composer leaves just the toolbar and a 12px gap above it.
-  final composerHeight = ValueVariant<double>({48, 600 - kToolbarHeight - 12});
-  testWidgets(
-    'desktop popover keeps external providers visible and switches modes',
-    (tester) async {
-      final fixture = await _createFixture();
-      final anchorKey = GlobalKey();
-
-      await tester.pumpWidget(
-        _app(
-          fixture: fixture,
-          home: Align(
-            alignment: Alignment.bottomCenter,
-            child: Builder(
-              builder: (context) => SizedBox(
-                key: anchorKey,
-                width: 500,
-                height: composerHeight.currentValue,
+        await tester.pumpWidget(
+          _app(
+            fixture: fixture,
+            home: Builder(
+              builder: (context) => Center(
                 child: FilledButton(
-                  onPressed: () => showDesktopSearchProviderPopover(
+                  onPressed: () => showSearchSettingsSheet(
                     context,
-                    anchorKey: anchorKey,
                     chatModelProviderKey: _providerKey,
                     chatModelId: _modelId,
                   ),
-                  child: const Text('Open desktop search'),
+                  child: const Text('Open mobile search'),
                 ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.tap(find.text('Open desktop search'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('Open mobile search'));
+        await tester.pumpAndSettle();
 
-      expect(find.text('Built-in Search'), findsOneWidget);
-      expect(find.text('Bing (Local)'), findsOneWidget);
-      expect(
-        tester
-            .widget<SearchServiceAvatar>(find.byType(SearchServiceAvatar))
-            .avatar,
-        _searchIcon,
-      );
+        expect(find.text('Built-in Search'), findsOneWidget);
+        expect(find.text('Web Search'), findsOneWidget);
+        expect(find.text('Bing (Local)'), findsOneWidget);
+        expect(
+          tester
+              .widget<SearchServiceAvatar>(
+                find.byType(SearchServiceAvatar).first,
+              )
+              .avatar,
+          _searchIcon,
+        );
 
-      final exa = find.text('Exa MCP');
-      await tester.ensureVisible(exa);
-      await tester.pumpAndSettle();
-      expect(exa.hitTestable(), findsOneWidget);
-      await tester.tap(exa);
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('Exa MCP'));
+        await tester.pumpAndSettle();
 
-      _expectExaSearchEnabled(fixture);
-    },
-    variant: composerHeight,
-  );
+        _expectExaSearchEnabled(fixture);
+      },
+    );
+  }
 }

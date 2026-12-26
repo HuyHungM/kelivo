@@ -574,25 +574,32 @@ class MirrorService {
     bool range = false,
     MirrorCancelToken? cancelToken,
   }) async {
-    final request = http.Request(method, uri);
+    final abort = Completer<void>();
+    final request = http.AbortableRequest(
+      method,
+      uri,
+      abortTrigger: abort.future,
+    );
     if (range) {
       request.headers['range'] = 'bytes=0-0';
       request.headers['Range'] = 'bytes=0-0';
     }
-    final response = await _guarded(
-      _client.send(request).timeout(timeout),
-      cancelToken,
-    );
-    if (response.statusCode >= 400) return false;
-    if (method == 'GET') {
-      await _guarded(
-        response.stream.drain<void>().timeout(timeout),
+    StreamSubscription<List<int>>? body;
+    try {
+      final response = await _guarded(
+        _client.send(request),
         cancelToken,
-      );
-    } else {
-      unawaited(response.stream.drain<void>());
+      ).timeout(timeout);
+      body = response.stream.listen(null);
+      if (response.statusCode >= 400) return false;
+      if (method == 'GET') {
+        await _guarded(body.asFuture<void>(), cancelToken).timeout(timeout);
+      }
+      return true;
+    } finally {
+      abort.complete();
+      await body?.cancel();
     }
-    return true;
   }
 
   Future<T> _withCancel<T>(

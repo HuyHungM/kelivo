@@ -76,11 +76,21 @@ Future<void> finishHomeIo(WidgetTester tester, Future<void> operation) async {
   if (error != null) throw error!;
 }
 
+class _StartupSettings extends SettingsProvider {
+  _StartupSettings(super.preferences);
+
+  Future<void>? hold;
+  @override
+  Future<void> get loaded => hold ?? super.loaded;
+}
+
 Future<SettingsProvider> pumpHomePage(
   WidgetTester tester, {
   required Widget home,
   required Future<void> Function(ChatService chat, String? assistantId) seed,
   bool withCreation = false,
+  Future<void>? holdSettings,
+  ChatDatabaseRepository Function(BusinessTestHarness)? repository,
 }) async {
   late BusinessTestHarness harness;
   late Directory root;
@@ -94,12 +104,18 @@ Future<SettingsProvider> pumpHomePage(
     root = await Directory.systemTemp.createTemp('home-page-test-');
     PathProviderPlatform.instance = _Paths(root.path);
     harness = await BusinessTestHarness.create();
-    settings = SettingsProvider(harness.preferences);
+    settings = holdSettings == null
+        ? SettingsProvider(harness.preferences)
+        : _StartupSettings(harness.preferences);
     assistants = AssistantProvider(preferences: harness.preferences);
     await Future.wait([settings.loaded, assistants.loaded]);
     await settings.setNewChatOnLaunch(false);
+    if (holdSettings != null) {
+      (settings as _StartupSettings).hold = holdSettings;
+    }
     chat = ChatService(
-      existingRepository: ChatDatabaseRepository(harness.database),
+      existingRepository:
+          repository?.call(harness) ?? ChatDatabaseRepository(harness.database),
     );
     await seed(chat, assistants.currentAssistantId);
     if (withCreation) {
@@ -186,6 +202,7 @@ Future<SettingsProvider> pumpHomePage(
       ),
     ),
   );
+  if (holdSettings != null) return settings;
   await pumpHomeUntil(tester, () {
     final list = tester.widget<MessageListView>(find.byType(MessageListView));
     return list.messages.isNotEmpty && !list.isLoadingWindow;

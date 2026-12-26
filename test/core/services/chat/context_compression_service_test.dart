@@ -40,6 +40,22 @@ class _TestContext implements BuildContext {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _PostCommitChat extends ChatService {
+  _PostCommitChat({required super.existingRepository});
+
+  final committed = Completer<void>();
+  final proceed = Completer<void>();
+
+  @override
+  Future<void> runAssetReferenceMaintenance() async {
+    if (isReplacingData && !committed.isCompleted) {
+      committed.complete();
+      await proceed.future;
+    }
+    await super.runAssetReferenceMaintenance();
+  }
+}
+
 class _Paths extends PathProviderPlatform {
   _Paths(this.path);
   final String path;
@@ -2018,6 +2034,224 @@ void main() {
       expect(messages.single.content, contains('omitted by the user'));
       expect(messages.single.content, isNot(contains('PRIVATE_REASONING')));
       expect(messages.single.content, isNot(contains('TOOL_SECRET')));
+    },
+  );
+
+  test(
+    'late usage cannot restore an old task after replacement commit',
+    () async {
+      await chat.close();
+      final owner = _PostCommitChat(existingRepository: repo);
+      chat = owner;
+      await owner.init();
+      compression = owner.contextCompression;
+      compression.estimateCandidate = (_, _, {bool? fixedContextStart}) async =>
+          (usedTokens: 100, contextWindow: 4000);
+      final before = await chat.loadContextSnapshot(id);
+      final source = chat.getConversation(id)!;
+      final hold = Completer<String>();
+      final entered = Completer<void>();
+      await compression.start(
+        id,
+        request((_, _) {
+          entered.complete();
+          return hold.future;
+        }),
+      );
+      await entered.future.timeout(const Duration(seconds: 3));
+      final old = compression.taskFor(id)!;
+      final restore = chat.replaceAllDataFromBackup(
+        conversations: [source],
+        messages: before.messages,
+        toolEventsByMessageId: {},
+        geminiSignaturesByMessageId: {},
+      );
+      try {
+        await owner.committed.future.timeout(const Duration(seconds: 3));
+        expect((await repo.readCompressionTasks()).containsKey(id), isFalse);
+        hold.complete('late result from the earlier data');
+        await until(() => old.unknownUsageAttempts == 1);
+        await pumpEventQueue(times: 40);
+      } finally {
+        if (!hold.isCompleted) hold.complete('late result');
+        owner.proceed.complete();
+        await restore;
+      }
+      expect(compression.taskFor(id), isNull);
+      expect(await chat.loadContextOperations(id, refresh: true), isEmpty);
+      final saved = await repo.readCompressionTasks();
+      expect(
+        saved[id]?['id'],
+        isNull,
+        reason: 'Old status crossed a successful overwrite',
+      );
+    },
+  );
+
+  test(
+    'failed same-ID restore preserves cancellation and admits a fresh run',
+    () async {
+      final before = await chat.loadContextSnapshot(id);
+      final source = chat.getConversation(id)!;
+      final hold = Completer<String>();
+      final entered = Completer<void>();
+      await compression.start(
+        id,
+        request((_, _) {
+          entered.complete();
+          return hold.future;
+        }),
+      );
+      await entered.future.timeout(const Duration(seconds: 3));
+      final original = compression.taskFor(id)!;
+      await database.customStatement('''
+        CREATE TRIGGER reject_restore BEFORE DELETE ON conversation_rows
+        BEGIN SELECT RAISE(FAIL, 'restore failed'); END
+      ''');
+      try {
+        await expectLater(
+          chat.replaceAllDataFromBackup(
+            conversations: [source],
+            messages: before.messages,
+            toolEventsByMessageId: {},
+            geminiSignaturesByMessageId: {},
+          ),
+          throwsA(
+            predicate<Object>(
+              (error) => error.toString().contains('restore failed'),
+            ),
+          ),
+        );
+      } finally {
+        await database.customStatement('DROP TRIGGER reject_restore');
+      }
+      expect(chat.isReplacingData, isFalse);
+      expect(compression.taskFor(id), same(original));
+      expect(original.phase, CompressionPhase.cancelled);
+      final cancelled = await repo.readCompressionTasks();
+      expect(cancelled[id]?['id'], original.id);
+      expect(cancelled[id]?['phase'], 'cancelled');
+
+      await compression.start(id, request((_, _) async => 'fresh summary'));
+      final fresh = compression.taskFor(id)!;
+      expect(fresh.id, isNot(original.id));
+      await until(() => fresh.phase == CompressionPhase.completed);
+      final completed = await repo.readCompressionTasks();
+      expect(completed[id]?['id'], fresh.id);
+      expect(completed[id]?['phase'], 'completed');
+
+      hold.complete('late result from the cancelled task');
+      await pumpEventQueue(times: 40);
+      expect(compression.taskFor(id), same(fresh));
+      expect((await repo.readCompressionTasks())[id]?['id'], fresh.id);
+    },
+  );
+
+  test(
+    'late compression during the draft flush cannot outlive close',
+    () async {
+      final hold = Completer<String>();
+      final entered = Completer<void>();
+      await compression.start(
+        id,
+        request((_, _) {
+          entered.complete();
+          return hold.future;
+        }),
+      );
+      await entered.future.timeout(const Duration(seconds: 3));
+      await compression.cancel(id);
+      final draftEntered = Completer<void>();
+      final draftRelease = Completer<void>();
+      final draft = repo.composerDrafts.overwrite(() async {
+        draftEntered.complete();
+        await draftRelease.future;
+      });
+      await draftEntered.future.timeout(const Duration(seconds: 3));
+      final blocked = Completer<void>();
+      final release = Completer<void>();
+      final lock = database.transaction(() async {
+        blocked.complete();
+        await release.future;
+      });
+      await blocked.future.timeout(const Duration(seconds: 3));
+      var closed = false;
+      var published = false;
+      void observe() => published = true;
+      compression.addListener(observe);
+      final closing = chat.close().whenComplete(() => closed = true);
+      try {
+        await pumpEventQueue(times: 40);
+        expect(closed, isFalse);
+        hold.complete('late closer result');
+        await pumpEventQueue(times: 40);
+        draftRelease.complete();
+        await draft;
+        await pumpEventQueue(times: 40);
+        final premature = closed && published;
+        release.complete();
+        await lock;
+        await closing.timeout(const Duration(seconds: 3));
+        final persisted = await repo.readCompressionTasks();
+        expect(persisted[id]?['phase'], 'cancelled');
+        expect(premature, isFalse, reason: 'DB still in use after close');
+      } finally {
+        compression.removeListener(observe);
+        if (!draftRelease.isCompleted) draftRelease.complete();
+        if (!release.isCompleted) release.complete();
+        await draft;
+        await lock;
+        await closing;
+      }
+    },
+  );
+
+  test(
+    'closing chat waits for an already accepted compression status write',
+    () async {
+      final hold = Completer<String>();
+      final entered = Completer<void>();
+      await compression.start(
+        id,
+        request((_, _) {
+          entered.complete();
+          return hold.future;
+        }),
+      );
+      await entered.future.timeout(const Duration(seconds: 3));
+      await compression.cancel(id);
+      expect(compression.taskFor(id)?.phase, CompressionPhase.cancelled);
+      final blocked = Completer<void>();
+      final release = Completer<void>();
+      final lock = database.transaction(() async {
+        blocked.complete();
+        await release.future;
+      });
+      await blocked.future.timeout(const Duration(seconds: 3));
+      final published = Completer<void>();
+      void observe() {
+        if (!published.isCompleted) published.complete();
+      }
+
+      compression.addListener(observe);
+      try {
+        hold.complete('late result');
+        await published.future.timeout(const Duration(seconds: 3));
+        var closed = false;
+        final closing = chat.close().whenComplete(() => closed = true);
+        await pumpEventQueue(times: 40);
+        final premature = closed;
+        release.complete();
+        await lock;
+        await closing.timeout(const Duration(seconds: 3));
+        final persisted = await repo.readCompressionTasks();
+        expect(persisted[id]?['phase'], 'cancelled');
+        expect(premature, isFalse);
+      } finally {
+        compression.removeListener(observe);
+        if (!release.isCompleted) release.complete();
+        await lock;
+      }
     },
   );
 

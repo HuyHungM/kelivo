@@ -10,7 +10,11 @@ String openaiTranscriptCallId(EmitToolCall call) {
   return call.id;
 }
 
-List<EmitToolCall> clientToolCallsFromChatAcc(Map<dynamic, dynamic> toolAcc) {
+List<EmitToolCall> clientToolCallsFromChatAcc(
+  Map<dynamic, dynamic> toolAcc, {
+  Map<int, String> wireNames = const {},
+  Map<String, String>? wireNamesByCallId,
+}) {
   final calls = <EmitToolCall>[];
   final keys = toolAcc.keys.toList()
     ..sort((a, b) {
@@ -27,6 +31,10 @@ List<EmitToolCall> clientToolCallsFromChatAcc(Map<dynamic, dynamic> toolAcc) {
         ? seriesId
         : effectiveToolCallId(raw['id'], 'call', key);
     final name = (raw['name'] ?? '').toString();
+    final wireName = wireNames[key];
+    if (wireName != null && wireNamesByCallId != null) {
+      wireNamesByCallId[id] = wireName;
+    }
     Map<String, dynamic> arguments;
     try {
       arguments = (jsonDecode((raw['args'] ?? '{}').toString()) as Map)

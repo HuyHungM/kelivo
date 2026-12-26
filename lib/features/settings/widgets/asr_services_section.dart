@@ -24,13 +24,8 @@ import 'package:Kelivo/theme/app_semantic_colors.dart';
 /// This widget deliberately owns only short-lived discovery/download helpers.
 /// The selected provider and provider definitions stay in [SettingsProvider].
 class AsrServicesSection extends StatefulWidget {
-  const AsrServicesSection({
-    super.key,
-    this.desktop = false,
-    this.modelManager,
-  });
+  const AsrServicesSection({super.key, this.modelManager});
 
-  final bool desktop;
   final SherpaModelManager? modelManager;
 
   @override
@@ -61,7 +56,6 @@ class _AsrServicesSectionState extends State<AsrServicesSection> {
     final runtimeAsr = Provider.of<AsrProvider?>(context, listen: false);
     final created = await _showAsrEditor(
       context,
-      desktop: widget.desktop,
       modelManager: _modelManager,
       checkSystemAvailability:
           runtimeAsr?.checkSystemAvailability ?? _systemAsr.initialize,
@@ -84,7 +78,6 @@ class _AsrServicesSectionState extends State<AsrServicesSection> {
     final runtimeAsr = Provider.of<AsrProvider?>(context, listen: false);
     final edited = await _showAsrEditor(
       context,
-      desktop: widget.desktop,
       modelManager: _modelManager,
       checkSystemAvailability:
           runtimeAsr?.checkSystemAvailability ?? _systemAsr.initialize,
@@ -134,50 +127,15 @@ class _AsrServicesSectionState extends State<AsrServicesSection> {
 
     return SliverMainAxisGroup(
       slivers: [
-        SliverPadding(
-          padding: EdgeInsets.only(top: widget.desktop ? 28 : 0),
-          sliver: SliverToBoxAdapter(
-            child: VoiceServiceSectionHeader(
-              title: l10n.asrServicesSectionTitle,
-              addTooltip: l10n.asrServicesAddTooltip,
-              onAdd: _addService,
-              desktop: widget.desktop,
-            ),
+        SliverToBoxAdapter(
+          child: VoiceServiceSectionHeader(
+            title: l10n.asrServicesSectionTitle,
+            addTooltip: l10n.asrServicesAddTooltip,
+            onAdd: _addService,
           ),
         ),
-        if (widget.desktop)
-          const SliverToBoxAdapter(child: SizedBox(height: 16)),
         if (services.isEmpty)
-          SliverToBoxAdapter(child: _EmptyAsrState(desktop: widget.desktop))
-        else if (widget.desktop)
-          SliverReorderableList(
-            itemCount: services.length,
-            onReorderItem: _reorderServices,
-            onReorderStart: (_) => Tooltip.dismissAllToolTips(),
-            proxyDecorator: voiceServiceDragProxy,
-            itemBuilder: (context, index) {
-              final service = services[index];
-              return Padding(
-                key: ValueKey('asr-service-${service.id}'),
-                padding: EdgeInsets.only(
-                  bottom: index == services.length - 1 ? 0 : 12,
-                ),
-                child: ReorderableDragStartListener(
-                  index: index,
-                  child: _AsrServiceCard(
-                    service: service,
-                    selected: settings.selectedAsrServiceId == service.id,
-                    desktop: true,
-                    modelManager: _modelManager,
-                    onSelect: () =>
-                        settings.setSelectedAsrServiceId(service.id),
-                    onEdit: () => _editService(service),
-                    onDelete: () => _deleteService(service),
-                  ),
-                ),
-              );
-            },
-          )
+          const SliverToBoxAdapter(child: _EmptyAsrState())
         else
           VoiceServiceCardSliver(
             sliver: SliverReorderableList(
@@ -199,7 +157,6 @@ class _AsrServicesSectionState extends State<AsrServicesSection> {
                       child: _AsrServiceCard(
                         service: service,
                         selected: settings.selectedAsrServiceId == service.id,
-                        desktop: false,
                         modelManager: _modelManager,
                         onSelect: () =>
                             settings.setSelectedAsrServiceId(service.id),
@@ -220,19 +177,14 @@ class _AsrServicesSectionState extends State<AsrServicesSection> {
 }
 
 class _EmptyAsrState extends StatelessWidget {
-  const _EmptyAsrState({required this.desktop});
-
-  final bool desktop;
+  const _EmptyAsrState();
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
     final content = Padding(
-      padding: EdgeInsets.symmetric(
-        vertical: desktop ? 40 : 22,
-        horizontal: 16,
-      ),
+      padding: EdgeInsets.symmetric(vertical: 22, horizontal: 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -256,9 +208,7 @@ class _EmptyAsrState extends StatelessWidget {
         ],
       ),
     );
-    return desktop
-        ? Center(child: content)
-        : VoiceServiceMobileCard(children: [content]);
+    return VoiceServiceMobileCard(children: [content]);
   }
 }
 
@@ -266,7 +216,6 @@ class _AsrServiceCard extends StatefulWidget {
   const _AsrServiceCard({
     required this.service,
     required this.selected,
-    required this.desktop,
     required this.modelManager,
     required this.onSelect,
     required this.onEdit,
@@ -275,7 +224,6 @@ class _AsrServiceCard extends StatefulWidget {
 
   final AsrServiceOptions service;
   final bool selected;
-  final bool desktop;
   final SherpaModelManager modelManager;
   final VoidCallback onSelect;
   final VoidCallback onEdit;
@@ -286,12 +234,8 @@ class _AsrServiceCard extends StatefulWidget {
 }
 
 class _AsrServiceCardState extends State<_AsrServiceCard> {
-  bool _hovered = false;
-
   @override
-  Widget build(BuildContext context) {
-    return widget.desktop ? _buildDesktop(context) : _buildMobile(context);
-  }
+  Widget build(BuildContext context) => _buildMobile(context);
 
   Widget _buildMobile(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -353,78 +297,6 @@ class _AsrServiceCardState extends State<_AsrServiceCard> {
                   )
                 : const SizedBox(width: 16),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDesktop(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final l10n = AppLocalizations.of(context)!;
-    final displayName = _serviceDisplayName(l10n, widget.service);
-    final background = context.appColors.surfaceCard;
-    final border = _hovered || widget.selected
-        ? cs.primary.withValues(alpha: isDark ? 0.35 : 0.45)
-        : cs.outlineVariant.withValues(alpha: isDark ? 0.12 : 0.08);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onSelect,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 170),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.all(14),
-          constraints: const BoxConstraints(minHeight: 64),
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: border, width: 1),
-          ),
-          child: Row(
-            children: [
-              _ProviderBadge(kind: widget.service.kind, size: 24),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: AppFontWeights.emphasis,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    _ServiceSubtitle(
-                      service: widget.service,
-                      modelManager: widget.modelManager,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              VoiceServiceSmallIconButton(
-                icon: Lucide.Settings2,
-                tooltip: l10n.asrServicesEditAction,
-                onTap: widget.onEdit,
-              ),
-              const SizedBox(width: 6),
-              VoiceServiceSmallIconButton(
-                icon: Lucide.Trash2,
-                tooltip: l10n.asrServicesDeleteAction,
-                onTap: widget.onDelete,
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -533,33 +405,10 @@ String? _kindBrandAsset(AsrServiceKind kind) {
 
 Future<AsrServiceOptions?> _showAsrEditor(
   BuildContext context, {
-  required bool desktop,
   required SherpaModelManager modelManager,
   required Future<bool> Function() checkSystemAvailability,
   AsrServiceOptions? initial,
 }) {
-  if (desktop) {
-    return showDialog<AsrServiceOptions>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-        backgroundColor: dialogContext.overlaySurface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 720),
-          child: _AsrEditor(
-            initial: initial,
-            desktop: true,
-            modelManager: modelManager,
-            checkSystemAvailability: checkSystemAvailability,
-            onCancel: () => Navigator.of(dialogContext).pop(),
-            onSubmit: (value) => Navigator.of(dialogContext).pop(value),
-          ),
-        ),
-      ),
-    );
-  }
-
   final editorKey = GlobalKey<_AsrEditorState>();
   return Navigator.of(context).push<AsrServiceOptions>(
     MaterialPageRoute(
@@ -590,7 +439,6 @@ Future<AsrServiceOptions?> _showAsrEditor(
         body: _AsrEditor(
           key: editorKey,
           initial: initial,
-          desktop: false,
           modelManager: modelManager,
           checkSystemAvailability: checkSystemAvailability,
           onCancel: () => Navigator.of(pageContext).pop(),
@@ -605,7 +453,6 @@ class _AsrEditor extends StatefulWidget {
   const _AsrEditor({
     super.key,
     required this.initial,
-    required this.desktop,
     required this.modelManager,
     required this.checkSystemAvailability,
     required this.onCancel,
@@ -613,7 +460,6 @@ class _AsrEditor extends StatefulWidget {
   });
 
   final AsrServiceOptions? initial;
-  final bool desktop;
   final SherpaModelManager modelManager;
   final Future<bool> Function() checkSystemAvailability;
   final VoidCallback onCancel;
@@ -845,21 +691,13 @@ class _AsrEditorState extends State<_AsrEditor> {
     required List<T> options,
     required String Function(T) labelFor,
     required ValueChanged<T> onSelected,
-  }) => widget.desktop
-      ? VoiceServiceSelectRow<T>(
-          label: label,
-          value: value,
-          options: options,
-          labelFor: labelFor,
-          onSelected: onSelected,
-        )
-      : VoiceServiceMobileSelectRow<T>(
-          label: label,
-          value: value,
-          options: options,
-          labelFor: labelFor,
-          onSelected: onSelected,
-        );
+  }) => VoiceServiceMobileSelectRow<T>(
+    label: label,
+    value: value,
+    options: options,
+    labelFor: labelFor,
+    onSelected: onSelected,
+  );
 
   Future<void> _submit() async {
     if (_kind != AsrServiceKind.sherpaOnnx &&
@@ -1046,7 +884,6 @@ class _AsrEditorState extends State<_AsrEditor> {
         label: l10n.asrServicesNameLabel,
         controller: _nameController,
         hint: _kindTitle(l10n, _kind),
-        desktop: widget.desktop,
       ),
     ];
     if (_kind == AsrServiceKind.sherpaOnnx) {
@@ -1063,7 +900,6 @@ class _AsrEditorState extends State<_AsrEditor> {
           onDelete: _deleteModel,
           onUse: (model) => setState(() => _localModelId = model.id),
           languageController: _languageController,
-          desktop: widget.desktop,
         ),
       );
       return widgets;
@@ -1075,7 +911,6 @@ class _AsrEditorState extends State<_AsrEditor> {
           checking: _checkingSystem,
           localeController: _languageController,
           onCheck: _checkSystem,
-          desktop: widget.desktop,
         ),
       );
       return widgets;
@@ -1085,7 +920,6 @@ class _AsrEditorState extends State<_AsrEditor> {
         label: l10n.asrServicesApiKeyLabel,
         controller: _apiKeyController,
         obscure: true,
-        desktop: widget.desktop,
         errorText: _apiKeyError ? l10n.asrServicesApiKeyRequired : null,
         onChanged: (_) {
           if (_apiKeyError && _apiKeyController.text.trim().isNotEmpty) {
@@ -1112,12 +946,7 @@ class _AsrEditorState extends State<_AsrEditor> {
           }),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(
-            widget.desktop ? 4 : 12,
-            8,
-            widget.desktop ? 4 : 12,
-            widget.desktop ? 12 : 16,
-          ),
+          padding: EdgeInsets.fromLTRB(12, 8, 12, 16),
           child: Text(
             l10n.asrServicesQwenTokenPlanHint,
             style: TextStyle(
@@ -1131,7 +960,6 @@ class _AsrEditorState extends State<_AsrEditor> {
           label: l10n.ttsServicesFieldWorkspaceIdLabel,
           controller: _workspaceController,
           hint: l10n.asrServicesWorkspaceIdHint,
-          desktop: widget.desktop,
           onChanged: (_) => setState(() {}),
           errorText:
               _qwenConfigError && !_qwenAudioOptions().hasValidWorkspaceId
@@ -1149,7 +977,6 @@ class _AsrEditorState extends State<_AsrEditor> {
           label: l10n.asrServicesEndpointOverrideLabel,
           controller: _endpointController,
           hint: _qwenAudioOptions().defaultEndpoint,
-          desktop: widget.desktop,
           onChanged: (_) => setState(() {}),
           errorText: _qwenConfigError && !_qwenAudioOptions().hasValidEndpoint
               ? (_qwenMode == QwenAudioAsrMode.realtime
@@ -1162,14 +989,12 @@ class _AsrEditorState extends State<_AsrEditor> {
           label: l10n.asrServicesEndpointLabel,
           controller: _endpointController,
           hint: _defaultEndpoint(_kind),
-          desktop: widget.desktop,
         ),
       if (_kind == AsrServiceKind.volcengine)
         _EditorField(
           label: l10n.asrServicesResourceIdLabel,
           controller: _resourceIdController,
           hint: _defaultResourceId(_kind),
-          desktop: widget.desktop,
         )
       else if (_kind != AsrServiceKind.deepseek)
         _EditorField(
@@ -1178,7 +1003,6 @@ class _AsrEditorState extends State<_AsrEditor> {
           hint: _kind == AsrServiceKind.qwenAudio
               ? _qwenMode.defaultModel
               : _defaultModel(_kind),
-          desktop: widget.desktop,
         ),
       if (_kind != AsrServiceKind.deepseek &&
           (_kind != AsrServiceKind.qwenAudio ||
@@ -1187,7 +1011,6 @@ class _AsrEditorState extends State<_AsrEditor> {
           label: l10n.asrServicesLanguageLabel,
           controller: _languageController,
           hint: l10n.asrServicesAutomaticLabel,
-          desktop: widget.desktop,
         ),
     ]);
     return widgets;
@@ -1197,164 +1020,54 @@ class _AsrEditorState extends State<_AsrEditor> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
-    final title = widget.initial == null
-        ? l10n.asrServicesAddTitle
-        : l10n.asrServicesEditTitle;
     final actionLabel = widget.initial == null
         ? l10n.asrServicesAddAction
         : l10n.asrServicesSaveAction;
     final configuration = _configurationWidgets(l10n);
-    if (!widget.desktop) {
-      return SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                children: [
-                  _EditorSectionHeader(
-                    text: l10n.ttsServicesDialogProviderType,
-                    first: true,
-                  ),
-                  VoiceServiceMobileCard(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                        child: SizedBox(
-                          key: const ValueKey('asr-provider-choice-grid'),
-                          width: double.infinity,
-                          child: _ProviderChoiceGrid(
-                            selected: _kind,
-                            onSelected: _selectKind,
-                          ),
+    return SafeArea(
+      top: false,
+      child: Column(
+        children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              children: [
+                _EditorSectionHeader(
+                  text: l10n.ttsServicesDialogProviderType,
+                  first: true,
+                ),
+                VoiceServiceMobileCard(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                      child: SizedBox(
+                        key: const ValueKey('asr-provider-choice-grid'),
+                        width: double.infinity,
+                        child: _ProviderChoiceGrid(
+                          selected: _kind,
+                          onSelected: _selectKind,
                         ),
                       ),
-                    ],
-                  ),
-                  _EditorSectionHeader(text: l10n.asrServicesSectionTitle),
-                  VoiceServiceMobileCard(children: configuration),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: SizedBox(
-                width: double.infinity,
-                child: IosTileButton(
-                  label: actionLabel,
-                  icon: Lucide.Check,
-                  enabled: _canSubmit,
-                  backgroundColor: cs.primary,
-                  foregroundColor: cs.primary,
-                  onTap: _submit,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: AppFontWeights.emphasis,
-                    color: cs.onSurface,
-                  ),
-                ),
-              ),
-              VoiceServiceHeaderIconButton(
-                icon: Lucide.X,
-                tooltip: l10n.asrServicesCancelAction,
-                onTap: widget.onCancel,
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Divider(
-            height: 6,
-            thickness: 0.6,
-            indent: 12,
-            endIndent: 12,
-            color: cs.outlineVariant.withValues(alpha: 0.18),
-          ),
-          const SizedBox(height: 10),
-          Flexible(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  VoiceServiceSelectRow<AsrServiceKind>(
-                    label: l10n.ttsServicesDialogProviderType,
-                    value: _kind,
-                    options: const [
-                      AsrServiceKind.system,
-                      AsrServiceKind.sherpaOnnx,
-                      AsrServiceKind.openAiRealtime,
-                      AsrServiceKind.deepseek,
-                      AsrServiceKind.groq,
-                      AsrServiceKind.mistral,
-                      AsrServiceKind.elevenLabs,
-                      AsrServiceKind.dashScope,
-                      AsrServiceKind.qwenAudio,
-                      AsrServiceKind.volcengine,
-                      AsrServiceKind.mimo,
-                      AsrServiceKind.step,
-                    ],
-                    labelFor: (kind) => _kindTitle(l10n, kind),
-                    onSelected: _selectKind,
-                  ),
-                  const SizedBox(height: 6),
-                  ...configuration,
-                  const SizedBox(height: 14),
-                ],
-              ),
-            ),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextButton(
-                  onPressed: widget.onCancel,
-                  style: TextButton.styleFrom(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
                     ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                  ),
-                  child: Text(l10n.asrServicesCancelAction),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: _canSubmit ? _submit : null,
-                  style: FilledButton.styleFrom(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                  ),
-                  child: Text(actionLabel),
-                ),
+                _EditorSectionHeader(text: l10n.asrServicesSectionTitle),
+                VoiceServiceMobileCard(children: configuration),
               ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: IosTileButton(
+                label: actionLabel,
+                icon: Lucide.Check,
+                enabled: _canSubmit,
+                backgroundColor: cs.primary,
+                foregroundColor: cs.primary,
+                onTap: _submit,
+              ),
             ),
           ),
         ],
@@ -1521,14 +1234,12 @@ class _SystemConfiguration extends StatelessWidget {
     required this.checking,
     required this.localeController,
     required this.onCheck,
-    required this.desktop,
   });
 
   final bool? available;
   final bool checking;
   final TextEditingController localeController;
   final VoidCallback onCheck;
-  final bool desktop;
 
   @override
   Widget build(BuildContext context) {
@@ -1542,17 +1253,12 @@ class _SystemConfiguration extends StatelessWidget {
         : available == false
         ? l10n.asrServicesSystemCheckFailed
         : l10n.asrServicesSystemSubtitle;
-    final controlColor = desktop
-        ? Colors.transparent
-        : (context.appColors.surfaceFill);
+    final controlColor = context.appColors.surfaceFill;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: desktop ? 4 : 12,
-            vertical: desktop ? 6 : 10,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Semantics(
             button: true,
             label: statusText,
@@ -1574,13 +1280,9 @@ class _SystemConfiguration extends StatelessWidget {
                     color: available == false
                         ? cs.error.withValues(alpha: isDark ? 0.10 : 0.06)
                         : controlColor,
-                    borderRadius: BorderRadius.circular(desktop ? 10 : 12),
-                    border: desktop || available == false
-                        ? Border.all(
-                            color: available == false
-                                ? cs.error.withValues(alpha: 0.42)
-                                : cs.onSurface.withValues(alpha: 0.24),
-                          )
+                    borderRadius: BorderRadius.circular(12),
+                    border: available == false
+                        ? Border.all(color: cs.error.withValues(alpha: 0.42))
                         : null,
                   ),
                   child: Row(
@@ -1628,7 +1330,6 @@ class _SystemConfiguration extends StatelessWidget {
           label: l10n.asrServicesLanguageLabel,
           controller: localeController,
           hint: l10n.asrServicesAutomaticLabel,
-          desktop: desktop,
         ),
       ],
     );
@@ -1645,7 +1346,6 @@ class _LocalModelPicker extends StatelessWidget {
     required this.onDelete,
     required this.onUse,
     required this.languageController,
-    required this.desktop,
   });
 
   final Map<String, SherpaModelInstallStatus> statuses;
@@ -1656,45 +1356,35 @@ class _LocalModelPicker extends StatelessWidget {
   final ValueChanged<SherpaModelDefinition> onDelete;
   final ValueChanged<SherpaModelDefinition> onUse;
   final TextEditingController languageController;
-  final bool desktop;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
-    final listColor = desktop
-        ? Colors.transparent
-        : (context.appColors.surfaceFill);
+    final listColor = context.appColors.surfaceFill;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: desktop ? 4 : 12,
-            vertical: desktop ? 6 : 10,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
                 l10n.asrServicesChooseModelTitle,
                 style: TextStyle(
-                  fontSize: desktop ? 12 : 13,
-                  fontWeight: desktop
-                      ? AppFontWeights.regular
-                      : AppFontWeights.semibold,
+                  fontSize: 13,
+                  fontWeight: AppFontWeights.semibold,
                   color: cs.onSurface.withValues(alpha: 0.72),
                 ),
               ),
-              SizedBox(height: desktop ? 6 : 7),
+              SizedBox(height: 7),
               Container(
                 key: const ValueKey('asr-local-model-list'),
                 decoration: BoxDecoration(
                   color: listColor,
-                  borderRadius: BorderRadius.circular(desktop ? 10 : 12),
-                  border: desktop
-                      ? Border.all(color: cs.onSurface.withValues(alpha: 0.24))
-                      : null,
+                  borderRadius: BorderRadius.circular(12),
+                  border: null,
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Column(
@@ -1741,7 +1431,6 @@ class _LocalModelPicker extends StatelessWidget {
           label: l10n.asrServicesLanguageLabel,
           controller: languageController,
           hint: l10n.asrServicesAutomaticLabel,
-          desktop: desktop,
         ),
       ],
     );
@@ -1995,7 +1684,6 @@ class _EditorField extends StatefulWidget {
     this.obscure = false,
     this.errorText,
     this.onChanged,
-    this.desktop = false,
   });
 
   final String label;
@@ -2004,7 +1692,6 @@ class _EditorField extends StatefulWidget {
   final bool obscure;
   final String? errorText;
   final ValueChanged<String>? onChanged;
-  final bool desktop;
 
   @override
   State<_EditorField> createState() => _EditorFieldState();
@@ -2023,41 +1710,6 @@ class _EditorFieldState extends State<_EditorField> {
       ),
       fontWeight: AppFontWeights.regular,
     );
-    if (widget.desktop) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.label,
-              style: TextStyle(
-                fontSize: 12,
-                color: cs.onSurface.withValues(alpha: 0.7),
-              ),
-            ),
-            const SizedBox(height: 6),
-            TextField(
-              controller: widget.controller,
-              obscureText: widget.obscure,
-              autocorrect: !widget.obscure,
-              enableSuggestions: !widget.obscure,
-              onChanged: widget.onChanged,
-              decoration: InputDecoration(
-                hintText: widget.hint,
-                hintStyle: hintStyle,
-                errorText: widget.errorText,
-                isDense: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
     final fieldBg = context.appColors.surfaceFill;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

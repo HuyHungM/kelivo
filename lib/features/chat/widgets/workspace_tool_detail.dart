@@ -8,10 +8,7 @@ import 'package:provider/provider.dart';
 
 import 'package:Kelivo/core/models/chat_message.dart';
 import 'package:Kelivo/core/services/workspace/tool_run_registry.dart';
-import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 import 'package:Kelivo/core/services/workspace/workspace_tool_metadata.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/app_selection_area.dart';
@@ -26,10 +23,6 @@ import 'quote_interaction_scope.dart';
 import 'tool_detail_text_section.dart';
 import 'unified_diff_view.dart';
 import 'workspace_tool_ui.dart';
-
-const ValueKey<String> kWorkspaceToolDetailDesktopKey = ValueKey<String>(
-  'workspace-tool-detail-desktop',
-);
 
 Future<void> showWorkspaceToolDetail(
   BuildContext context,
@@ -53,33 +46,6 @@ Future<void> showWorkspaceToolDetail(
         : QuoteInteractionScope(controller: quotes, child: detail);
   }
 
-  if (useDesktopWorkspaceLayout(context)) {
-    final height = MediaQuery.sizeOf(context).height * 0.8;
-    return showAppDialog<void>(
-      context,
-      maxWidth: 760,
-      child: SizedBox(
-        key: kWorkspaceToolDetailDesktopKey,
-        height: height,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AppDialogHeader(
-              title: title,
-              actions: [
-                _HeaderCopyButton(
-                  part: part,
-                  conversationId: message.conversationId,
-                ),
-              ],
-            ),
-            Expanded(child: body()),
-          ],
-        ),
-      ),
-    );
-  }
-
   return showCustomBottomSheet<void>(
     context: context,
     title: title,
@@ -87,77 +53,6 @@ Future<void> showWorkspaceToolDetail(
     closeSemanticLabel: l10n.workspaceToolClose,
     builder: (_, scrollController) => body(scrollController),
   );
-}
-
-class _HeaderCopyButton extends StatelessWidget {
-  const _HeaderCopyButton({required this.part, required this.conversationId});
-
-  final String conversationId;
-
-  final WorkspaceToolPart part;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return Tooltip(
-      message: l10n.workspaceToolCopy,
-      child: IosIconButton(
-        size: 18,
-        semanticLabel: l10n.workspaceToolCopy,
-        icon: Lucide.Copy,
-        onTap: () async {
-          final text = _detailCopyText(context, part, conversationId);
-          if (text.isEmpty) return;
-          await Clipboard.setData(ClipboardData(text: text));
-          if (!context.mounted) return;
-          showAppSnackBar(
-            context,
-            message: l10n.workspaceToolCopied,
-            type: NotificationType.success,
-          );
-        },
-      ),
-    );
-  }
-}
-
-String _detailCopyText(
-  BuildContext context,
-  WorkspaceToolPart part,
-  String conversationId,
-) {
-  ToolRun? run;
-  try {
-    run = context.read<ToolRunRegistry>().of(
-      part.id,
-      conversationId: conversationId,
-    );
-  } on ProviderNotFoundException {
-    run = null;
-  }
-  final meta = workspaceMetadataFrom(part.metadata);
-  final command = workspaceCommandOf(part, meta: meta, run: run);
-  final path = workspacePathOf(part, meta: meta);
-  final isShell = part.toolName == 'shell';
-  final stdout = isShell
-      ? workspaceShellOutput(meta: meta, run: run)
-      : (meta?.stdoutPreview ?? part.content ?? '');
-  final stderr = isShell
-      ? workspaceShellOutput(meta: meta, run: run, stderr: true)
-      : '';
-  final error =
-      workspaceErrorMessage(part, meta, l10n: AppLocalizations.of(context)) ??
-      '';
-  final diff = meta?.diff ?? '';
-  final text = [
-    if (command.isNotEmpty) command,
-    if (path.isNotEmpty && path != command) path,
-    if (stdout.isNotEmpty) stdout,
-    if (stderr.isNotEmpty) stderr,
-    if (diff.isNotEmpty) diff,
-    if (error.isNotEmpty) error,
-  ].join('\n');
-  return isShell ? text : text.trim();
 }
 
 class WorkspaceToolDetailBody extends StatelessWidget {
@@ -687,12 +582,7 @@ class _UnifiedDetailState extends State<_UnifiedDetail> {
             icon: Lucide.X,
             label: l10n.workspaceToolCancel,
             backgroundColor: cs.error,
-            onTap: () {
-              final runtime = maybeRead<WorkspaceRuntimeProvider>(
-                context,
-              )?.runtime;
-              unawaited(runtime?.cancel(widget.run!.runtimeRunId));
-            },
+            onTap: () => stopWorkspaceRun(context, widget.run!),
           ),
         ],
       ],

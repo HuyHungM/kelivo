@@ -14,7 +14,6 @@ import '../../../shared/widgets/ios_text_button.dart';
 import '../../../shared/widgets/section_card.dart';
 import '../../../shared/widgets/thinking_sheen.dart';
 import '../../../theme/app_font_weights.dart';
-import '../../../utils/platform_utils.dart';
 import 'context_compression_status.dart';
 
 /// Stays outside the locked composer and the loaded history window.
@@ -72,9 +71,7 @@ class ContextTaskBar extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: PlatformUtils.isDesktopTarget ? 20 : 36,
-              ),
+              constraints: const BoxConstraints(minHeight: 36),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -446,22 +443,6 @@ class _ContextOperationsPanelState extends State<ContextOperationsPanel> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (PlatformUtils.isDesktopTarget)
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      l10n.contextOperationsTitle,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  IosIconButton(
-                    icon: LucideIcons.x,
-                    semanticLabel: l10n.commonClose,
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
             Flexible(
               child: ListView.builder(
                 shrinkWrap: true,

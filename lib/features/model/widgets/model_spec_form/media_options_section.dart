@@ -7,7 +7,6 @@ import '../../../../core/services/media/media_request.dart';
 import '../../../../core/services/media/media_adapter_resolver.dart';
 import '../../../../core/services/media/adapters/openai_videos.dart';
 import '../../../../core/services/media/media_model_overrides.dart';
-import '../../../../desktop/widgets/desktop_select_dropdown.dart';
 import '../../../../shared/widgets/action_sheet.dart';
 import '../../../../core/services/media/adapters/native_image_size.dart'
     show standardImageRatios, imageFormats;
@@ -21,7 +20,6 @@ import '../../../../shared/widgets/ios_tactile.dart';
 import '../../../../shared/widgets/section_card.dart';
 import '../../../../theme/app_font_weights.dart';
 import '../../../../theme/app_semantic_colors.dart';
-import '../../../../utils/platform_utils.dart';
 import 'model_spec_form_controller.dart';
 
 class MediaOptionsSection extends StatelessWidget {
@@ -372,22 +370,6 @@ class MediaOptionsSection extends StatelessWidget {
         protocol == MediaApiProtocol.auto ? automaticLabel : protocol.label;
     void select(MediaApiProtocol protocol) =>
         controller.setMediaValue('protocol', protocol.name);
-    if (PlatformUtils.isDesktopTarget) {
-      return SizedBox(
-        width: double.infinity,
-        child: DesktopSelectDropdown<MediaApiProtocol>(
-          value: selected,
-          options: [
-            for (final protocol in protocols)
-              DesktopSelectOption(value: protocol, label: label(protocol)),
-          ],
-          semanticLabel: l10n.creationApiProtocol,
-          triggerFillColor: context.appColors.surfaceFill,
-          wrapTriggerLabel: true,
-          onSelected: select,
-        ),
-      );
-    }
     return CreationAction(
       icon: const Icon(LucideIcons.chevronDown, size: 14),
       onPressed: () => showMobileActionSheet(

@@ -114,10 +114,13 @@ void main() {
     },
   );
 
-  testWidgets('citation sources opener uses dialog on desktop targets', (
+  testWidgets('citation sources opener uses a sheet on wide Android', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
 
     try {
       var opened = '';
@@ -154,8 +157,8 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(CitationSourcesDialog), findsOneWidget);
-      expect(find.byKey(CustomBottomSheet.panelKey), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.byKey(CustomBottomSheet.panelKey), findsOneWidget);
       expect(find.text('搜索结果'), findsOneWidget);
       expect(find.byType(CitationSourceCard), findsOneWidget);
       expect(find.text('Desktop source'), findsOneWidget);
@@ -163,18 +166,18 @@ void main() {
       await tester.tap(find.text('Desktop source'));
       expect(opened, 'https://desktop.example.com/source');
 
-      await tester.tap(find.byKey(CitationSourcesDialog.closeButtonKey));
+      await tester.tap(find.byKey(CustomBottomSheet.closeButtonKey));
       await tester.pumpAndSettle();
-      expect(find.byType(CitationSourcesDialog), findsNothing);
+      expect(find.byKey(CustomBottomSheet.panelKey), findsNothing);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
   });
 
-  testWidgets('citation sources opener keeps bottom sheet on mobile targets', (
+  testWidgets('citation sources opener keeps bottom sheet on Android', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
 
     try {
       await tester.pumpWidget(
@@ -209,7 +212,7 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(CitationSourcesDialog), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
       expect(find.byKey(CustomBottomSheet.panelKey), findsOneWidget);
       expect(find.text('Mobile source'), findsOneWidget);
     } finally {

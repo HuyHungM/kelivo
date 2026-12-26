@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/services/subagent/delegation.dart';
-import '../../../desktop/desktop_window_controller.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../l10n/app_localizations_en.dart';
 import '../../../l10n/app_localizations_zh.dart';
@@ -41,7 +40,6 @@ enum SettingsSearchDestination {
   backup,
   storage,
   scheduledTasks,
-  hotkeys,
   stats,
   toolSchemas,
   logs,
@@ -89,7 +87,6 @@ extension SettingsSearchDestinationDetails on SettingsSearchDestination {
     SettingsSearchDestination.backup => l.settingsPageBackup,
     SettingsSearchDestination.storage => l.settingsPageChatStorage,
     SettingsSearchDestination.scheduledTasks => l.scheduledTasksTitle,
-    SettingsSearchDestination.hotkeys => l.settingsPageHotkeys,
     SettingsSearchDestination.stats => l.settingsPageStatistics,
     SettingsSearchDestination.toolSchemas => l.toolSchemaSettingsPageTitle,
     SettingsSearchDestination.logs => l.settingsPageLogs,
@@ -130,7 +127,6 @@ extension SettingsSearchDestinationDetails on SettingsSearchDestination {
     SettingsSearchDestination.backup => LucideIcons.database,
     SettingsSearchDestination.storage => LucideIcons.hardDrive,
     SettingsSearchDestination.scheduledTasks => LucideIcons.clock,
-    SettingsSearchDestination.hotkeys => LucideIcons.keyboard,
     SettingsSearchDestination.stats => LucideIcons.chartColumnBig,
     SettingsSearchDestination.toolSchemas => LucideIcons.wrench,
     SettingsSearchDestination.logs => LucideIcons.fileText,
@@ -213,12 +209,6 @@ class SettingsSearchIndex {
     bool logsEnabled = false,
     bool dynamicColorSupported = false,
   }) {
-    final desktop = switch (platform) {
-      TargetPlatform.macOS ||
-      TargetPlatform.windows ||
-      TargetPlatform.linux => true,
-      _ => false,
-    };
     final en = AppLocalizationsEn();
     final zh = AppLocalizationsZh();
     final hant = AppLocalizationsZhHant();
@@ -233,12 +223,10 @@ class SettingsSearchIndex {
     }) {
       final path = <String>[
         l.settingsPageTitle,
-        if (destination.isDisplaySection ||
-            (desktop && destination == SettingsSearchDestination.colorMode))
-          l.settingsPageDisplay,
-        if (!desktop && destination == SettingsSearchDestination.themeAdvanced)
+        if (destination.isDisplaySection) l.settingsPageDisplay,
+        if (destination == SettingsSearchDestination.themeAdvanced)
           l.displaySettingsPageThemeSettingsTitle,
-        if (!desktop && destination == SettingsSearchDestination.tokenUsage)
+        if (destination == SettingsSearchDestination.tokenUsage)
           l.displaySettingsPageChatItemDisplayTitle,
         if (destination == SettingsSearchDestination.compression) ...[
           l.settingsPageDefaultModel,
@@ -272,7 +260,6 @@ class SettingsSearchIndex {
       (l) => l.settingsPageColorMode,
       page: true,
       keywords: 'dark light system night 黑暗 深色 暗黑 浅色 夜间 夜間',
-      targetLabel: desktop ? l.settingsPageColorMode : null,
     );
     add(
       'theme',
@@ -280,7 +267,6 @@ class SettingsSearchIndex {
       (l) => l.displaySettingsPageThemeSettingsTitle,
       page: true,
       keywords: 'theme color palette accent 主题 主題 颜色 顏色 配色 自定义 自訂',
-      targetLabel: desktop ? l.displaySettingsPageThemeColorTitle : null,
     );
     add(
       'themeAdvanced',
@@ -288,9 +274,6 @@ class SettingsSearchIndex {
       (l) => l.themeAdvancedSettingsPageTitle,
       page: true,
       keywords: 'layered surface 分层 分層 高级 高級',
-      targetLabel: desktop
-          ? l.themeAdvancedSettingsPageUseLayeredSurfacesTitle
-          : null,
     );
     add(
       'chatDisplay',
@@ -298,7 +281,6 @@ class SettingsSearchIndex {
       (l) => l.displaySettingsPageChatItemDisplayTitle,
       page: true,
       keywords: 'avatar timestamp token 聊天 头像 頭像 时间戳 時間戳',
-      targetLabel: desktop ? l.displaySettingsPageChatItemDisplayTitle : null,
     );
     add(
       'rendering',
@@ -306,7 +288,6 @@ class SettingsSearchIndex {
       (l) => l.displaySettingsPageRenderingSettingsTitle,
       page: true,
       keywords: 'markdown latex math formula 渲染 数学 數學 公式 代码 代碼',
-      targetLabel: desktop ? l.displaySettingsPageRenderingSettingsTitle : null,
     );
     add(
       'behavior',
@@ -314,7 +295,6 @@ class SettingsSearchIndex {
       (l) => l.displaySettingsPageBehaviorStartupTitle,
       page: true,
       keywords: 'startup behavior 启动 啟動 行为 行為 折叠 摺疊',
-      targetLabel: desktop ? l.displaySettingsPageBehaviorStartupTitle : null,
     );
     add(
       'image',
@@ -322,7 +302,6 @@ class SettingsSearchIndex {
       (l) => l.imageSettingsPageTitle,
       page: true,
       keywords: 'image compress quality 图片 圖片 压缩 壓縮 画质 畫質',
-      targetLabel: desktop ? l.imageSettingsPageTitle : null,
     );
     add(
       'messageStyle',
@@ -338,46 +317,45 @@ class SettingsSearchIndex {
       page: true,
       keywords: 'retry timeout error 自动重试 自動重試 失败 失敗 网络 网络错误',
     );
-    if (!desktop) {
-      add(
-        'modelSelector',
-        SettingsSearchDestination.modelSelector,
-        (l) => l.displaySettingsPageModelSelectorTitle,
-        page: true,
-      );
-      add(
-        'modelSelectorTwoLine',
-        SettingsSearchDestination.modelSelector,
-        (l) => l.displaySettingsPageModelSelectorTwoLineTitle,
-      );
-      add(
-        'modelSelectorRightRail',
-        SettingsSearchDestination.modelSelector,
-        (l) => l.displaySettingsPageModelSelectorRightRailTitle,
-      );
-      add(
-        'modelSelectorAutoExpand',
-        SettingsSearchDestination.modelSelector,
-        (l) => l.displaySettingsPageModelSelectorAutoExpandTitle,
-      );
-      add(
-        'haptics',
-        SettingsSearchDestination.haptics,
-        (l) => l.displaySettingsPageHapticsSettingsTitle,
-        page: true,
-        keywords: 'haptic vibration 震动 振动 震動 触感 觸感',
-      );
-    }
-    if (!desktop) {
-      add(
-        'background',
-        SettingsSearchDestination.background,
-        (l) => l.backgroundSettingsTitle,
-        page: true,
-        keywords:
-            'background keep alive notification live activity 后台 後台 保活 灵动岛 靈動島',
-      );
-    }
+
+    add(
+      'modelSelector',
+      SettingsSearchDestination.modelSelector,
+      (l) => l.displaySettingsPageModelSelectorTitle,
+      page: true,
+    );
+    add(
+      'modelSelectorTwoLine',
+      SettingsSearchDestination.modelSelector,
+      (l) => l.displaySettingsPageModelSelectorTwoLineTitle,
+    );
+    add(
+      'modelSelectorRightRail',
+      SettingsSearchDestination.modelSelector,
+      (l) => l.displaySettingsPageModelSelectorRightRailTitle,
+    );
+    add(
+      'modelSelectorAutoExpand',
+      SettingsSearchDestination.modelSelector,
+      (l) => l.displaySettingsPageModelSelectorAutoExpandTitle,
+    );
+    add(
+      'haptics',
+      SettingsSearchDestination.haptics,
+      (l) => l.displaySettingsPageHapticsSettingsTitle,
+      page: true,
+      keywords: 'haptic vibration 震动 振动 震動 触感 觸感',
+    );
+
+    add(
+      'background',
+      SettingsSearchDestination.background,
+      (l) => l.backgroundSettingsTitle,
+      page: true,
+      keywords:
+          'background keep alive notification live activity 后台 後台 保活 灵动岛 靈動島',
+    );
+
     add(
       'assistant',
       SettingsSearchDestination.assistant,
@@ -499,18 +477,16 @@ class SettingsSearchIndex {
       keywords:
           'backup restore export import webdav s3 cloud sync 备份 備份 恢复 還原 导入 匯入 导出 匯出 同步 快照',
     );
-    if (!desktop) {
-      add(
-        'storage',
-        SettingsSearchDestination.storage,
-        (l) => l.settingsPageChatStorage,
-        page: true,
-        keywords: 'storage cache cleanup database 存储 儲存 缓存 快取 空间 空間 清理 数据库 資料庫',
-      );
-    }
-    if (desktop ||
-        platform == TargetPlatform.android ||
-        platform == TargetPlatform.iOS) {
+
+    add(
+      'storage',
+      SettingsSearchDestination.storage,
+      (l) => l.settingsPageChatStorage,
+      page: true,
+      keywords: 'storage cache cleanup database 存储 儲存 缓存 快取 空间 空間 清理 数据库 資料庫',
+    );
+
+    if (platform == TargetPlatform.android) {
       add(
         'scheduledTasks',
         SettingsSearchDestination.scheduledTasks,
@@ -519,15 +495,7 @@ class SettingsSearchIndex {
         keywords: 'scheduled timer alarm cron 定时 定時 计划 排程 任务 任務',
       );
     }
-    if (desktop) {
-      add(
-        'hotkeys',
-        SettingsSearchDestination.hotkeys,
-        (l) => l.settingsPageHotkeys,
-        page: true,
-        keywords: 'hotkey shortcut 快捷键 快捷鍵 热键 熱鍵',
-      );
-    }
+
     add(
       'stats',
       SettingsSearchDestination.stats,
@@ -547,9 +515,9 @@ class SettingsSearchIndex {
       SettingsSearchDestination.toolSchemas,
       (l) => '${l.subagentDelegation} · ${Delegation.name}',
       keywords: 'subagent sub-agent 子代理 子任务 子任務',
-      targetLabel: desktop ? l.subagentDelegation : Delegation.name,
+      targetLabel: Delegation.name,
     );
-    if (!desktop && logsEnabled) {
+    if (logsEnabled) {
       add(
         'logs',
         SettingsSearchDestination.logs,
@@ -575,25 +543,17 @@ class SettingsSearchIndex {
       SettingsSearchDestination.about,
       (l) => l.appUpdateAuto,
     );
-    if (!desktop) {
-      add(
-        'sponsor',
-        SettingsSearchDestination.sponsor,
-        (l) => l.settingsPageSponsor,
-        page: true,
-        keywords: 'sponsor donate 赞助 贊助 支持',
-      );
-    }
+
+    add(
+      'sponsor',
+      SettingsSearchDestination.sponsor,
+      (l) => l.settingsPageSponsor,
+      page: true,
+      keywords: 'sponsor donate 赞助 贊助 支持',
+    );
 
     // Display rows share their localized labels with the navigation anchors.
-    if (desktop) {
-      add(
-        'desktopDisplaySettingsFullWidthChatTitle',
-        SettingsSearchDestination.display,
-        (l) => l.desktopDisplaySettingsFullWidthChatTitle,
-        keywords: 'chat width full width wide layout 聊天宽度 聊天寬度 全宽 全寬 宽屏 寬螢幕',
-      );
-    }
+
     add(
       'displaySettingsPageLanguageTitle',
       SettingsSearchDestination.display,
@@ -605,18 +565,14 @@ class SettingsSearchIndex {
       SettingsSearchDestination.display,
       (l) => l.displaySettingsPageAppFontTitle,
       keywords: 'font typeface 字体 字型 系统字体',
-      targetLabel: desktop ? l.desktopFontAppLabel : null,
     );
     add(
       'displaySettingsPageCodeFontTitle',
       SettingsSearchDestination.display,
       (l) => l.displaySettingsPageCodeFontTitle,
       keywords: 'monospace font 等宽 等寬 代码字体',
-      targetLabel: desktop ? l.desktopFontCodeLabel : null,
     );
-    if (!kIsWeb &&
-        (platform == TargetPlatform.android ||
-            platform == TargetPlatform.iOS)) {
+    if (!kIsWeb && platform == TargetPlatform.android) {
       add(
         'displaySettingsPageTerminalFontTitle',
         SettingsSearchDestination.display,
@@ -709,7 +665,7 @@ class SettingsSearchIndex {
       SettingsSearchDestination.tokenUsage,
       (l) => l.tokenUsageDisplayTitle,
       page: true,
-      targetLabel: desktop ? l.displaySettingsPageShowTokenStatsTitle : null,
+
       keywords:
           'token usage footer position cache speed cost requests 页脚 位置 缓存 速度 费用 请求次数',
     );
@@ -735,7 +691,7 @@ class SettingsSearchIndex {
       'displaySettingsPageShowTotalTokensTitle',
       SettingsSearchDestination.tokenUsage,
       (l) => l.displaySettingsPageShowTotalTokensTitle,
-      targetLabel: desktop ? null : l.tokenUsageShowWholeTurn,
+      targetLabel: l.tokenUsageShowWholeTurn,
       keywords: 'token usage total API finish 累计 整轮 消耗 用量',
     );
     add(
@@ -838,21 +794,13 @@ class SettingsSearchIndex {
       (l) => l.displaySettingsPageAutoCollapseCodeBlockTitle,
       keywords: 'code block threshold lines 代码块 折叠 行数',
     );
-    if (!desktop) {
-      add(
-        'displaySettingsPageMobileCodeBlockWrapTitle',
-        SettingsSearchDestination.rendering,
-        (l) => l.displaySettingsPageMobileCodeBlockWrapTitle,
-      );
-    }
-    if (!kIsWeb && platform == TargetPlatform.iOS) {
-      add(
-        'displaySettingsPageIosNativeSelectionMenuTitle',
-        SettingsSearchDestination.behavior,
-        (l) => l.displaySettingsPageIosNativeSelectionMenuTitle,
-        keywords: 'liquid glass native selection menu 液态玻璃 液態玻璃 原生 选择 選取 菜单 選單',
-      );
-    }
+
+    add(
+      'displaySettingsPageMobileCodeBlockWrapTitle',
+      SettingsSearchDestination.rendering,
+      (l) => l.displaySettingsPageMobileCodeBlockWrapTitle,
+    );
+
     add(
       'displaySettingsPageAutoCollapseThinkingTitle',
       SettingsSearchDestination.behavior,
@@ -905,13 +853,13 @@ class SettingsSearchIndex {
       SettingsSearchDestination.behavior,
       (l) => l.displaySettingsPageEditAssistantKeepThinkingToolCardsTitle,
     );
-    if (!desktop) {
-      add(
-        'displaySettingsPageKeepScreenOnDuringGenerationTitle',
-        SettingsSearchDestination.behavior,
-        (l) => l.displaySettingsPageKeepScreenOnDuringGenerationTitle,
-      );
-    }
+
+    add(
+      'displaySettingsPageKeepScreenOnDuringGenerationTitle',
+      SettingsSearchDestination.behavior,
+      (l) => l.displaySettingsPageKeepScreenOnDuringGenerationTitle,
+    );
+
     add(
       'displaySettingsPageMessageNavButtonsTitle',
       SettingsSearchDestination.behavior,
@@ -922,28 +870,25 @@ class SettingsSearchIndex {
       SettingsSearchDestination.behavior,
       (l) => l.displaySettingsPageShowChatListDateTitle,
     );
-    if (!desktop) {
-      add(
-        'displaySettingsPageKeepSidebarOpenOnAssistantTapTitle',
-        SettingsSearchDestination.behavior,
-        (l) => l.displaySettingsPageKeepSidebarOpenOnAssistantTapTitle,
-      );
-    }
-    if (!desktop) {
-      add(
-        'displaySettingsPageKeepSidebarOpenOnTopicTapTitle',
-        SettingsSearchDestination.behavior,
-        (l) => l.displaySettingsPageKeepSidebarOpenOnTopicTapTitle,
-      );
-    }
-    if (!desktop) {
-      add(
-        'displaySettingsPageKeepAssistantListExpandedOnSidebarCloseTitle',
-        SettingsSearchDestination.behavior,
-        (l) =>
-            l.displaySettingsPageKeepAssistantListExpandedOnSidebarCloseTitle,
-      );
-    }
+
+    add(
+      'displaySettingsPageKeepSidebarOpenOnAssistantTapTitle',
+      SettingsSearchDestination.behavior,
+      (l) => l.displaySettingsPageKeepSidebarOpenOnAssistantTapTitle,
+    );
+
+    add(
+      'displaySettingsPageKeepSidebarOpenOnTopicTapTitle',
+      SettingsSearchDestination.behavior,
+      (l) => l.displaySettingsPageKeepSidebarOpenOnTopicTapTitle,
+    );
+
+    add(
+      'displaySettingsPageKeepAssistantListExpandedOnSidebarCloseTitle',
+      SettingsSearchDestination.behavior,
+      (l) => l.displaySettingsPageKeepAssistantListExpandedOnSidebarCloseTitle,
+    );
+
     add(
       'displaySettingsPageNewChatOnAssistantSwitchTitle',
       SettingsSearchDestination.behavior,
@@ -959,13 +904,13 @@ class SettingsSearchIndex {
       SettingsSearchDestination.behavior,
       (l) => l.displaySettingsPageNewChatOnLaunchTitle,
     );
-    if (!desktop) {
-      add(
-        'displaySettingsPageEnterToSendTitle',
-        SettingsSearchDestination.behavior,
-        (l) => l.displaySettingsPageEnterToSendTitle,
-      );
-    }
+
+    add(
+      'displaySettingsPageEnterToSendTitle',
+      SettingsSearchDestination.behavior,
+      (l) => l.displaySettingsPageEnterToSendTitle,
+    );
+
     add(
       'displaySettingsPageLongPasteAsFileTitle',
       SettingsSearchDestination.behavior,
@@ -978,57 +923,49 @@ class SettingsSearchIndex {
       (l) => l.textAttachmentReadLimitTitle,
       keywords: 'txt md markdown attachment file size limit 文本 附件 大小 上限',
     );
-    if (!desktop) {
-      add(
-        'displaySettingsPageHapticsGlobalTitle',
-        SettingsSearchDestination.haptics,
-        (l) => l.displaySettingsPageHapticsGlobalTitle,
-      );
-    }
-    if (!desktop) {
-      add(
-        'displaySettingsPageHapticsIosSwitchTitle',
-        SettingsSearchDestination.haptics,
-        (l) => l.displaySettingsPageHapticsIosSwitchTitle,
-      );
-    }
-    if (!desktop) {
-      add(
-        'displaySettingsPageHapticsOnSidebarTitle',
-        SettingsSearchDestination.haptics,
-        (l) => l.displaySettingsPageHapticsOnSidebarTitle,
-      );
-    }
-    if (!desktop) {
-      add(
-        'displaySettingsPageHapticsOnListItemTapTitle',
-        SettingsSearchDestination.haptics,
-        (l) => l.displaySettingsPageHapticsOnListItemTapTitle,
-      );
-    }
-    if (!desktop) {
-      add(
-        'displaySettingsPageHapticsOnCardTapTitle',
-        SettingsSearchDestination.haptics,
-        (l) => l.displaySettingsPageHapticsOnCardTapTitle,
-      );
-    }
-    if (!desktop) {
-      add(
-        'displaySettingsPageHapticsOnGenerateTitle',
-        SettingsSearchDestination.haptics,
-        (l) => l.displaySettingsPageHapticsOnGenerateTitle,
-      );
-    }
+
+    add(
+      'displaySettingsPageHapticsGlobalTitle',
+      SettingsSearchDestination.haptics,
+      (l) => l.displaySettingsPageHapticsGlobalTitle,
+    );
+
+    add(
+      'displaySettingsPageHapticsIosSwitchTitle',
+      SettingsSearchDestination.haptics,
+      (l) => l.displaySettingsPageHapticsIosSwitchTitle,
+    );
+
+    add(
+      'displaySettingsPageHapticsOnSidebarTitle',
+      SettingsSearchDestination.haptics,
+      (l) => l.displaySettingsPageHapticsOnSidebarTitle,
+    );
+
+    add(
+      'displaySettingsPageHapticsOnListItemTapTitle',
+      SettingsSearchDestination.haptics,
+      (l) => l.displaySettingsPageHapticsOnListItemTapTitle,
+    );
+
+    add(
+      'displaySettingsPageHapticsOnCardTapTitle',
+      SettingsSearchDestination.haptics,
+      (l) => l.displaySettingsPageHapticsOnCardTapTitle,
+    );
+
+    add(
+      'displaySettingsPageHapticsOnGenerateTitle',
+      SettingsSearchDestination.haptics,
+      (l) => l.displaySettingsPageHapticsOnGenerateTitle,
+    );
 
     add(
       'themeSettingsPageUsePureBackgroundTitle',
       SettingsSearchDestination.theme,
       (l) => l.themeSettingsPageUsePureBackgroundTitle,
     );
-    if (!desktop &&
-        platform == TargetPlatform.android &&
-        dynamicColorSupported) {
+    if (platform == TargetPlatform.android && dynamicColorSupported) {
       add(
         'themeSettingsPageUseDynamicColorTitle',
         SettingsSearchDestination.theme,
@@ -1045,81 +982,6 @@ class SettingsSearchIndex {
       SettingsSearchDestination.themeAdvanced,
       (l) => l.themeAdvancedSettingsPageUseLayeredSheetTilesTitle,
     );
-    if (desktop) {
-      add(
-        'desktopDisplaySettingsTopicPositionTitle',
-        SettingsSearchDestination.display,
-        (l) => l.desktopDisplaySettingsTopicPositionTitle,
-      );
-    }
-    if (DesktopWindowController.supportsWindowPin(platform)) {
-      add(
-        'desktopShowWindowPinButton',
-        SettingsSearchDestination.display,
-        (l) => l.desktopShowWindowPinButton,
-        keywords: 'always on top pin 置顶 置頂 图钉 圖釘',
-      );
-    }
-    if (!kIsWeb && platform == TargetPlatform.macOS) {
-      add(
-        'macosDockIconFollowsAppearance',
-        SettingsSearchDestination.display,
-        (l) => l.macosDockIconFollowsAppearance,
-        keywords: 'dock icon dark light 程序坞 程式塢 深色 浅色 淺色',
-      );
-    }
-    if (!kIsWeb && platform == TargetPlatform.linux) {
-      add(
-        'linuxHideTitleBarTitle',
-        SettingsSearchDestination.display,
-        (l) => l.linuxHideTitleBarTitle,
-      );
-    }
-    if (desktop) {
-      add(
-        'desktopAutostartTitle',
-        SettingsSearchDestination.display,
-        (l) => l.desktopAutostartTitle,
-      );
-      add(
-        'desktopAutostartHiddenTitle',
-        SettingsSearchDestination.display,
-        (l) => l.desktopAutostartHiddenTitle,
-      );
-      add(
-        'displaySettingsPageTrayShowTrayTitle',
-        SettingsSearchDestination.display,
-        (l) => l.displaySettingsPageTrayShowTrayTitle,
-      );
-    }
-    if (desktop) {
-      add(
-        'displaySettingsPageTrayMinimizeOnCloseTitle',
-        SettingsSearchDestination.display,
-        (l) => l.displaySettingsPageTrayMinimizeOnCloseTitle,
-      );
-    }
-    if (desktop) {
-      add(
-        'desktopShowProviderInModelCapsule',
-        SettingsSearchDestination.display,
-        (l) => l.desktopShowProviderInModelCapsule,
-      );
-    }
-    if (desktop) {
-      add(
-        'displaySettingsPageAutoSwitchTopicsTitle',
-        SettingsSearchDestination.behavior,
-        (l) => l.displaySettingsPageAutoSwitchTopicsTitle,
-      );
-    }
-    if (desktop) {
-      add(
-        'displaySettingsPageSendShortcutTitle',
-        SettingsSearchDestination.behavior,
-        (l) => l.displaySettingsPageSendShortcutTitle,
-      );
-    }
 
     entries = List.unmodifiable(items);
     suggestions = List.unmodifiable([

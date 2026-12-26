@@ -22,7 +22,6 @@ typedef _BookEdit = ({
 
 Future<void> editWorldBook(
   BuildContext context, {
-  required bool desktop,
   WorldBook? book,
   String? groupId,
 }) async {
@@ -32,9 +31,7 @@ Future<void> editWorldBook(
       : provider.groupIdForBook(book.id);
   final edit = await showAdaptiveForm<_BookEdit>(
     context,
-    desktop: desktop,
-    builder: (_) =>
-        _BookEditor(book: book, groupId: originalGroupId, desktop: desktop),
+    builder: (_) => _BookEditor(book: book, groupId: originalGroupId),
   );
   if (edit == null || !context.mounted) return;
   try {
@@ -75,15 +72,10 @@ Future<void> editWorldBook(
 }
 
 class _BookEditor extends StatefulWidget {
-  const _BookEditor({
-    required this.book,
-    required this.groupId,
-    required this.desktop,
-  });
+  const _BookEditor({required this.book, required this.groupId});
 
   final WorldBook? book;
   final String? groupId;
-  final bool desktop;
 
   @override
   State<_BookEditor> createState() => _BookEditorState();
@@ -108,7 +100,6 @@ class _BookEditorState extends State<_BookEditor> {
     FocusScope.of(context).unfocus();
     final choice = await chooseWorldBookGroup(
       context,
-      desktop: widget.desktop,
       selected: (groupId: _groupId),
     );
     if (mounted && choice != null) setState(() => _groupId = choice.groupId);
@@ -120,7 +111,6 @@ class _BookEditorState extends State<_BookEditor> {
     final groups = context.watch<WorldBookProvider>().groups;
     return AdaptiveForm(
       title: widget.book == null ? l10n.worldBookAdd : l10n.worldBookConfig,
-      desktop: widget.desktop,
       actions: FormSheetActions(
         cancelLabel: l10n.worldBookCancel,
         confirmLabel: l10n.worldBookSave,

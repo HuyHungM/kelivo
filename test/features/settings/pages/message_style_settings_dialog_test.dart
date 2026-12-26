@@ -12,7 +12,7 @@ import '../../../support/business_test_harness.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('desktop dialog opens the shared message style body', (
+  testWidgets('wide Android sheet opens the shared message style body', (
     tester,
   ) async {
     final harness = await createBusinessTestHarness();

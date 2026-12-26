@@ -11,6 +11,7 @@ import '../../custom_request_merger.dart';
 import '../../model_override_payload_parser.dart';
 import '../../network/provider_http_client.dart';
 import '../chat_api_helpers.dart';
+import '../opencode_free.dart';
 import '../provider_request_headers.dart';
 import '../providers/google_vertex.dart';
 
@@ -107,6 +108,9 @@ class EmbeddingApiService {
     int? dimensions,
     CancelToken? cancelToken,
   }) async {
+    if (isOpenCodeFreeProvider(config)) {
+      throw UnsupportedError('OpenCode Free does not offer an embeddings API.');
+    }
     if (inputs.isEmpty) return const EmbeddingResult(vectors: []);
     config = await ProviderOAuthService.instance.resolve(config);
     final kind = ProviderConfig.classify(

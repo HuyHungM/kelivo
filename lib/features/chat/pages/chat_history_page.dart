@@ -437,11 +437,15 @@ class _ConversationCard extends StatelessWidget {
                             color: cs.onSurface.withValues(alpha: 0.6),
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            _format(context, conversation.updatedAt),
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: cs.onSurface.withValues(alpha: 0.7),
+                          Flexible(
+                            child: Text(
+                              _format(context, conversation.updatedAt),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: cs.onSurface.withValues(alpha: 0.7),
+                              ),
                             ),
                           ),
                         ],

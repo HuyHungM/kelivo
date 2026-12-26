@@ -2,7 +2,6 @@ import '../../chat/controllers/conversation_find_controller.dart';
 import '../../chat/widgets/conversation_find_highlights.dart';
 import '../../intelligent_ui/host/ui_persistence_host.dart';
 import 'package:Kelivo/features/intelligent_ui/host/ui_runtime_registry.dart';
-import 'package:Kelivo/features/intelligent_ui/widgets/genui_control_region.dart';
 import '../../../core/models/context_operation.dart';
 import '../../../core/models/context_compression_task.dart';
 import '../../chat/widgets/context_compression_status.dart';
@@ -1910,11 +1909,6 @@ class _MessageListViewState extends State<MessageListView> {
     return shift;
   }
 
-  bool get _isDesktopPlatform =>
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-
   @override
   void dispose() {
     widget.streamingContentNotifier?.toolHeightEvents.removeListener(
@@ -2099,33 +2093,15 @@ class _MessageListViewState extends State<MessageListView> {
   }
 
   Widget _buildKeyboardScrollRegion(Widget child) {
-    final region = Focus(
+    return Focus(
       key: const ValueKey('timeline-keyboard-scroll-region'),
       focusNode: _keyboardFocusNode,
       onKeyEvent: _handleTimelineKeyEvent,
       child: child,
     );
-    if (!_isDesktopPlatform) return region;
-
-    // The list's focus node sits above its scrollable. Let Flutter's
-    // ScrollAction use the same controller when the list itself has focus.
-    return PrimaryScrollController(
-      controller: widget.scrollController,
-      child: TapRegion(
-        // Run after the composer's outside tap. Don't take focus back from
-        // text selection on the second click of a double-click.
-        onTapInside: (event) {
-          if (!_keyboardFocusNode.hasFocus &&
-              !GenUiControlPointer.contains(event)) {
-            _keyboardFocusNode.requestFocus();
-          }
-        },
-        child: region,
-      ),
-    );
   }
 
-  KeyEventResult _handleTimelineKeyEvent(FocusNode node, KeyEvent event) {
+  KeyEventResult _handleTimelineKeyEvent(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
@@ -2139,36 +2115,13 @@ class _MessageListViewState extends State<MessageListView> {
         key != LogicalKeyboardKey.end) {
       return KeyEventResult.ignored;
     }
-    if (paging &&
-        _isDesktopPlatform &&
-        !node.hasPrimaryFocus &&
-        event is KeyDownEvent &&
-        SingleActivator(key).accepts(event, HardwareKeyboard.instance)) {
-      _rememberListFocusForPaging();
-    }
     widget.onUserScrollIntent?.call();
     return KeyEventResult.ignored;
   }
 
-  void _rememberListFocusForPaging() {
-    final focus = FocusManager.instance.primaryFocus;
-    if (focus == null || !_isSelectionFocus(focus)) return;
-    if (Scrollable.maybeOf(focus.context!)?.widget.controller !=
-        widget.scrollController) {
-      return;
-    }
-
-    // Flutter records focus history immediately but applies the last request
-    // in a microtask. Keep the reply's Shift-click anchor while it is mounted
-    // and return to the list instead of a card control when it is recycled.
-    _keyboardFocusNode.requestFocus();
-    focus.requestFocus();
-  }
-
   bool _handleScrollNotification(ScrollNotification notification) {
     if (notification is ScrollUpdateNotification &&
-        notification.dragDetails != null &&
-        !_isDesktopPlatform) {
+        notification.dragDetails != null) {
       _dismissKeyboardForScroll();
     }
     if (notification.depth != 0) return false;

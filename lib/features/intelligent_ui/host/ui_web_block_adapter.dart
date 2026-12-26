@@ -81,7 +81,6 @@ class _UiWebBlockAdapterState extends State<UiWebBlockAdapter> {
           context,
           filename: 'kelivo-web-${DateTime.now().microsecondsSinceEpoch}.html',
           content: document.html,
-          allowedExtensions: const ['html'],
         ),
       ),
     ),

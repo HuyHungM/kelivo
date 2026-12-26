@@ -16,6 +16,7 @@ import 'package:Kelivo/features/stats/widgets/stats_labels.dart';
 import 'package:Kelivo/features/stats/widgets/stats_requests_view.dart';
 import 'package:Kelivo/features/stats/widgets/stats_segmented.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
+import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 
 import '../services/stats_aggregation_service_test.dart' show day;
 
@@ -94,6 +95,56 @@ Future<void> _pump(
       ),
     ),
   );
+}
+
+Future<void> _pickCalendarDate(
+  WidgetTester tester, {
+  required DateTime visibleMonth,
+  required DateTime target,
+}) async {
+  final calendar = find.byKey(const ValueKey('ios-date-picker-calendar'));
+  var shown = DateTime(visibleMonth.year, visibleMonth.month);
+  final wanted = DateTime(target.year, target.month);
+  String title(DateTime month) =>
+      '${month.year}-${month.month.toString().padLeft(2, '0')}';
+  for (var steps = 0; steps < 24; steps++) {
+    if (shown == wanted) break;
+    final forward = wanted.isAfter(shown);
+    await tester.tap(
+      find.byKey(
+        ValueKey(
+          forward ? 'ios-date-picker-next-year' : 'ios-date-picker-prev-year',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    shown = DateTime(shown.year, shown.month + (forward ? 1 : -1));
+  }
+  expect(shown, wanted);
+  expect(
+    find.descendant(of: calendar, matching: find.text(title(wanted))),
+    findsOneWidget,
+  );
+
+  final first = DateTime(target.year, target.month);
+  final gridStart = DateTime(
+    first.year,
+    first.month,
+    first.day - (first.weekday - DateTime.monday),
+  );
+  final index = DateTime.utc(target.year, target.month, target.day)
+      .difference(DateTime.utc(gridStart.year, gridStart.month, gridStart.day))
+      .inDays;
+  final grid = find.descendant(of: calendar, matching: find.byType(GridView));
+  final cell = find
+      .descendant(of: grid, matching: find.byType(IosCardPress))
+      .at(index);
+  expect(
+    find.descendant(of: cell, matching: find.text('${target.day}')),
+    findsOneWidget,
+  );
+  await tester.tap(cell);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -307,6 +358,76 @@ void main() {
     expect(find.text('Custom'), findsOneWidget);
   });
 
+  for (final size in const [Size(390, 844), Size(1280, 900)]) {
+    testWidgets(
+      'custom range calendars apply, normalize and cancel at ${size.width.toInt()} px',
+      (tester) async {
+        await _pump(tester, _snapshot(rows), size);
+        await tester.pumpAndSettle();
+        final ranges = find.byType(StatsSegmented<StatsDateRangePreset>);
+        final l10n = AppLocalizations.of(tester.element(ranges))!;
+        final today = StatsDateRange.normalizeDate(DateTime.now());
+        final yesterday = StatsDateRange.addCalendarDays(today, -1);
+        final initialStart = StatsDateRange.addCalendarDays(today, -6);
+        String iso(DateTime date) => date.toIso8601String().split('T').first;
+
+        Future<void> openCustom() async {
+          await tester.tap(find.byTooltip(l10n.statsPageRangeCustom));
+          await tester.pumpAndSettle();
+          expect(find.byType(BottomSheet), findsOneWidget);
+          expect(find.byType(Dialog), findsNothing);
+        }
+
+        await openCustom();
+        await tester.tap(find.text(l10n.statsPageCustomRangeEnd));
+        await tester.pumpAndSettle();
+        await _pickCalendarDate(tester, visibleMonth: today, target: yesterday);
+        expect(find.text(iso(yesterday)), findsOneWidget);
+
+        await tester.tap(find.text(l10n.statsPageCustomRangeStart));
+        await tester.pumpAndSettle();
+        await _pickCalendarDate(
+          tester,
+          visibleMonth: initialStart,
+          target: today,
+        );
+        expect(find.text(iso(today)), findsNWidgets(2));
+        await tester.tap(find.text(l10n.statsPageCustomRangeApply));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(
+          tester.widget<StatsSegmented<StatsDateRangePreset>>(ranges).selected,
+          StatsDateRangePreset.custom,
+        );
+        expect(
+          tester.widget<StatsHeatmap>(find.byType(StatsHeatmap)).selectedDay,
+          today,
+        );
+
+        await openCustom();
+        await tester.tap(find.text(l10n.statsPageCustomRangeEnd));
+        await tester.pumpAndSettle();
+        await _pickCalendarDate(tester, visibleMonth: today, target: yesterday);
+        expect(find.text(iso(yesterday)), findsNWidgets(2));
+        await tester.tap(find.text(l10n.statsPageCustomRangeCancel));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(
+          tester.widget<StatsSegmented<StatsDateRangePreset>>(ranges).selected,
+          StatsDateRangePreset.custom,
+        );
+        expect(
+          tester.widget<StatsHeatmap>(find.byType(StatsHeatmap)).selectedDay,
+          today,
+        );
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
   testWidgets('a model priced partway through shows its cost and the gap', (
     tester,
   ) async {
@@ -344,12 +465,8 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.text('rank-model-6'), findsOneWidget);
-      // A phone opens a page; a wide screen keeps the statistics behind a
-      // dialog.
-      expect(
-        find.byKey(const ValueKey('stats-cost-total')),
-        width < 560 ? findsNothing : findsOneWidget,
-      );
+      // Rankings use the same full-page route on phones and wide screens.
+      expect(find.byKey(const ValueKey('stats-cost-total')), findsNothing);
     });
   }
 

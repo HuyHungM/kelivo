@@ -11,12 +11,13 @@ import 'package:Kelivo/core/providers/mcp_provider.dart';
 import 'package:Kelivo/core/providers/quick_phrase_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/providers/world_book_provider.dart';
-import 'package:Kelivo/desktop/tools_popover.dart';
+import 'package:Kelivo/features/chat/widgets/chat_tools_sheet.dart';
 import 'package:Kelivo/features/home/services/local_tools_service.dart';
 import 'package:Kelivo/features/home/widgets/chat_input_bar.dart';
 import 'package:Kelivo/features/home/widgets/chat_input_section.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/core/database/business_preferences.dart';
+import 'package:Kelivo/shared/widgets/custom_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -75,7 +76,7 @@ void main() {
     String? providerKey = 'SomeProvider',
     String? modelId = 'no-tools-model',
     bool supportsTools = false,
-    bool desktopTools = false,
+    bool includeTools = false,
     double composerWidth = 800,
     VoidCallback? openBrowser,
     VoidCallback? configureReasoning,
@@ -109,8 +110,8 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          theme: desktopTools
-              ? ThemeData(platform: TargetPlatform.macOS)
+          theme: includeTools
+              ? ThemeData(platform: TargetPlatform.android)
               : null,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -126,27 +127,21 @@ void main() {
                   inputFocus: FocusNode(),
                   inputController: TextEditingController(),
                   mediaController: ChatInputBarController(),
-                  isTablet: desktopTools,
                   isLoading: false,
                   isToolModel: (_, _) => supportsTools,
                   isReasoningModel: (_, _) => supportsReasoning,
                   isReasoningEnabled: (request) =>
                       request.level != ReasoningLevel.off,
                   onConfigureReasoning: configureReasoning,
-                  onOpenBrowser: desktopTools ? openBrowser ?? () {} : null,
-                  onOpenTools: desktopTools
-                      ? () => showDesktopToolsPopover(
+                  onOpenBrowser: openBrowser ?? (includeTools ? () {} : null),
+                  onOpenTools: includeTools
+                      ? () => showChatToolsSheet(
                           context,
-                          anchorKey: inputBarKey,
                           assistantId: assistants.currentAssistant!.id,
-                          supportsModelTools:
-                              providerKey != null &&
-                              modelId != null &&
-                              supportsTools,
                         )
                       : null,
                 );
-                return desktopTools
+                return includeTools || openBrowser != null
                     ? Align(
                         alignment: Alignment.bottomCenter,
                         child: SizedBox(width: composerWidth, child: section),
@@ -187,7 +182,6 @@ void main() {
         await settings.setProviderConfig(config.id, config);
       });
       addTearDown(settings.dispose);
-      final key = GlobalKey();
       var opens = 0;
       await pumpComposer(
         tester,
@@ -196,14 +190,16 @@ void main() {
         isConversationOverride: true,
         providerKey: config.id,
         modelId: config.models.single,
-        desktopTools: true,
-        reasoningButtonKey: key,
+        includeTools: true,
         configureReasoning: () => opens++,
       );
-      expect(find.byTooltip('Response speed'), findsOneWidget);
-      await tester.tap(find.byKey(key));
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Response speed'));
+      await tester.pumpAndSettle();
       expect(opens, 1);
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   for (final scenario in [
@@ -232,7 +228,7 @@ void main() {
             assistants: assistants,
             isConversationOverride: false,
             supportsReasoning: true,
-            desktopTools: true,
+            includeTools: true,
             composerWidth: width,
             reasoningButtonKey: key,
           );
@@ -243,9 +239,10 @@ void main() {
           expect(box.size.height, lessThan(60));
         }
       },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
-    testWidgets('desktop browser entry stays available with ${scenario.name}', (
+    testWidgets('Android browser entry stays available with ${scenario.name}', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(1000, 800);
@@ -263,31 +260,35 @@ void main() {
         providerKey: scenario.providerKey,
         modelId: scenario.modelId,
         supportsTools: scenario.supportsTools,
-        desktopTools: true,
+        includeTools: true,
       );
       final bar = tester.widget<ChatInputBar>(find.byType(ChatInputBar));
       expect(bar.showToolsButton, scenario.supportsTools);
       expect(bar.toolsActive, scenario.supportsTools);
       expect(bar.onOpenBrowser, isNotNull);
-      expect(find.byTooltip('Open browser'), findsOneWidget);
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open browser'), findsOneWidget);
       if (scenario.supportsTools) {
-        await tester.tap(find.byTooltip('Tools'));
+        await tester.tap(find.text('Tools'));
         await tester.pumpAndSettle();
         expect(find.text('Open browser'), findsNothing);
         expect(find.text('Local Tools'), findsOneWidget);
+        await tester.tap(find.text('Local Tools'));
+        await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text('Browser control'),
           200,
           scrollable: find
               .descendant(
-                of: find.byType(ListView).last,
+                of: find.byType(ChatToolsSheet),
                 matching: find.byType(Scrollable),
               )
               .first,
         );
         expect(find.text('Browser control'), findsOneWidget);
       } else {
-        expect(find.byTooltip('Tools'), findsNothing);
+        expect(find.text('Tools'), findsNothing);
       }
       expect(assistants.currentAssistant!.localToolIds, [
         LocalToolNames.browser,
@@ -295,36 +296,34 @@ void main() {
       expect(assistants.currentAssistant!.mcpServerIds, ['server-1']);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 
-  testWidgets(
-    'narrow desktop moves browser action into More without model tools',
-    (tester) async {
-      tester.view.physicalSize = const Size(1000, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      var opened = false;
-      final assistants = await loadAssistantWithMcp(tester);
-      await pumpComposer(
-        tester,
-        assistants: assistants,
-        isConversationOverride: true,
-        desktopTools: true,
-        composerWidth: 220,
-        openBrowser: () => opened = true,
-      );
-      expect(find.byTooltip('Tools'), findsNothing);
-      await tester.tap(find.byTooltip('Add'));
-      await tester.pumpAndSettle();
-      expect(find.text('Open browser'), findsOneWidget);
-      await tester.tap(find.text('Open browser'));
-      await tester.pumpAndSettle();
-      expect(opened, isTrue);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('narrow Android composer opens the browser without model tools', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var opened = false;
+    final assistants = await loadAssistantWithMcp(tester);
+    await pumpComposer(
+      tester,
+      assistants: assistants,
+      isConversationOverride: true,
+      composerWidth: 220,
+      openBrowser: () => opened = true,
+    );
+    expect(find.byTooltip('Tools'), findsNothing);
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open browser'), findsOneWidget);
+    await tester.tap(find.text('Open browser'));
+    await tester.pumpAndSettle();
+    expect(opened, isTrue);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('a conversation-pinned model leaves the assistant alone', (
     tester,
@@ -402,9 +401,21 @@ void main() {
     );
     ChatInputBar bar() =>
         tester.widget<ChatInputBar>(find.byType(ChatInputBar));
+    Future<void> openMore() async {
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> closeMore() async {
+      await tester.tap(find.byKey(CustomBottomSheet.closeButtonKey));
+      await tester.pumpAndSettle();
+    }
+
+    await openMore();
     expect(bar().reasoning!.level, ReasoningLevel.high);
-    expect(find.text('high'), findsOneWidget);
-    expect(find.text('max'), findsNothing);
+    expect(find.text('Reasoning Strength · high'), findsOneWidget);
+    expect(find.text('Reasoning Strength · max'), findsNothing);
+    await closeMore();
 
     await tester.runAsync(
       () => assistants.updateAssistant(
@@ -412,9 +423,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await openMore();
     expect(bar().reasoning!.level, ReasoningLevel.low);
     expect(bar().reasoningActive, isTrue);
-    expect(find.text('low'), findsOneWidget);
+    expect(find.text('Reasoning Strength · low'), findsOneWidget);
+    await closeMore();
 
     await tester.runAsync(
       () => settings.setProviderConfig('SomeProvider', config(true)),
@@ -483,18 +496,19 @@ void main() {
       tester.widget<ChatInputBar>(find.byType(ChatInputBar)).toolsActive,
       isTrue,
     );
-    expect(
-      find.byKey(const ValueKey('chat-tools-connection-issue')),
-      findsOneWidget,
-    );
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tools · Connection failed'), findsOneWidget);
+    await tester.tap(find.byKey(CustomBottomSheet.closeButtonKey));
+    await tester.pumpAndSettle();
     expect(assistants.getById('assistant-1')!.mcpServerIds, ['server-1']);
     mcp.statuses['server-1'] = McpStatus.connected;
     mcp.notifyListeners();
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('chat-tools-connection-issue')),
-      findsNothing,
-    );
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tools · Connection failed'), findsNothing);
+    expect(find.text('Tools'), findsOneWidget);
     expect(assistants.getById('assistant-1')!.mcpServerIds, ['server-1']);
   });
 
@@ -536,7 +550,6 @@ void main() {
               inputFocus: FocusNode(),
               inputController: TextEditingController(),
               mediaController: ChatInputBarController(),
-              isTablet: true,
               isLoading: false,
               isToolModel: (_, _) => false,
               isReasoningModel: (_, _) => false,

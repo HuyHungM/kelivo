@@ -9,12 +9,15 @@ class CustomRequestMerger {
     Map<String, String> providerAutomatic = const <String, String>{},
     Map<String, String> provider = const <String, String>{},
     Map<String, String> model = const <String, String>{},
+    String? protectedSessionHeader,
   }) {
     final protected = <String, String>{};
     final ordinaryAssistant = <String, String>{};
     if (assistant != null) {
       for (final entry in assistant.entries) {
-        if (_protectedAssistantHeaders.contains(entry.key.toLowerCase())) {
+        final name = entry.key.toLowerCase();
+        if (_protectedAssistantHeaders.contains(name) ||
+            name == protectedSessionHeader) {
           protected[entry.key] = entry.value;
         } else {
           ordinaryAssistant[entry.key] = entry.value;

@@ -6,8 +6,6 @@ import 'package:archive/archive_io.dart';
 
 import 'package:path/path.dart' as p;
 
-import '../../../utils/app_directories.dart';
-
 /// Finds retained data without moving, opening or deleting any candidate.
 /// Restrict traversal to data roots, snapshot folders and app-local trash.
 /// Trash is evidence for an explicit recovery choice, never an automatic restore.
@@ -42,14 +40,9 @@ abstract final class RecoveryFileDiscovery {
     Directory root, {
     List<Directory> additionalRoots = const [],
   }) async {
-    final legacy = await AppDirectories.documentsDirectoryFor(root);
     final paths = <String>{};
     final result = <Directory>[];
-    for (final directory in [
-      root,
-      if (legacy != null) legacy,
-      ...additionalRoots,
-    ]) {
+    for (final directory in [root, ...additionalRoots]) {
       if (!paths.add(p.normalize(directory.absolute.path))) continue;
       final type = await FileSystemEntity.type(
         directory.path,

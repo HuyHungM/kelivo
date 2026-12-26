@@ -1,6 +1,5 @@
 import 'package:Kelivo/features/chat/utils/prompt_injection_selection.dart';
 import 'package:Kelivo/features/home/widgets/world_book_sheet.dart';
-import 'package:Kelivo/desktop/world_book_popover.dart';
 import 'package:Kelivo/features/home/services/message_generation_service.dart';
 import 'package:Kelivo/features/home/services/context_usage_service.dart';
 import 'package:Kelivo/features/home/controllers/generation_controller.dart';
@@ -626,10 +625,14 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
-    testWidgets('chat picker can move a book to a group desktop=$desktop', (
+  for (final wide in [false, true]) {
+    testWidgets('chat picker can move a book to a group wide=$wide', (
       tester,
     ) async {
+      tester.view.physicalSize = Size(wide ? 1280 : 390, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       late String group;
       late String present;
       await tester.runAsync(() async {
@@ -645,28 +648,13 @@ void main() {
           ).applyTo(extras),
         );
       });
-      final anchor = GlobalKey();
       await mount(
         tester,
-        child: desktop
-            ? Align(
-                alignment: Alignment.bottomCenter,
-                child: SizedBox(key: anchor, width: 480, height: 48),
-              )
-            : const WorldBookSheet(
-                assistantId: 'assistant',
-                conversationId: 'one',
-              ),
-      );
-      if (desktop) {
-        await showDesktopWorldBookPopover(
-          context,
-          anchorKey: anchor,
-          books: books.books,
+        child: const WorldBookSheet(
           assistantId: 'assistant',
           conversationId: 'one',
-        );
-      }
+        ),
+      );
       await tester.pumpAndSettle();
       final l10n = AppLocalizations.of(context)!;
       await tester.tap(find.text(l10n.worldBookGroupUngrouped));
@@ -807,7 +795,7 @@ void main() {
     );
   }
 
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+  for (final platform in [TargetPlatform.android]) {
     testWidgets(
       '${platform.name} conversation prompt editor saves and clears only its own conversation',
       (tester) async {
@@ -827,10 +815,6 @@ void main() {
           find.byKey(const ValueKey('conversation-system-prompt-button')),
         );
         await tester.pumpAndSettle();
-        expect(
-          find.byType(Dialog),
-          platform == TargetPlatform.macOS ? findsOneWidget : findsNothing,
-        );
         await tester.enterText(
           find.byType(TextField),
           'Only this conversation',

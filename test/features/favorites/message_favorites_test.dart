@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -17,8 +16,7 @@ import 'package:Kelivo/core/models/conversation.dart';
 import 'package:Kelivo/core/models/message_part.dart';
 import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/providers/message_favorites_provider.dart';
-import 'package:Kelivo/desktop/hotkeys/chat_action_bus.dart';
-import 'package:Kelivo/desktop/message_favorites_dialog.dart';
+import 'package:Kelivo/features/home/services/chat_action_bus.dart';
 import 'package:Kelivo/features/chat/widgets/message_more_sheet.dart';
 import 'package:Kelivo/features/favorites/message_favorite_actions.dart';
 import 'package:Kelivo/features/favorites/pages/message_favorites_page.dart';
@@ -28,6 +26,7 @@ import 'package:Kelivo/shared/widgets/snackbar.dart';
 import 'package:Kelivo/utils/safe_resize_image.dart';
 
 import '../../support/business_test_harness.dart';
+import '../../support/pending_images.dart';
 
 final _day = DateTime(2026, 11, 28, 9);
 const _onePixelPng =
@@ -230,7 +229,6 @@ List<String> _titles(WidgetTester tester) {
 
 void main() {
   final mobile = TargetPlatformVariant.only(TargetPlatform.android);
-  final desktop = TargetPlatformVariant.only(TargetPlatform.macOS);
 
   testWidgets('the page lists starred replies and returns to the one chosen', (
     tester,
@@ -316,6 +314,7 @@ void main() {
     // Decoded at the size it is shown, not at the size of the picture.
     final pixels = (57 * tester.view.devicePixelRatio).round();
     expect((provider.width, provider.height), (pixels, pixels));
+    await drainPendingImages(tester);
   }, variant: mobile);
 
   testWidgets('a delayed next page preserves a completed removal', (
@@ -365,19 +364,24 @@ void main() {
     expect(find.textContaining('choose Favorite'), findsOneWidget);
   }, variant: mobile);
 
-  testWidgets('the desktop panel is driven from the keyboard', (tester) async {
+  testWidgets('the mobile page retains favorite navigation at wide width', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final fixture = await _Fixture.open(tester);
-    MessageFavorite? chosen;
+    final opened = <ChatNavigationAction>[];
+    final navigation = ChatActionBus.instance.navigationStream.listen(
+      opened.add,
+    );
+    addTearDown(navigation.cancel);
     await tester.pumpWidget(
       fixture.app(
         Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () async =>
-                  chosen = await showMessageFavoritesDialog(context),
+              onPressed: () => openMessageFavorites(context),
               child: const Text('open'),
             ),
           ),
@@ -386,29 +390,12 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await fixture.settle(tester);
-    expect(find.text('3 replies'), findsOneWidget);
-    expect(find.text('Open in chat'), findsOneWidget);
-
-    // The first row is selected; Backspace removes its star and the
-    // selection lands on the row that took its place.
-    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.tap(find.text('What is an eigenvector?'));
     await fixture.settle(tester);
-    expect(_titles(tester), [
-      'Postgres with pgvector',
-      'What is an eigenvector?',
-    ]);
-    expect(find.text('2 replies'), findsOneWidget);
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await fixture.settle(tester);
-    expect(chosen?.messageId, 'a1b');
-    expect(find.text('Open in chat'), findsNothing);
-    // The toast for the removed star outlives the panel.
-    await tester.pump(const Duration(seconds: 6));
-    await tester.pumpAndSettle();
-  }, variant: desktop);
+    expect(find.byType(MessageFavoritesPage), findsNothing);
+    final target = opened.single as OpenConversationMessage;
+    expect((target.conversationId, target.messageId), ('a', 'a1b'));
+  }, variant: mobile);
 
   testWidgets('a reply shows its star only while it is starred', (
     tester,

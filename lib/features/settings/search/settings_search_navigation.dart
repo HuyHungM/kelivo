@@ -80,8 +80,9 @@ Future<void> openMobileSettingsSearchResult(
     SettingsSearchDestination.logs => const LogViewerPage(),
     SettingsSearchDestination.about => const AboutPage(),
     SettingsSearchDestination.sponsor => const SponsorPage(),
-    SettingsSearchDestination.colorMode || SettingsSearchDestination.hotkeys =>
-      throw StateError('This destination is handled by its settings host.'),
+    SettingsSearchDestination.colorMode => throw StateError(
+      'This destination is handled by its settings host.',
+    ),
   };
   await Navigator.of(context).push<void>(
     MaterialPageRoute(

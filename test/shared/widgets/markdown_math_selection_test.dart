@@ -5,7 +5,6 @@ import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/markdown/markdown_with_code_highlight.dart';
 import 'package:markstream/markstream.dart' show SelectableSpanAdapter;
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
@@ -181,7 +180,7 @@ void main() {
         expect(selected, source, reason: 'reverse=$reverse');
       }
       expect(tester.takeException(), isNull);
-    }, variant: TargetPlatformVariant.desktop());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 
   testWidgets('copy shortcut includes selected formula source', (tester) async {
@@ -210,15 +209,13 @@ void main() {
       _edge(paragraph, 0, trailing: false),
       _edge(paragraph, paragraph.text.toPlainText().length - 1, trailing: true),
     );
-    final modifier = defaultTargetPlatform == TargetPlatform.macOS
-        ? LogicalKeyboardKey.metaLeft
-        : LogicalKeyboardKey.controlLeft;
+    const modifier = LogicalKeyboardKey.controlLeft;
     await tester.sendKeyDownEvent(modifier);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
     await tester.sendKeyUpEvent(modifier);
     await tester.pumpAndSettle();
     expect(copied, r'Before $a+b$ After');
-  }, variant: TargetPlatformVariant.desktop());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('block formula joins the surrounding text as LaTeX', (
     tester,
@@ -243,7 +240,7 @@ void main() {
       await _drag(tester, reverse ? end : start, reverse ? start : end);
       expect(selected, source, reason: 'reverse=$reverse');
     }
-  }, variant: TargetPlatformVariant.desktop());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('touch selection can extend across an inline formula', (
     tester,

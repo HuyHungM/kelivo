@@ -1,3 +1,4 @@
+import 'package:Kelivo/shared/widgets/form_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -30,8 +31,8 @@ class TextAttachmentLimitRow extends StatelessWidget {
         detailText: '$limit',
         focusable: true,
         onTap: () async {
-          final result = await showDialog<String>(
-            context: context,
+          final result = await showFormSheet<String>(
+            context,
             builder: (context) => TextInputDialog(
               title: l.textAttachmentReadLimitTitle,
               initialValue: '$limit',

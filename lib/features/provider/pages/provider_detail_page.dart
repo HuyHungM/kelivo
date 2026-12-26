@@ -51,10 +51,10 @@ import '../widgets/provider_base_url_field.dart';
 import '../widgets/provider_group_picker_sheet.dart';
 import '../widgets/provider_icon_picker.dart';
 import '../widgets/provider_input_row.dart';
-import '../widgets/provider_sponsor_card.dart';
 import '../widgets/provider_test_details.dart';
 import '../widgets/share_provider_sheet.dart';
 import 'multi_key_manager_page.dart';
+import 'oauth_provider_detail_page.dart';
 import 'provider_balance_page.dart';
 import 'provider_more_page.dart';
 
@@ -64,6 +64,23 @@ part 'provider_detail_controls.dart';
 enum _TestState { idle, loading, success, error, stale }
 
 class ProviderDetailPage extends StatefulWidget {
+  static Widget forProvider(
+    BuildContext context, {
+    required String keyName,
+    required String displayName,
+    int initialTabIndex = 0,
+  }) {
+    final config = context.read<SettingsProvider>().getProviderConfig(keyName);
+    if (config.isOAuth || config.hasAuthConflict) {
+      return OAuthProviderDetailPage(providerId: keyName);
+    }
+    return ProviderDetailPage(
+      keyName: keyName,
+      displayName: displayName,
+      initialTabIndex: initialTabIndex,
+    );
+  }
+
   const ProviderDetailPage({
     super.key,
     required this.keyName,
@@ -491,7 +508,7 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
   }
 
   Future<void> _editProviderAvatar(BuildContext context) async {
-    final source = await showProviderAvatarSourceMenu(context, desktop: false);
+    final source = await showProviderAvatarSourceMenu(context);
     if (source == null || !context.mounted) return;
     final settings = context.read<SettingsProvider>();
     switch (source) {
@@ -605,7 +622,6 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
     final avatar = await showAvatarInputDialog(
       context,
       type: AvatarType.lobehub,
-      desktop: false,
       initial: settings.getProviderConfig(widget.keyName).avatar,
       keyPrefix: 'provider-lobehub-icon',
     );
@@ -636,7 +652,7 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
         ? _l.providerGroupsOther
         : (settings.groupById(gid)?.name ?? _l.providerGroupsOther);
     final key = widget.keyName.toLowerCase();
-    final fixed = key == 'kelivoin';
+    final fixed = false;
     final vertex = _kind == ProviderKind.google && _vertexAI;
     final config = _cfg.copyWith(
       providerType: _kind,
@@ -653,7 +669,6 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ProviderSponsorCard(providerKey: widget.keyName, inline: true),
           _Card([
             _identity(fixed),
             _ValueRow(
@@ -906,20 +921,6 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
               ),
             ]),
           ],
-          if (key == 'siliconflow')
-            Padding(
-              padding: const EdgeInsets.only(top: 26),
-              child: Opacity(
-                opacity: .9,
-                child: Image.asset(
-                  Theme.of(context).brightness == Brightness.dark
-                      ? 'assets/icons/Powered-by-dark.png'
-                      : 'assets/icons/Powered-by-light.png',
-                  height: 40,
-                  fit: BoxFit.contain,
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -2333,7 +2334,7 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
       defaultName: widget.displayName,
     );
     if (cfg.isFal) {
-      await showFalModelPicker(context, cfg, desktop: false);
+      await showFalModelPicker(context, cfg);
       return;
     }
     await showModelFetchSheet(

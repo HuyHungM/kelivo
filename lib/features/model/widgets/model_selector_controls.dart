@@ -157,73 +157,6 @@ class _MobilePickerSheet extends StatelessWidget {
   }
 }
 
-class _DesktopPickerPanel extends StatelessWidget {
-  const _DesktopPickerPanel({
-    required this.toolbar,
-    required this.list,
-    required this.grouped,
-  });
-  final bool grouped;
-  final Widget toolbar, list;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Container(
-          width: 600,
-          height: 548,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: context._dark ? .62 : .20,
-                ),
-                blurRadius: context._dark ? 80 : 72,
-                offset: Offset(0, context._dark ? 28 : 24),
-              ),
-              if (!context._dark)
-                const BoxShadow(
-                  color: Color(0x0F000000),
-                  blurRadius: 8,
-                  offset: Offset(0, 2),
-                ),
-            ],
-          ),
-          child: Material(
-            color: context._panelSurface,
-            textStyle: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(letterSpacing: 0),
-            borderRadius: BorderRadius.circular(18),
-            clipBehavior: Clip.antiAlias,
-            child: LayoutBuilder(
-              builder: (context, bounds) => Column(
-                children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: bounds.maxHeight * .65,
-                    ),
-                    child: SingleChildScrollView(
-                      primary: false,
-                      child: toolbar,
-                    ),
-                  ),
-                  Expanded(child: list),
-                  if (bounds.maxHeight >= 180)
-                    _KeyboardFooter(grouped: grouped),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _ModelSelectionBar extends StatelessWidget {
   const _ModelSelectionBar({
     required this.title,
@@ -240,12 +173,7 @@ class _ModelSelectionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        PlatformUtils.isDesktopTarget ? 4 : 0,
-        12,
-        0,
-      ),
+      padding: EdgeInsets.fromLTRB(16, 0, 12, 0),
       child: CreationLabeledActions(
         label: Row(
           children: [
@@ -294,7 +222,6 @@ class _ModelSelectionBar extends StatelessWidget {
 
 class _PickerToolbar extends StatelessWidget {
   const _PickerToolbar({
-    required this.desktop,
     required this.search,
     required this.focus,
     required this.filter,
@@ -307,7 +234,7 @@ class _PickerToolbar extends StatelessWidget {
     required this.onFold,
     required this.grouped,
   });
-  final bool desktop, grouped, allFolded;
+  final bool grouped, allFolded;
   final TextEditingController search;
   final FocusNode focus;
   final _ModelFilter filter;
@@ -322,15 +249,10 @@ class _PickerToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
-    final radius = desktop ? 10.0 : 12.0;
-    final side = desktop ? 36.0 : 40.0;
+    final radius = 12.0;
+    final side = 40.0;
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        12,
-        desktop && checked == null ? 12 : 0,
-        12,
-        desktop ? 6 : 4,
-      ),
+      padding: EdgeInsets.fromLTRB(12, 0, 12, 4),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -342,10 +264,7 @@ class _PickerToolbar extends StatelessWidget {
                   builder: (context, _) => AnimatedContainer(
                     duration: const Duration(milliseconds: 160),
                     height: side,
-                    padding: EdgeInsetsDirectional.only(
-                      start: desktop ? 10 : 12,
-                      end: desktop ? 6 : 4,
-                    ),
+                    padding: EdgeInsetsDirectional.only(start: 12, end: 4),
                     decoration: BoxDecoration(
                       color: focus.hasFocus
                           ? context._strongFill
@@ -354,22 +273,16 @@ class _PickerToolbar extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        Icon(
-                          Lucide.Search,
-                          size: desktop ? 15 : 16,
-                          color: context._faint,
-                        ),
+                        Icon(Lucide.Search, size: 16, color: context._faint),
                         const SizedBox(width: 8),
                         Expanded(
                           child: PlainTextInput(
                             controller: search,
                             focusNode: focus,
-                            autofocus: desktop,
+                            autofocus: false,
                             singleLinePlaceholder: true,
-                            placeholder: desktop
-                                ? l10n.modelSelectSheetDesktopSearchHint
-                                : l10n.modelSelectSheetSearchHint,
-                            style: TextStyle(fontSize: desktop ? 13 : 14),
+                            placeholder: l10n.modelSelectSheetSearchHint,
+                            style: TextStyle(fontSize: 14),
                             onChanged: onSearch,
                             textInputAction: TextInputAction.search,
                           ),
@@ -378,7 +291,7 @@ class _PickerToolbar extends StatelessWidget {
                           IosIconButton(
                             icon: Lucide.X,
                             size: 15,
-                            minSize: desktop ? 28 : 40,
+                            minSize: 40,
                             padding: EdgeInsets.zero,
                             color: context._faint,
                             tooltip: MaterialLocalizations.of(
@@ -402,7 +315,7 @@ class _PickerToolbar extends StatelessWidget {
                     icon: allFolded
                         ? Lucide.ChevronsUpDown
                         : Lucide.ChevronsDownUp,
-                    size: desktop ? 16 : 17,
+                    size: 17,
                     minSize: side,
                     borderRadius: radius,
                     color: allFolded ? cs.primary : context._muted,
@@ -416,13 +329,13 @@ class _PickerToolbar extends StatelessWidget {
               ],
             ],
           ),
-          SizedBox(height: desktop ? 8 : 6),
+          SizedBox(height: 6),
           SizedBox(
             width: double.infinity,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
-                spacing: desktop ? 6 : 5,
+                spacing: 5,
                 children: [
                   for (final cap in _ModelFilter.values)
                     if (cap == _ModelFilter.selected) ...[
@@ -430,7 +343,6 @@ class _PickerToolbar extends StatelessWidget {
                         ValueListenableBuilder(
                           valueListenable: selection,
                           builder: (_, models, _) => _FilterChip(
-                            desktop: desktop,
                             filter: cap,
                             selected: filter == cap,
                             count: '${models.length}/${selection.limit}',
@@ -441,7 +353,6 @@ class _PickerToolbar extends StatelessWidget {
                         ),
                     ] else
                       _FilterChip(
-                        desktop: desktop,
                         filter: cap,
                         selected: filter == cap,
                         count: '${counts[cap]!}',
@@ -459,13 +370,12 @@ class _PickerToolbar extends StatelessWidget {
 
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
-    required this.desktop,
     required this.filter,
     required this.selected,
     required this.count,
     required this.onTap,
   });
-  final bool desktop, selected;
+  final bool selected;
   final _ModelFilter filter;
   final String count;
   final VoidCallback? onTap;
@@ -501,19 +411,19 @@ class _FilterChip extends StatelessWidget {
         haptics: false,
         onTap: onTap,
         baseColor: Colors.transparent,
-        borderRadius: BorderRadius.circular(desktop ? 7 : 8),
+        borderRadius: BorderRadius.circular(8),
         child: Padding(
-          padding: EdgeInsets.symmetric(vertical: desktop ? 0 : 6),
+          padding: EdgeInsets.symmetric(vertical: 6),
           child: Container(
-            height: desktop ? 26 : 28,
-            padding: EdgeInsets.symmetric(horizontal: desktop ? 10 : 8),
+            height: 28,
+            padding: EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               color: selected ? context._softAccent : null,
-              borderRadius: BorderRadius.circular(desktop ? 7 : 8),
+              borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
-              spacing: desktop ? 5 : 4,
+              spacing: 4,
               children: [
                 if (glyph != null) glyph,
                 Text(
@@ -529,56 +439,11 @@ class _FilterChip extends StatelessWidget {
                 Text(
                   count,
                   style: TextStyle(
-                    fontSize: desktop ? 12 : 11,
+                    fontSize: 11,
                     color: color.withValues(alpha: color.a * .7),
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _KeyboardFooter extends StatelessWidget {
-  const _KeyboardFooter({required this.grouped});
-  final bool grouped;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return SizedBox(
-      height: 38,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                KeyboardShortcutHint(const [
-                  Lucide.ArrowUp,
-                  Lucide.ArrowDown,
-                ], l10n.modelSelectSheetKeyMove),
-                KeyboardShortcutHint(const [
-                  Lucide.CornerDownLeft,
-                ], l10n.conversationSearchKeySelect),
-                if (grouped)
-                  KeyboardShortcutHint(const [
-                    Lucide.ArrowLeft,
-                    Lucide.ArrowRight,
-                  ], l10n.modelSelectSheetKeyFold),
-                KeyboardShortcutHint([
-                  l10n.modelSelectSheetRightClick,
-                ], l10n.modelSelectSheetEditParameters),
-                KeyboardShortcutHint(const [
-                  'Esc',
-                ], l10n.conversationSearchKeyClose),
               ],
             ),
           ),

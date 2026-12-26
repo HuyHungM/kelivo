@@ -1,4 +1,4 @@
-import '../../../desktop/widgets/desktop_select_dropdown.dart';
+import 'package:Kelivo/shared/widgets/select_option.dart';
 import '../../../core/services/api/native_compaction_context.dart';
 import '../../../core/models/carried_original.dart';
 import '../../../core/models/provider_oauth.dart';
@@ -824,7 +824,7 @@ class _CompressContextOptionsDialogState
             if (!_native) CompressContextLimitMode.start,
             if (!_native) CompressContextLimitMode.recent,
           ])
-            DesktopSelectOption(value: mode, label: _rangeLabel(l, mode)),
+            SelectOption(value: mode, label: _rangeLabel(l, mode)),
         ],
         onSelected: _configLoaded && !_previewing && !_saving
             ? _selectRange

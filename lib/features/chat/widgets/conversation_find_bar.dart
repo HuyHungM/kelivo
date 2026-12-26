@@ -1,18 +1,12 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:provider/provider.dart';
-
-import '../../../core/providers/hotkey_provider.dart';
-import '../../../desktop/widgets/desktop_menu.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../theme/app_semantic_colors.dart';
 import '../../../theme/design_tokens.dart';
-import '../../../utils/platform_utils.dart';
 import '../../browser/widgets/browser_text_field.dart';
 import '../controllers/conversation_find_controller.dart';
 
@@ -28,41 +22,21 @@ class ConversationFindShortcut extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hotkeys = PlatformUtils.isDesktop
-        ? context.watch<HotkeyProvider?>()
-        : null;
-    final apple = PlatformUtils.isMacOS || PlatformUtils.isIOS;
-    final shortcut = hotkeys != null
-        ? hotkeys.shortcutFor(HotkeyProvider.conversationFindId)
-        : SingleActivator(
-            LogicalKeyboardKey.keyF,
-            meta: apple,
-            control: !apple,
-          );
-    final usesAltGraph =
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux;
+    final shortcut = SingleActivator(
+      LogicalKeyboardKey.keyF,
+      meta: false,
+      control: true,
+    );
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
-      onKeyEvent: shortcut == null
-          ? null
-          : (_, event) {
-              final keyboard = HardwareKeyboard.instance;
-              if (!shortcut.accepts(event, keyboard)) {
-                return KeyEventResult.ignored;
-              }
-              // AltGr can arrive as Ctrl plus Right Alt with a character to insert.
-              if (usesAltGraph &&
-                  shortcut.control &&
-                  shortcut.alt &&
-                  keyboard.isPhysicalKeyPressed(PhysicalKeyboardKey.altRight) &&
-                  event.character?.isNotEmpty == true) {
-                return KeyEventResult.ignored;
-              }
-              onOpen();
-              return KeyEventResult.handled;
-            },
+      onKeyEvent: (_, event) {
+        if (!shortcut.accepts(event, HardwareKeyboard.instance)) {
+          return KeyEventResult.ignored;
+        }
+        onOpen();
+        return KeyEventResult.handled;
+      },
       child: child,
     );
   }
@@ -294,46 +268,35 @@ class ConversationFindBar extends StatelessWidget {
       return Semantics(
         checked: checked,
         button: true,
-        child: compact
-            ? DesktopMenuRow(
-                label: label,
-                tooltip: hint,
-                leading: leading,
-                trailing: check,
-                onTap: toggle,
-              )
-            : IosCardPress(
-                haptics: false,
-                focusable: true,
-                onTap: toggle,
-                baseColor: Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Row(
-                      children: [
-                        leading,
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Tooltip(
-                            message: hint ?? '',
-                            child: Text(
-                              label,
-                              style: TextStyle(
-                                fontSize: 15,
-                                color: cs.onSurface,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (check != null) check,
-                      ],
+        child: IosCardPress(
+          haptics: false,
+          focusable: true,
+          onTap: toggle,
+          baseColor: Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  leading,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Tooltip(
+                      message: hint ?? '',
+                      child: Text(
+                        label,
+                        style: TextStyle(fontSize: 15, color: cs.onSurface),
+                      ),
                     ),
                   ),
-                ),
+                  if (check != null) check,
+                ],
               ),
+            ),
+          ),
+        ),
       );
     }
 
@@ -399,20 +362,15 @@ class ConversationFindBar extends StatelessWidget {
       menuChildren: [
         SizedBox(
           width: width,
-          child: compact
-              ? DesktopMenuSurface(child: items)
-              : DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: context.overlaySurface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: context.appColors.hairline),
-                    boxShadow: AppShadows.soft,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: items,
-                  ),
-                ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: context.overlaySurface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: context.appColors.hairline),
+              boxShadow: AppShadows.soft,
+            ),
+            child: Padding(padding: const EdgeInsets.all(4), child: items),
+          ),
         ),
       ],
       builder: (_, menu, _) => _button(

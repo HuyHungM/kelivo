@@ -9,7 +9,6 @@ import 'package:provider/provider.dart';
 
 import '../../../core/services/browser/browser_service.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../browser_tabs_route.dart';
 import '../models/browser_models.dart';
 import 'browser_glass.dart';
@@ -18,153 +17,6 @@ import 'browser_menu.dart';
 import 'browser_surface_controls.dart';
 import 'browser_progressive_edge.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
-
-class BrowserTabStrip extends StatelessWidget {
-  const BrowserTabStrip({
-    super.key,
-    required this.tabs,
-    required this.activeId,
-    required this.onSelect,
-    required this.onClose,
-    this.service,
-  });
-  final BrowserService? service;
-  final List<BrowserTab> tabs;
-  final String? activeId;
-  final ValueChanged<String> onSelect, onClose;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 44,
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final width = ((constraints.maxWidth - 16) / math.max(1, tabs.length))
-            .clamp(120.0, 220.0);
-        return SingleChildScrollView(
-          hitTestBehavior: HitTestBehavior.deferToChild,
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            children: [
-              for (final tab in tabs)
-                SizedBox(
-                  width: width,
-                  height: 32,
-                  child: _DesktopTab(
-                    key: ValueKey(tab.id),
-                    tab: tab,
-                    service: service,
-                    active: tab.id == activeId,
-                    onSelect: () => onSelect(tab.id),
-                    onClose: () => onClose(tab.id),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
-    ),
-  );
-}
-
-class _DesktopTab extends StatefulWidget {
-  const _DesktopTab({
-    super.key,
-    required this.tab,
-    required this.active,
-    required this.onSelect,
-    required this.onClose,
-    this.service,
-  });
-  final BrowserService? service;
-  final BrowserTab tab;
-  final bool active;
-  final VoidCallback onSelect, onClose;
-  @override
-  State<_DesktopTab> createState() => _DesktopTabState();
-}
-
-class _DesktopTabState extends State<_DesktopTab> {
-  bool _hovered = false;
-  bool _focused = false;
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context)!;
-    final colors = Theme.of(context).colorScheme;
-    final title = widget.tab.title.isEmpty ? l.browserNewTab : widget.tab.title;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.basic,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: BrowserSurfaceButton(
-          selected: widget.active,
-          semanticLabel: title,
-          onPressed: widget.onSelect,
-          onFocusChanged: (value) => setState(() => _focused = value),
-          radius: 1000,
-          child: DecoratedBox(
-            key: ValueKey('browserDesktopTab-${widget.tab.id}'),
-            decoration: BoxDecoration(
-              color: colors.onSurface.withValues(
-                alpha: widget.active ? .09 : .025,
-              ),
-              borderRadius: BorderRadius.circular(1000),
-              border: Border.all(
-                color: colors.onSurface.withValues(
-                  alpha: widget.active ? .09 : .035,
-                ),
-                width: .5,
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.only(left: 10, right: 2),
-              child: Row(
-                children: [
-                  BrowserFavicon(
-                    url: widget.tab.url,
-                    service: widget.service,
-                    size: 14,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ExcludeSemantics(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: widget.active
-                              ? AppFontWeights.medium
-                              : AppFontWeights.regular,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  SizedBox.square(
-                    dimension: 28,
-                    child: Offstage(
-                      offstage: !(widget.active || _hovered || _focused),
-                      child: BrowserSurfaceIconButton(
-                        label: l.browserCloseTab,
-                        icon: LucideIcons.x,
-                        iconSize: 14,
-                        size: 28,
-                        onPressed: widget.onClose,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class BrowserTabOverview extends StatefulWidget {
   const BrowserTabOverview({
@@ -237,12 +89,10 @@ class _BrowserTabOverviewState extends State<BrowserTabOverview> {
       ? widget.service.previewForTab(id)
       : widget.transition!.previewForTab(id);
 
-  EdgeInsets _scopePadding(bool desktop) => EdgeInsets.symmetric(
-    horizontal: desktop ? 12 : 16,
-    vertical: desktop ? 7 : 12,
-  );
+  EdgeInsets get _scopePadding =>
+      const EdgeInsets.symmetric(horizontal: 16, vertical: 12);
 
-  Widget _scopeLabel(BuildContext context, {required bool desktop}) {
+  Widget _scopeLabel(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final color = Theme.of(context).colorScheme.onSurface;
     return Row(
@@ -255,32 +105,30 @@ class _BrowserTabOverviewState extends State<BrowserTabOverview> {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: color,
-              fontSize: desktop ? 12 : 13,
+              fontSize: 13,
               height: 1.3,
-              fontWeight: desktop
-                  ? AppFontWeights.medium
-                  : AppFontWeights.semibold,
+              fontWeight: AppFontWeights.semibold,
             ),
           ),
         ),
-        SizedBox(width: desktop ? 4 : 6),
-        Icon(LucideIcons.chevronDown, size: desktop ? 12 : 14, color: color),
+        const SizedBox(width: 6),
+        Icon(LucideIcons.chevronDown, size: 14, color: color),
       ],
     );
   }
 
-  Widget _scopeSelector(BuildContext context, {required bool desktop}) {
+  Widget _scopeSelector(BuildContext context) {
     return BrowserTextButton(
       key: _scopeButtonKey,
       filled: true,
-      padding: _scopePadding(desktop),
+      padding: _scopePadding,
       // Keep its prepared material and layout; the menu owns the visible lens
       // from its first motion frame until it returns to this exact rectangle.
       opacity: _scopeMenuTransitionStarted ? 0 : 1,
-      onPressed: () => _chooseScope(context, desktop: desktop),
+      onPressed: () => _chooseScope(context),
       child: KeyedSubtree(
         key: const ValueKey('browserTabScope'),
-        child: _scopeLabel(context, desktop: desktop),
+        child: _scopeLabel(context),
       ),
     );
   }
@@ -291,10 +139,7 @@ class _BrowserTabOverviewState extends State<BrowserTabOverview> {
     return box.localToGlobal(Offset.zero) & box.size;
   }
 
-  Future<void> _chooseScope(
-    BuildContext context, {
-    required bool desktop,
-  }) async {
+  Future<void> _chooseScope(BuildContext context) async {
     if (_scopeMenuOpen) return;
     final anchor = _scopeAnchor();
     if (anchor == null) return;
@@ -305,16 +150,15 @@ class _BrowserTabOverviewState extends State<BrowserTabOverview> {
       value = await showBrowserMenu<bool>(
         context,
         title: l.browserTabs,
-        desktop: desktop,
         anchorRect: anchor,
         resolveAnchor: _scopeAnchor,
         sourceContent: Padding(
           key: const ValueKey('browserTabScopeSource'),
-          padding: _scopePadding(desktop),
-          child: _scopeLabel(context, desktop: desktop),
+          padding: _scopePadding,
+          child: _scopeLabel(context),
         ),
         onTransitionStart: () {
-          if (mounted && !desktop && _scopeMenuOpen) {
+          if (mounted && _scopeMenuOpen) {
             setState(() => _scopeMenuTransitionStarted = true);
           }
         },
@@ -353,14 +197,6 @@ class _BrowserTabOverviewState extends State<BrowserTabOverview> {
 
   Widget _buildOverview(BuildContext context) {
     final l = AppLocalizations.of(context)!;
-    final desktop =
-        ResponsiveHelper.isDesktop(context) ||
-        switch (Theme.of(context).platform) {
-          TargetPlatform.macOS ||
-          TargetPlatform.windows ||
-          TargetPlatform.linux => true,
-          _ => false,
-        };
     return ListenableProvider<BrowserService>.value(
       value: widget.service,
       child: Selector<BrowserService, List<Object?>>(
@@ -400,15 +236,13 @@ class _BrowserTabOverviewState extends State<BrowserTabOverview> {
               if (group.key != widget.conversationId) group,
           ];
           final grouped = _showAll && widget.conversationId != null;
-          final showNewCard = desktop && (_query.isEmpty || tabs.isEmpty);
           return LayoutBuilder(
             builder: (context, constraints) {
-              final columns = desktop
-                  ? (constraints.maxWidth / 330).floor().clamp(1, 4)
-                  : (constraints.maxWidth >= 300 &&
-                            MediaQuery.textScalerOf(context).scale(14) <= 28
-                        ? 2
-                        : 1);
+              final columns =
+                  constraints.maxWidth >= 300 &&
+                      MediaQuery.textScalerOf(context).scale(14) <= 28
+                  ? 2
+                  : 1;
               const gap = 18.0;
               const inset = 20.0;
               final cardWidth =
@@ -416,7 +250,7 @@ class _BrowserTabOverviewState extends State<BrowserTabOverview> {
                   columns;
               final labelHeight =
                   MediaQuery.textScalerOf(context).scale(14) * 1.3 + 18;
-              final previewHeight = cardWidth * (desktop ? .62 : 1.4);
+              final previewHeight = cardWidth * 1.4;
               final safe = MediaQuery.paddingOf(context);
               final fieldHeight = _searchExpanded
                   ? (MediaQuery.textScalerOf(context).scale(16) * 1.3 + 28)
@@ -494,7 +328,6 @@ class _BrowserTabOverviewState extends State<BrowserTabOverview> {
               Widget card(BrowserTab tab) => _TabCard(
                 key: ValueKey('browserTabCard-${tab.id}'),
                 tab: tab,
-                desktop: desktop,
                 active: tab.id == widget.service.activeTabId,
                 service: widget.service,
                 bytes: _previewForTab(tab.id),
@@ -564,18 +397,6 @@ class _BrowserTabOverviewState extends State<BrowserTabOverview> {
                               ),
                             ),
                           ],
-                          if (showNewCard)
-                            SliverPadding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: inset,
-                              ),
-                              sliver: SliverGrid(
-                                gridDelegate: delegate,
-                                delegate: SliverChildListDelegate.fixed([
-                                  _NewTabCard(onNew: widget.onNew),
-                                ]),
-                              ),
-                            ),
                           SliverToBoxAdapter(
                             child: SizedBox(height: padding.bottom),
                           ),
@@ -586,53 +407,10 @@ class _BrowserTabOverviewState extends State<BrowserTabOverview> {
                         controller: widget.scrollController ?? _gridController,
                         padding: padding,
                         gridDelegate: delegate,
-                        itemCount: tabs.length + (showNewCard ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          if (index == tabs.length) {
-                            return _NewTabCard(onNew: widget.onNew);
-                          }
-                          return card(tabs[index]);
-                        },
+                        itemCount: tabs.length,
+                        itemBuilder: (context, index) => card(tabs[index]),
                       ),
               );
-              if (desktop) {
-                return Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
-                      child: Row(
-                        children: [
-                          if (widget.conversationId != null) ...[
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: (constraints.maxWidth - 52) / 2,
-                              ),
-                              child: _scopeSelector(context, desktop: true),
-                            ),
-                            const SizedBox(width: 12),
-                          ],
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 280,
-                                ),
-                                child: _searchField(context),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: grid(
-                        const EdgeInsets.fromLTRB(inset, 0, inset, 20),
-                      ),
-                    ),
-                  ],
-                );
-              }
               return Stack(
                 fit: StackFit.expand,
                 children: [
@@ -696,10 +474,7 @@ class _BrowserTabOverviewState extends State<BrowserTabOverview> {
                               Expanded(
                                 child: Align(
                                   alignment: Alignment.centerLeft,
-                                  child: _scopeSelector(
-                                    context,
-                                    desktop: false,
-                                  ),
+                                  child: _scopeSelector(context),
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -812,7 +587,6 @@ class _TabCard extends StatelessWidget {
   const _TabCard({
     super.key,
     required this.tab,
-    required this.desktop,
     required this.active,
     required this.bytes,
     required this.service,
@@ -822,7 +596,6 @@ class _TabCard extends StatelessWidget {
     this.raster,
   });
   final BrowserTab tab;
-  final bool desktop;
   final bool active;
   final Uint8List? bytes;
   final BrowserService service;
@@ -848,9 +621,9 @@ class _TabCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
                   color: active
-                      ? colors.primary.withValues(alpha: desktop ? .65 : .3)
-                      : colors.onSurface.withValues(alpha: desktop ? .1 : .045),
-                  width: active ? (desktop ? 2 : 1) : .5,
+                      ? colors.primary.withValues(alpha: .3)
+                      : colors.onSurface.withValues(alpha: .045),
+                  width: active ? 1 : .5,
                 ),
                 boxShadow: [
                   BoxShadow(
@@ -898,8 +671,8 @@ class _TabCard extends StatelessWidget {
                       child: BrowserSurfaceIconButton(
                         label: l.browserCloseTab,
                         icon: LucideIcons.x,
-                        size: desktop ? 26 : 30,
-                        iconSize: desktop ? 14 : 18,
+                        size: 30,
+                        iconSize: 18,
                         backgroundColor: colors.surfaceContainerHighest
                             .withValues(alpha: .94),
                         onPressed: onClose,
@@ -932,63 +705,6 @@ class _TabCard extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _NewTabCard extends StatelessWidget {
-  const _NewTabCard({required this.onNew});
-  final VoidCallback onNew;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = AppLocalizations.of(context)!.browserNewTab;
-    final colors = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: label,
-      child: BrowserSurfaceButton(
-        key: const ValueKey('browserNewTabCard'),
-        semanticLabel: label,
-        onPressed: onNew,
-        radius: 20,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.onSurface.withValues(alpha: .035),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: colors.onSurface.withValues(alpha: .12),
-                    width: .5,
-                  ),
-                ),
-                child: Center(
-                  child: Icon(
-                    LucideIcons.plus,
-                    size: 34,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(3, 10, 3, 3),
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: AppFontWeights.medium,
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -107,12 +107,8 @@ class WorldBookSheet extends StatelessWidget {
                               disabled: disabled,
                               groupButton: WorldBookGroupButton(
                                 key: ValueKey('world-book-assign-${book.id}'),
-                                desktop: false,
-                                onPressed: () => moveWorldBookToGroup(
-                                  ctx,
-                                  book.id,
-                                  desktop: false,
-                                ),
+                                onPressed: () =>
+                                    moveWorldBookToGroup(ctx, book.id),
                               ),
                               onTap: disabled && !selected
                                   ? null

@@ -1,12 +1,10 @@
 import '../../../core/models/usage_event.dart';
 import '../../../core/providers/external_backup_auto_provider.dart';
-import '../../../core/services/backup/backup_folder_access.dart';
 import '../../../core/services/backup/backup_secure_password_store.dart';
 import '../../backup/backup_restore_error_message.dart';
 import 'package:Kelivo/features/chat/widgets/tool_permission_widgets.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform, listEquals;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart' show LucideIcons;
 import 'package:http/http.dart' as http;
@@ -25,34 +23,25 @@ import '../../../core/providers/assistant_provider.dart';
 import '../../update/widgets/update_card.dart';
 import '../../../core/models/assistant.dart';
 import '../../chat/pages/chat_history_page.dart';
-import '../../../desktop/chat_history_dialog.dart';
 import 'package:flutter/services.dart';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:intl/intl.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/snackbar.dart';
-import '../../../shared/widgets/sidebar_entry_labels.dart';
 import '../../favorites/message_favorite_actions.dart';
-import 'package:flutter_animate/flutter_animate.dart';
-import 'package:animations/animations.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 import 'dart:ui' as ui;
 import '../../../shared/widgets/ios_checkbox.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../../../core/services/haptics.dart';
-import '../../../desktop/desktop_context_menu.dart';
-import '../../../desktop/desktop_sidebar_customization.dart';
 import '../../../core/models/sidebar_layout.dart';
 import '../../../shared/widgets/interactive_drawer.dart';
-import '../../../desktop/menu_anchor.dart';
 import '../../../shared/widgets/emoji_text.dart';
 import '../../../theme/app_font_weights.dart';
 import '../../../core/providers/tag_provider.dart';
 import '../../assistant/widgets/assistant_select_sheet.dart';
-import '../../../desktop/hotkeys/sidebar_tab_bus.dart';
-import '../../../desktop/desktop_settings_navigation_bus.dart';
 import 'dart:async';
 import '../../chat/widgets/context_compression_status.dart';
 import '../../search/pages/conversation_search_page.dart';
@@ -85,9 +74,6 @@ class SideDrawer extends StatefulWidget {
     this.embedded = false,
     this.embeddedWidth,
     this.showBottomBar = true,
-    this.useDesktopTabs = false,
-    this.desktopAssistantsOnly = false,
-    this.desktopTopicsOnly = false,
     this.onOpenSearchResult,
   });
 
@@ -103,10 +89,7 @@ class SideDrawer extends StatefulWidget {
   final bool
   embedded; // when true, render as a fixed side panel instead of a Drawer
   final double? embeddedWidth; // optional explicit width for embedded mode
-  final bool showBottomBar; // desktop can hide this bottom area
-  final bool useDesktopTabs; // desktop-only: show tabs (Assistants/Topics)
-  final bool desktopAssistantsOnly; // desktop-only: show only assistants list
-  final bool desktopTopicsOnly; // desktop-only: show only topics list
+  final bool showBottomBar;
 
   /// A conversation search result was chosen. [messageId] is empty when the
   /// topic itself matched rather than one of its messages.
@@ -143,32 +126,11 @@ class SideDrawer extends StatefulWidget {
   @visibleForTesting
   static void Function(String seedId)? debugEnterSelectionMode;
 
-  /// Enter-animation delay for a sidebar tile at [indexInSection].
-  ///
-  /// Caps absolute-index stagger so virtualized deep rows never wait multiple
-  /// seconds. Pinned rows use a slightly larger per-step delay than date rows.
-  @visibleForTesting
-  static Duration debugSidebarTileStaggerDelay({
-    required int indexInSection,
-    required bool pinnedSection,
-  }) {
-    final stepMs = pinnedSection ? 20 : 16;
-    return Duration(
-      milliseconds: stepMs * math.min(indexInSection, _kMaxSidebarStaggerIndex),
-    );
-  }
-
   @override
   State<SideDrawer> createState() => _SideDrawerState();
 }
 
-class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
-  bool get _isDesktop =>
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-  final TextEditingController _searchController = TextEditingController();
-  String _query = '';
+class _SideDrawerState extends State<SideDrawer> {
   final GlobalKey _assistantTileKey = GlobalKey();
   OverlayEntry? _assistantPickerEntry;
   ValueNotifier<int>? _closeTicker;
@@ -177,9 +139,6 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
   final _mobileBlockKeys = {
     for (final block in SidebarBlock.values) block: GlobalKey(),
   };
-  TabController? _tabController; // desktop tabs
-  StreamSubscription<int>? _tabBusSub;
-
   // Flattened sidebar rows memoized by (conversationListRevision,
   // initialized, assistantId, ordered assistant IDs) so theme/animation rebuilds skip the
   // O(n) rebuild.
@@ -201,40 +160,9 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
         _debugRequestConversationListHostRebuild;
     SideDrawer.debugEnterSelectionMode = _enterSelectionMode;
     _attachCloseTicker(widget.closePickerTicker);
-    _searchController.addListener(() {
-      final next = _searchController.text;
-      if (_query != next) setState(() => _query = next);
-    });
-    // Update check moved to app startup (main.dart)
-    // Prepare desktop tabs controller (available when useDesktopTabs)
-    _tabController = TabController(length: 2, vsync: this, initialIndex: 0);
-    _tabController!.addListener(_onDesktopTabChanged);
-    // Reflect current index to bus and listen for external switches
-    DesktopSidebarTabBus.instance.setCurrentIndex(_tabController!.index);
-    _tabBusSub = DesktopSidebarTabBus.instance.stream.listen((idx) {
-      if (widget.useDesktopTabs && mounted) {
-        try {
-          _tabController!.animateTo(
-            idx,
-            duration: const Duration(milliseconds: 140),
-            curve: Curves.easeOutCubic,
-          );
-        } catch (_) {}
-      }
-    });
   }
 
-  void _onDesktopTabChanged() {
-    if (!mounted) return;
-    DesktopSidebarTabBus.instance.setCurrentIndex(_tabController?.index ?? 0);
-    setState(() {}); // update search hint when switching tabs
-  }
-
-  void _showChatMenu(
-    BuildContext context,
-    ChatItem chat, {
-    Offset? anchor,
-  }) async {
+  void _showChatMenu(BuildContext context, ChatItem chat) async {
     if (_selectionMode) return;
     final l10n = AppLocalizations.of(context)!;
     final chatService = context.read<ChatService>();
@@ -264,141 +192,6 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
         .read<SettingsProvider>()
         .isTitleGenerationEnabled;
     final isPinned = chat.isPinned;
-    final isDesktop =
-        defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux;
-
-    if (isDesktop) {
-      // Desktop: glass anchored menu near cursor/button
-      Offset pos = anchor ?? DesktopMenuAnchor.positionOrCenter(context);
-      await showDesktopContextMenuAt(
-        context,
-        globalPosition: pos,
-        items: [
-          DesktopContextMenuItem(
-            icon: Lucide.ListChecks,
-            label: l10n.sideDrawerMenuSelect,
-            onTap: () {
-              _enterSelectionMode(chat.id);
-            },
-          ),
-          DesktopContextMenuItem(
-            icon: Lucide.Edit,
-            label: l10n.sideDrawerMenuRename,
-            onTap: () async {
-              await _renameChat(context, chat);
-            },
-          ),
-          DesktopContextMenuItem(
-            icon: Lucide.Pin,
-            label: isPinned ? l10n.sideDrawerMenuUnpin : l10n.sideDrawerMenuPin,
-            onTap: () async {
-              await chatService.togglePinConversation(chat.id);
-            },
-          ),
-          if (titleGenerationEnabled)
-            DesktopContextMenuItem(
-              icon: Lucide.RefreshCw,
-              label: l10n.sideDrawerMenuRegenerateTitle,
-              onTap: () async {
-                await _regenerateTitle(context, chat.id);
-              },
-            ),
-          DesktopContextMenuItem(
-            icon: Lucide.Copy,
-            label: l10n.sideDrawerMenuCopy,
-            onTap: copyConversation,
-          ),
-          DesktopContextMenuItem(
-            icon: Lucide.Shuffle,
-            label: l10n.sideDrawerMenuMoveTo,
-            onTap: () async {
-              if (widget.loadingConversationIds.contains(chat.id)) return;
-              final conv = chatService.getConversation(chat.id);
-              final movingCurrent =
-                  chatService.currentConversationId == chat.id;
-              final keepSidebarOpenOnTopicTap = context
-                  .read<SettingsProvider>()
-                  .keepSidebarOpenOnTopicTap;
-              // Pre-compute next recent conversation for current assistant
-              String? nextId;
-              try {
-                final ap = context.read<AssistantProvider>();
-                final currentAid = ap.currentAssistantId;
-                if (currentAid != null) {
-                  final all = chatService.getAllConversations();
-                  final candidates =
-                      all
-                          .where(
-                            (c) =>
-                                c.assistantId == currentAid && c.id != chat.id,
-                          )
-                          .toList()
-                        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-                  if (candidates.isNotEmpty) nextId = candidates.first.id;
-                }
-              } catch (_) {}
-              final targetId = await showAssistantMoveSelector(
-                context,
-                excludeAssistantId: conv?.assistantId,
-              );
-              if (!mounted) return;
-              if (targetId != null) {
-                final moved = await chatService.moveConversationToAssistant(
-                  conversationId: chat.id,
-                  assistantId: targetId,
-                );
-                if (!mounted || !moved) return;
-                if (movingCurrent ||
-                    chatService.currentConversationId == null) {
-                  final closeDrawer = !keepSidebarOpenOnTopicTap;
-                  if (nextId != null) {
-                    widget.onSelectConversation?.call(
-                      nextId,
-                      closeDrawer: closeDrawer,
-                    );
-                  } else {
-                    widget.onNewConversation?.call(closeDrawer: closeDrawer);
-                  }
-                }
-              }
-            },
-          ),
-          DesktopContextMenuItem(
-            icon: Lucide.Trash2,
-            label: l10n.sideDrawerMenuDelete,
-            danger: true,
-            onTap: () async {
-              final confirmed = await _confirmDeleteConversation(context, chat);
-              if (!context.mounted) return;
-              if (!confirmed) return;
-              final deletingCurrent =
-                  chatService.currentConversationId == chat.id;
-              final nextId = _nextRecentConversationExcluding(chatService, {
-                chat.id,
-              });
-              await ChatActions.cancelActiveGenerationFor(chat.id);
-              await chatService.deleteConversation(chat.id);
-              if (!context.mounted) return;
-              showAppSnackBar(
-                context,
-                message: l10n.sideDrawerDeleteSnackbar(chat.title),
-                type: NotificationType.success,
-                duration: const Duration(seconds: 3),
-              );
-              _handlePostDeleteNavigation(
-                chatService: chatService,
-                deletingCurrent: deletingCurrent,
-                nextConversationId: nextId,
-              );
-              Navigator.of(context).maybePop();
-            },
-          ),
-        ],
-      );
-      return;
-    }
 
     await showModalBottomSheet(
       context: context,
@@ -1021,13 +814,7 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
     _assistantPickerEntry?.remove();
     _assistantPickerEntry = null;
     _closeTicker?.removeListener(_handleCloseTick);
-    _searchController.dispose();
     _listController.dispose();
-    _tabController?.removeListener(_onDesktopTabChanged);
-    _tabController?.dispose();
-    try {
-      _tabBusSub?.cancel();
-    } catch (_) {}
     super.dispose();
   }
 
@@ -1194,14 +981,8 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
     final rows = <_SidebarRow>[];
     if (pinned.isNotEmpty) {
       rows.add(const _SidebarHeaderRow(kind: _SidebarHeaderKind.pinned));
-      for (var i = 0; i < pinned.length; i++) {
-        rows.add(
-          _SidebarTileRow(
-            chat: pinned[i],
-            indexInSection: i,
-            kind: _SidebarHeaderKind.pinned,
-          ),
-        );
+      for (final item in pinned) {
+        rows.add(_SidebarTileRow(chat: item, kind: _SidebarHeaderKind.pinned));
       }
     }
     for (final group in groups) {
@@ -1211,15 +992,8 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
           dateBucket: group.date,
         ),
       );
-      for (var i = 0; i < group.items.length; i++) {
-        rows.add(
-          _SidebarTileRow(
-            chat: group.items[i],
-            indexInSection: i,
-            kind: _SidebarHeaderKind.date,
-            dateBucket: group.date,
-          ),
-        );
+      for (final item in group.items) {
+        rows.add(_SidebarTileRow(chat: item, kind: _SidebarHeaderKind.date));
       }
     }
     return rows;
@@ -1227,21 +1001,12 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
 
   void _openBackupSettings() {
     Haptics.light();
-    if (_isDesktop) {
-      DesktopSettingsNavigationBus.instance.openBackup();
-      return;
-    }
     Navigator.of(
       context,
     ).push(MaterialPageRoute(builder: (_) => const BackupPage()));
   }
 
-  Widget _buildBackupReminderBanner(
-    BuildContext context,
-    Color textBase, {
-    required bool topicsOnly,
-  }) {
-    if (topicsOnly) return const SizedBox.shrink();
+  Widget _buildBackupReminderBanner(BuildContext context, Color textBase) {
     final reminder = context.watch<BackupReminderProvider>();
     final auto = context.watch<ExternalBackupAutoProvider?>();
     final autoEnabled = context.select<SettingsProvider, bool>(
@@ -1292,7 +1057,7 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: _isDesktop ? 13.5 : 14.5,
+                          fontSize: 14.5,
                           fontWeight: AppFontWeights.emphasis,
                           color: textBase.withValues(alpha: 0.92),
                         ),
@@ -1301,7 +1066,6 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
                       Text(
                         autoEnabled && failure != null
                             ? (failure is BackupDestinationError ||
-                                      failure is BackupFolderError ||
                                       failure is BackupKeychainUnavailable
                                   ? automaticBackupErrorMessage(l10n, failure)
                                   : l10n.backupReminderSidebarSubtitleAutoFailed)
@@ -1309,7 +1073,7 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: _isDesktop ? 12 : 12.5,
+                          fontSize: 12.5,
                           height: 1.25,
                           color: textBase.withValues(alpha: 0.68),
                         ),
@@ -1318,7 +1082,7 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
                       Text(
                         l10n.backupReminderSidebarAction,
                         style: TextStyle(
-                          fontSize: _isDesktop ? 12.5 : 13,
+                          fontSize: 13,
                           fontWeight: AppFontWeights.emphasis,
                           color: cs.primary,
                         ),
@@ -1414,61 +1178,30 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
     }
 
     final settings = context.watch<SettingsProvider>();
-    final assistOnly =
-        widget.desktopAssistantsOnly && _isDesktop && widget.embedded;
-    final topicsOnly =
-        widget.desktopTopicsOnly && _isDesktop && widget.embedded;
-    final useTabs =
-        widget.useDesktopTabs &&
-        _isDesktop &&
-        widget.embedded &&
-        !assistOnly &&
-        !topicsOnly;
     final layout = settings.mobileSidebarLayout;
     final assistantBelow = layout.isBelowConversations(SidebarBlock.assistant);
     final showAssistant =
-        !assistOnly &&
-        !topicsOnly &&
-        (_isDesktop ||
-            !settings.hideSidebarSingleAssistant ||
-            ap.assistants.length != 1);
-    // History and favorites sit beside the search field. The mobile list
-    // style shows every entry as a row instead.
+        !settings.hideSidebarSingleAssistant || ap.assistants.length != 1;
+    // History and favorites sit beside the search field. The list style shows
+    // every entry as a row instead.
     final searchRowEntries = [
       for (final entry in sidebarEntriesWithVisibility(
-        _isDesktop
-            ? settings.desktopRailEntries
-            : layout.style == SidebarStyle.icons
+        layout.style == SidebarStyle.icons
             ? settings.mobileSidebarEntries
             : const {},
         SidebarVisibility.show,
       ))
         if (sidebarSearchRowEntries.contains(entry)) entry,
     ];
-    final showUserBar =
-        !_selectionMode &&
-        widget.showBottomBar &&
-        (!widget.embedded || !_isDesktop);
+    final showUserBar = !_selectionMode && widget.showBottomBar;
     final mobileEntries = availableMobileSidebarEntries(
       settings,
       allowCreation: widget.onOpenCreation != null,
     );
 
-    final banner = _buildBackupReminderBanner(
-      context,
-      textBase,
-      topicsOnly: topicsOnly,
-    );
-    Widget buildList({_MobileTopicLayout? mobileLayout}) => _buildListArea(
-      context,
-      cs,
-      textBase,
-      assistOnly: assistOnly,
-      topicsOnly: topicsOnly,
-      useTabs: useTabs,
-      loadingAssistantIds: loadingAssistantIds,
-      mobileLayout: mobileLayout,
-    );
+    final banner = _buildBackupReminderBanner(context, textBase);
+    Widget buildList({required _MobileTopicLayout mobileLayout}) =>
+        _buildListArea(context, cs, textBase, mobileLayout: mobileLayout);
     final search = AnimatedSwitcher(
       duration: const Duration(milliseconds: 220),
       switchInCurve: Curves.easeOutCubic,
@@ -1485,7 +1218,7 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
               key: const ValueKey('sidebar-selection-header'),
               children: [
                 SizedBox(
-                  height: _isDesktop ? 42 : 44,
+                  height: 44,
                   width: double.infinity,
                   child: SidebarSelectionHeader(
                     selectedCount: _selectedConversationIds.length,
@@ -1504,18 +1237,8 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
                     },
                   ),
                 ),
-                if (!_isDesktop) const SizedBox(height: 6),
+                const SizedBox(height: 6),
               ],
-            )
-          : _isDesktop
-          ? KeyedSubtree(
-              key: const ValueKey('sidebar-search-header'),
-              child: _buildDesktopSearch(
-                context,
-                entries: topicsOnly ? const [] : searchRowEntries,
-                assistantSearch:
-                    assistOnly || (useTabs && _tabController!.index == 0),
-              ),
             )
           : MobileSidebarSearch(
               key: const ValueKey('sidebar-search-header'),
@@ -1531,18 +1254,16 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
               ],
             ),
     );
-    final assistant = showAssistant && !useTabs
+    final assistant = showAssistant
         ? _SidebarAssistantHeader(
             key: _assistantTileKey,
             assistant: ap.currentAssistant,
             fallbackName: widget.assistantName,
-            desktop: _isDesktop,
-            embedded: widget.embedded,
             loading: loadingAssistantIds.contains(currentAssistantId),
-            belowList: !_isDesktop && assistantBelow,
+            belowList: assistantBelow,
             expanded: _assistantsExpanded,
             onTap: _toggleAssistantPicker,
-            onLongPress: !_isDesktop && currentAssistantId != null
+            onLongPress: currentAssistantId != null
                 ? () => _openAssistantSettings(currentAssistantId)
                 : null,
           )
@@ -1551,11 +1272,8 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
         ? SidebarUserBar(
             key: _mobileBlockKeys[SidebarBlock.user],
             name: widget.userName,
-            desktop: _isDesktop,
             embedded: widget.embedded,
-            entries: _isDesktop
-                ? const {SidebarEntry.translate: SidebarVisibility.show}
-                : layout.style == SidebarStyle.icons
+            entries: layout.style == SidebarStyle.icons
                 ? mobileEntries
                 : const {},
             creationSelected: widget.creationSelected,
@@ -1588,102 +1306,76 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
           child: child,
         ),
       ),
-      child: selectionActions ?? (_isDesktop ? userBar : null),
+      child: selectionActions,
     );
     final drawerBody = SafeArea(
-      child: _isDesktop
-          ? Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: Column(
-                    children: [
-                      banner,
-                      search,
-                      const SizedBox(height: 8),
-                      if (useTabs)
-                        _DesktopSidebarTabs(
-                          textColor: textBase,
-                          controller: _tabController!,
-                        )
-                      else if (assistant != null)
-                        assistant,
-                    ],
-                  ),
-                ),
-                Expanded(child: buildList()),
-                if (!widget.desktopTopicsOnly) const UpdateCard(desktop: true),
-                footer,
-              ],
-            )
-          : buildList(
-              mobileLayout: (sliver, rowCount) => MobileSidebarLayout(
-                layout: layout,
-                header: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: banner,
-                ),
-                blocks: {
-                  SidebarBlock.search: Padding(
-                    key: _mobileBlockKeys[SidebarBlock.search],
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                    child: search,
-                  ),
-                  if (!_selectionMode &&
-                      layout.style == SidebarStyle.list &&
-                      (settings.showSidebarCustomizeInMore ||
-                          mobileEntries.values.any(
-                            (value) => value != SidebarVisibility.hidden,
-                          )))
-                    SidebarBlock.entries: MobileSidebarEntries(
-                      key: _mobileBlockKeys[SidebarBlock.entries],
-                      entries: mobileEntries,
-                      onOpen: _openMobileEntry,
-                      creationSelected: widget.creationSelected,
-                    ),
-                  if (assistant != null)
-                    SidebarBlock.assistant: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: assistant,
-                    ),
-                  if (userBar != null) SidebarBlock.user: userBar,
-                },
-                assistantsExpanded: _assistantsExpanded,
-                assistantList: Builder(
-                  key: _mobileBlockKeys[SidebarBlock.assistant],
-                  builder: (context) => _buildAssistantsList(
-                    context,
-                    loadingAssistantIds: loadingAssistantIds,
-                    inlineMode: true,
-                  ),
-                ),
-                conversationSliver: sliver,
-                semanticChildCount: rowCount,
-                assistantId: currentAssistantId,
-                conversationController: _listController,
-                updateCard: const UpdateCard(desktop: false),
-                footer: _selectionMode ? footer : null,
-                fade: !_selectionMode && !widget.embedded
-                    ? IgnorePointer(
-                        child: Container(
-                          height: 20,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                cs.surface.withValues(alpha: 0),
-                                cs.surface.withValues(alpha: .8),
-                                cs.surface,
-                              ],
-                              stops: const [0, .6, 1],
-                            ),
-                          ),
-                        ),
-                      )
-                    : null,
-              ),
+      child: buildList(
+        mobileLayout: (sliver, rowCount) => MobileSidebarLayout(
+          layout: layout,
+          header: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: banner,
+          ),
+          blocks: {
+            SidebarBlock.search: Padding(
+              key: _mobileBlockKeys[SidebarBlock.search],
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: search,
             ),
+            if (!_selectionMode &&
+                layout.style == SidebarStyle.list &&
+                (settings.showSidebarCustomizeInMore ||
+                    mobileEntries.values.any(
+                      (value) => value != SidebarVisibility.hidden,
+                    )))
+              SidebarBlock.entries: MobileSidebarEntries(
+                key: _mobileBlockKeys[SidebarBlock.entries],
+                entries: mobileEntries,
+                onOpen: _openMobileEntry,
+                creationSelected: widget.creationSelected,
+              ),
+            if (assistant != null)
+              SidebarBlock.assistant: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: assistant,
+              ),
+            if (userBar != null) SidebarBlock.user: userBar,
+          },
+          assistantsExpanded: _assistantsExpanded,
+          assistantList: Builder(
+            key: _mobileBlockKeys[SidebarBlock.assistant],
+            builder: (context) => _buildAssistantsList(
+              context,
+              loadingAssistantIds: loadingAssistantIds,
+            ),
+          ),
+          conversationSliver: sliver,
+          semanticChildCount: rowCount,
+          assistantId: currentAssistantId,
+          conversationController: _listController,
+          updateCard: const UpdateCard(),
+          footer: _selectionMode ? footer : null,
+          fade: !_selectionMode && !widget.embedded
+              ? IgnorePointer(
+                  child: Container(
+                    height: 20,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          cs.surface.withValues(alpha: 0),
+                          cs.surface.withValues(alpha: .8),
+                          cs.surface,
+                        ],
+                        stops: const [0, .6, 1],
+                      ),
+                    ),
+                  ),
+                )
+              : null,
+        ),
+      ),
     );
 
     // When hosted in InteractiveDrawer, that drawer's PopScope owns Android
@@ -1702,12 +1394,6 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
           );
 
     if (widget.embedded) {
-      if (_isDesktop) {
-        return Material(
-          type: MaterialType.transparency,
-          child: SizedBox(width: widget.embeddedWidth ?? 300, child: inner),
-        );
-      }
       return ClipRect(
         child: BackdropFilter(
           filter: ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6),
@@ -1730,25 +1416,8 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
     BuildContext context,
     ColorScheme cs,
     Color textBase, {
-    required bool useTabs,
-    required bool assistOnly,
-    required bool topicsOnly,
-    required Set<String> loadingAssistantIds,
-    _MobileTopicLayout? mobileLayout,
+    required _MobileTopicLayout mobileLayout,
   }) {
-    if (assistOnly) {
-      return ListView(
-        controller: _listController,
-        padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
-        children: [
-          _buildAssistantsList(
-            context,
-            loadingAssistantIds: loadingAssistantIds,
-            inlineMode: true,
-          ),
-        ],
-      );
-    }
     // Sidebar fine-grained subscription (cache plan measure 16):
     // the list rebuilds only when conversation-list semantics
     // change; message/streaming notifications keep the cached
@@ -1773,165 +1442,19 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
           assistantId: assistantId,
           chatService: chatService,
         );
-        if (useTabs) {
-          final isDesktop = _isDesktop;
-          final topPad = context.watch<SettingsProvider>().showChatListDate
-              ? (isDesktop ? 2.0 : 4.0)
-              : 10.0;
-          return _DesktopTabViews(
-            controller: _tabController!,
-            buildAssistants: () => _buildAssistantsList(
-              context,
-              loadingAssistantIds: loadingAssistantIds,
-            ),
-            buildConversations: () => _buildConversationsList(
-              context,
-              cs,
-              textBase,
-              chatService,
-              rows,
-
-              controller: _listController,
-              padding: EdgeInsets.fromLTRB(10, topPad, 10, 16),
-            ),
-          );
-        }
-        if (topicsOnly || !_isDesktop) {
-          final isDesktop = _isDesktop;
-          final topPad = context.watch<SettingsProvider>().showChatListDate
-              ? (isDesktop ? 2.0 : 4.0)
-              : 10.0;
-          return _buildConversationsList(
-            context,
-            cs,
-            textBase,
-            chatService,
-            rows,
-
-            controller: _listController,
-            mobileLayout: mobileLayout,
-            padding: EdgeInsets.fromLTRB(10, topPad, 10, 16),
-          );
-        }
-        return _LegacyListArea(
-          isDesktop: _isDesktop,
-          assistantsExpanded: _assistantsExpanded,
-          buildAssistants: () => _buildAssistantsList(
-            context,
-            loadingAssistantIds: loadingAssistantIds,
-            inlineMode: true,
-          ),
-          buildConversations: (leading, padding) => _buildConversationsList(
-            context,
-            cs,
-            textBase,
-            chatService,
-            rows,
-
-            controller: _listController,
-            padding: padding,
-            leading: leading,
-          ),
+        final topPad = context.watch<SettingsProvider>().showChatListDate
+            ? 4.0
+            : 10.0;
+        return _buildConversationsList(
+          context,
+          cs,
+          textBase,
+          chatService,
+          rows,
+          mobileLayout: mobileLayout,
+          padding: EdgeInsets.fromLTRB(10, topPad, 10, 16),
         );
       },
-    );
-  }
-
-  Widget _buildDesktopSearch(
-    BuildContext context, {
-    required List<SidebarEntry> entries,
-    required bool assistantSearch,
-  }) {
-    final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide.none,
-    );
-    final actions = [
-      for (final entry in entries)
-        GestureDetector(
-          onSecondaryTapDown: (details) => showDesktopSidebarEntryMenu(
-            context,
-            details.globalPosition,
-            entry: entry,
-          ),
-          child: IosIconButton(
-            size: 16,
-            icon: entry.icon,
-            padding: const EdgeInsets.all(4),
-            tooltip: entry.label(l10n),
-            onTap: () => entry == SidebarEntry.history
-                ? _openHistory(desktop: true)
-                : openMessageFavorites(context),
-          ),
-        ),
-    ];
-    final style = TextStyle(color: cs.onSurface, fontSize: 14);
-    final decoration = InputDecoration(
-      isDense: true,
-      isCollapsed: true,
-      prefixIcon: Padding(
-        padding: const EdgeInsets.only(left: 10, right: 4),
-        child: Icon(
-          Lucide.Search,
-          size: 16,
-          color: cs.onSurface.withValues(alpha: .6),
-        ),
-      ),
-      prefixIconConstraints: const BoxConstraints(),
-      suffixIcon: actions.isEmpty
-          ? null
-          : Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: Row(mainAxisSize: MainAxisSize.min, children: actions),
-            ),
-      suffixIconConstraints: const BoxConstraints(),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      border: border,
-      enabledBorder: border,
-      focusedBorder: border,
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 240),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        // Assistant names are filtered in place; topics and messages are
-        // searched in their own panel.
-        child: assistantSearch
-            ? TextField(
-                key: const ValueKey('sidebar-assistant-filter'),
-                controller: _searchController,
-                decoration: decoration.copyWith(
-                  hintText: l10n.sideDrawerSearchAssistantsHint,
-                  filled: true,
-                  fillColor: context.appColors.surfaceFill,
-                ),
-                textAlignVertical: TextAlignVertical.center,
-                style: style,
-              )
-            : IosCardPress(
-                key: const ValueKey('sidebar-search-entry'),
-                haptics: false,
-                focusable: true,
-                onTap: _openSearch,
-                baseColor: context.appColors.surfaceFill,
-                borderRadius: border.borderRadius,
-                child: InputDecorator(
-                  decoration: decoration.copyWith(
-                    hintText: l10n.conversationSearchHint,
-                    hintMaxLines: 1,
-                    hintStyle: TextStyle(color: Theme.of(context).hintColor),
-                    filled: false,
-                  ),
-                  baseStyle: style,
-                  textAlignVertical: TextAlignVertical.center,
-                  isEmpty: true,
-                ),
-              ),
-      ),
     );
   }
 
@@ -1940,7 +1463,7 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
       case SidebarEntry.media:
         widget.onOpenCreation?.call();
       case SidebarEntry.history:
-        unawaited(_openHistory(desktop: false));
+        unawaited(_openHistory());
       case SidebarEntry.favorites:
         unawaited(openMessageFavorites(context));
       case SidebarEntry.translate:
@@ -1954,39 +1477,20 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
     }
   }
 
-  Future<void> _openHistory({required bool desktop}) async {
+  Future<void> _openHistory() async {
     final assistantId = context.read<AssistantProvider>().currentAssistantId;
-    final selectedId = desktop
-        ? await showChatHistoryDesktopDialog(context, assistantId: assistantId)
-        : await Navigator.of(context).push<String>(
-            MaterialPageRoute(
-              builder: (_) => ChatHistoryPage(assistantId: assistantId),
-            ),
-          );
+    final selectedId = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ChatHistoryPage(assistantId: assistantId),
+      ),
+    );
     if (!mounted || selectedId == null || selectedId.isEmpty) return;
     final keepOpen = context.read<SettingsProvider>().keepSidebarOpenOnTopicTap;
     await widget.onSelectConversation?.call(selectedId, closeDrawer: !keepOpen);
   }
 
   void _toggleAssistantPicker() {
-    final goingToExpand = !_assistantsExpanded;
-    setState(() {
-      _assistantsExpanded = goingToExpand;
-    });
-    if (_isDesktop && goingToExpand) {
-      // Smoothly reveal the assistant list at the top
-      if (_listController.hasClients) {
-        // Slight delay to ensure layout is ready before animating
-        Future<void>.delayed(const Duration(milliseconds: 10), () {
-          if (!_listController.hasClients) return;
-          _listController.animateTo(
-            0,
-            duration: const Duration(milliseconds: 420),
-            curve: Curves.easeOutCubic,
-          );
-        });
-      }
-    }
+    setState(() => _assistantsExpanded = !_assistantsExpanded);
   }
 
   void _closeAssistantPicker() {
@@ -2004,19 +1508,6 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
     }
     final ap = context.read<AssistantProvider>();
     await ap.setCurrentAssistant(assistant.id);
-    // Desktop: optionally switch to Topics tab per user preference
-    try {
-      if (_isDesktop &&
-          widget.embedded &&
-          widget.useDesktopTabs &&
-          sp.desktopAutoSwitchTopics) {
-        _tabController?.animateTo(
-          1,
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
-        );
-      }
-    } catch (_) {}
     if (!mounted) return;
     final forceNewChat =
         sp.newChatOnAssistantSwitch && widget.onNewConversation != null;
@@ -2064,11 +1555,10 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
     );
   }
 
-  Future<void> _showAssistantItemMenu(Assistant assistant, {Offset? anchor}) {
+  Future<void> _showAssistantItemMenu(Assistant assistant) {
     return AssistantEntryActions.showAssistantItemMenu(
       context: context,
       assistant: assistant,
-      globalPosition: anchor,
       beforeAction: _closeAssistantPicker,
     );
   }
@@ -2561,7 +2051,6 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
                     bool applied = false;
                     for (int i = 0; i < maxTries; i++) {
                       final qq = randomQQ();
-                      // debugPrint(qq);
                       final url =
                           'https://q2.qlogo.cn/headimg_dl?dst_uin=$qq&spec=100';
                       try {
@@ -2776,29 +2265,15 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
     }
   }
 
-  // Build assistants list (ungrouped + grouped by tags). When inlineMode=false (desktop tabs),
-  // apply search filter on assistant names.
   Widget _buildAssistantsList(
     BuildContext context, {
     required Set<String> loadingAssistantIds,
-    bool inlineMode = false,
   }) {
     final ap2 = context.watch<AssistantProvider>();
     final tp = context.watch<TagProvider>();
     final textBase2 = Theme.of(context).colorScheme.onSurface;
 
-    List<Assistant> assistants = ap2.assistants;
-    // Apply search filter when:
-    // - Desktop tab mode (inlineMode == false), OR
-    // - Desktop assistants-only mode (left sidebar when topics are on right)
-    final shouldFilterAssistants =
-        (!inlineMode) || (widget.desktopAssistantsOnly && _isDesktop);
-    if (shouldFilterAssistants && _query.trim().isNotEmpty) {
-      final q = _query.toLowerCase();
-      assistants = assistants
-          .where((a) => (a.name).toLowerCase().contains(q))
-          .toList();
-    }
+    final assistants = ap2.assistants;
 
     final tags = tp.tags;
     final ungrouped = assistants
@@ -2816,84 +2291,29 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         child: _AssistantInlineTile(
-          avatar: AssistantAvatar(assistant: a, size: _isDesktop ? 28 : 32),
+          avatar: AssistantAvatar(assistant: a, size: 32),
           name: a.name,
           textColor: textBase2,
           embedded: widget.embedded,
-          selected: ap2.currentAssistantId == a.id,
           loading: loadingAssistantIds.contains(a.id),
           onTap: () => _handleSelectAssistant(a),
           onEditTap: () => _openAssistantSettings(a.id),
           onLongPress: () => _showAssistantItemMenu(a),
-          onSecondaryTapDown: (pos) => _showAssistantItemMenu(a, anchor: pos),
         ),
       );
     }
 
-    // Desktop: enable drag-reorder within each group; Mobile/tablet: keep static list
-    final bool enableReorder = _isDesktop;
-
-    Widget buildReorderable(
-      List<Assistant> list, {
-      required List<String> subsetIds,
-    }) {
-      if (!enableReorder) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: list.map(buildTile).toList(),
-        );
-      }
-      return ReorderableListView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        buildDefaultDragHandles: false,
-        proxyDecorator: (child, index, animation) {
-          // Remove default shadow/elevation and clip to rounded card only.
-          return AnimatedBuilder(
-            animation: animation,
-            builder: (context, _) {
-              return ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: Material(type: MaterialType.transparency, child: child),
-              );
-            },
-          );
-        },
-        onReorderItem: (oldIndex, newIndex) async {
-          try {
-            await context.read<AssistantProvider>().reorderAssistantsWithin(
-              subsetIds: subsetIds,
-              oldIndex: oldIndex,
-              newIndex: newIndex,
-            );
-          } catch (_) {}
-        },
-        itemCount: list.length,
-        itemBuilder: (ctx, index) {
-          final a = list[index];
-          final tile = buildTile(a);
-          return KeyedSubtree(
-            key: ValueKey('assistant-${a.id}'),
-            child: ReorderableDragStartListener(
-              index: index,
-              enabled: enableReorder,
-              child: tile,
-            ),
-          );
-        },
-      );
-    }
+    Widget buildGroup(List<Assistant> list) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: list.map(buildTile).toList(),
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (ungrouped.isNotEmpty)
-            buildReorderable(
-              ungrouped,
-              subsetIds: ungrouped.map((a) => a.id).toList(),
-            ),
+          if (ungrouped.isNotEmpty) buildGroup(ungrouped),
           for (final t in tags)
             if ((groupedByTag[t.id] ?? const <Assistant>[]).isNotEmpty) ...[
               const SizedBox(height: 4),
@@ -2908,12 +2328,7 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
                 alignment: Alignment.topCenter,
                 child: tp.isCollapsed(t.id)
                     ? const SizedBox.shrink()
-                    : buildReorderable(
-                        groupedByTag[t.id]!,
-                        subsetIds: (groupedByTag[t.id] ?? const <Assistant>[])
-                            .map((a) => a.id)
-                            .toList(),
-                      ),
+                    : buildGroup(groupedByTag[t.id]!),
               ),
             ],
         ],
@@ -2928,32 +2343,18 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
     Color textBase,
     ChatService chatService,
     List<_SidebarRow> rows, {
-    ScrollController? controller,
     EdgeInsetsGeometry? padding,
-    Widget? leading,
-    _MobileTopicLayout? mobileLayout,
+    required _MobileTopicLayout mobileLayout,
   }) {
     // Cold start only: before ChatService init completes the lists below are
     // empty, so render tile placeholders instead of a blank area.
     if (!chatService.initialized) {
-      if (mobileLayout != null) {
-        return mobileLayout(
-          SliverPadding(
-            padding: padding ?? EdgeInsets.zero,
-            sliver: const SliverToBoxAdapter(
-              child: _ConversationListSkeleton(),
-            ),
-          ),
-          1,
-        );
-      }
-      return ListView(
-        controller: controller,
-        padding: padding ?? EdgeInsets.zero,
-        children: [
-          if (leading != null) leading,
-          const _ConversationListSkeleton(),
-        ],
+      return mobileLayout(
+        SliverPadding(
+          padding: padding ?? EdgeInsets.zero,
+          sliver: const SliverToBoxAdapter(child: _ConversationListSkeleton()),
+        ),
+        1,
       );
     }
 
@@ -2966,12 +2367,8 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
           row,
     ];
 
-    final prefixCount = leading != null ? 1 : 0;
-
     final children = SliverChildBuilderDelegate((context, index) {
-      if (leading != null && index == 0) return leading;
-      final rowIndex = index - prefixCount;
-      final row = visibleRows[rowIndex];
+      final row = visibleRows[index];
       if (row is _SidebarHeaderRow) {
         final headerLabel = switch (row.kind) {
           _SidebarHeaderKind.pinned => AppLocalizations.of(
@@ -2990,23 +2387,13 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
         );
         return Padding(
           padding: const EdgeInsets.fromLTRB(14, 6, 0, 6),
-          child: _isDesktop
-              ? label
-                    .animate()
-                    .fadeIn(duration: 180.ms)
-                    .moveY(
-                      begin: 4,
-                      end: 0,
-                      duration: 220.ms,
-                      curve: Curves.easeOutCubic,
-                    )
-              : label,
+          child: label,
         );
       }
 
       final tile = row as _SidebarTileRow;
       final isPinnedSection = tile.kind == _SidebarHeaderKind.pinned;
-      Widget chatTile = _ChatTile(
+      final chatTile = _ChatTile(
         key: ValueKey(tile.chat.id),
         chat: tile.chat,
         textColor: textBase,
@@ -3025,90 +2412,29 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
           );
         },
         onLongPress: () => _showChatMenu(context, tile.chat),
-        onSecondaryTap: (pos) => _showChatMenu(context, tile.chat, anchor: pos),
       );
-      if (_isDesktop) {
-        final staggerDelay = SideDrawer.debugSidebarTileStaggerDelay(
-          indexInSection: tile.indexInSection,
-          pinnedSection: isPinnedSection,
-        );
-        chatTile = chatTile
-            .animate(
-              key: ValueKey(
-                isPinnedSection
-                    ? 'pin-${tile.chat.id}'
-                    : 'grp-${_sidebarDateBucketKey(tile.dateBucket)}-${tile.chat.id}',
-              ),
-            )
-            .fadeIn(duration: 220.ms, delay: staggerDelay)
-            .moveY(
-              begin: isPinnedSection ? 8 : 6,
-              end: 0,
-              duration: (isPinnedSection ? 260 : 240).ms,
-              curve: Curves.easeOutCubic,
-              delay: staggerDelay,
-            );
-      }
 
       final isLastInSection =
-          rowIndex + 1 >= visibleRows.length ||
-          visibleRows[rowIndex + 1] is _SidebarHeaderRow;
+          index + 1 >= visibleRows.length ||
+          visibleRows[index + 1] is _SidebarHeaderRow;
       final needsSectionGap = isLastInSection && (isPinnedSection || showDates);
       if (!needsSectionGap) return chatTile;
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: chatTile,
       );
-    }, childCount: prefixCount + visibleRows.length);
-    if (mobileLayout != null) {
-      return mobileLayout(
-        SliverPadding(
-          padding: padding ?? EdgeInsets.zero,
-          sliver: SuperSliverList(
-            key: ValueKey(context.read<AssistantProvider>().currentAssistantId),
-            delegate: children,
-          ),
-        ),
-        visibleRows.length,
-      );
-    }
-    return PageTransitionSwitcher(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 260),
-      transitionBuilder: (child, primary, secondary) => FadeThroughTransition(
-        fillColor: Colors.transparent,
-        animation: primary.drive(CurveTween(curve: Curves.easeOutCubic)),
-        secondaryAnimation: secondary.drive(
-          CurveTween(curve: Curves.easeInCubic),
-        ),
-        child: child,
-      ),
-      child: ListView.custom(
-        key: ValueKey(
-          Object.hashAll(
-            rows.whereType<_SidebarTileRow>().map((row) => row.chat.id),
-          ),
-        ),
-        controller: controller,
+    }, childCount: visibleRows.length);
+    return mobileLayout(
+      SliverPadding(
         padding: padding ?? EdgeInsets.zero,
-        semanticChildCount: children.estimatedChildCount,
-        childrenDelegate: children,
+        sliver: SuperSliverList(
+          key: ValueKey(context.read<AssistantProvider>().currentAssistantId),
+          delegate: children,
+        ),
       ),
+      visibleRows.length,
     );
   }
-}
-
-/// Max absolute index that still contributes to tile enter stagger.
-/// Indices beyond this share the same delay (~112–140ms).
-const int _kMaxSidebarStaggerIndex = 7;
-
-String _sidebarDateBucketKey(DateTime? date) {
-  if (date == null) return '';
-  final y = date.year.toString().padLeft(4, '0');
-  final m = date.month.toString().padLeft(2, '0');
-  final d = date.day.toString().padLeft(2, '0');
-  return '$y-$m-$d';
 }
 
 class _ChatGroup {
@@ -3139,18 +2465,9 @@ class _SidebarHeaderRow extends _SidebarRow {
 }
 
 class _SidebarTileRow extends _SidebarRow {
-  const _SidebarTileRow({
-    required this.chat,
-    required this.indexInSection,
-    required this.kind,
-    this.dateBucket,
-  });
+  const _SidebarTileRow({required this.chat, required this.kind});
   final ChatItem chat;
-  final int indexInSection;
   final _SidebarHeaderKind kind;
-
-  /// Stable local-day bucket for date-section animation keys; null when pinned.
-  final DateTime? dateBucket;
 }
 
 class _ChatTile extends StatefulWidget {
@@ -3160,7 +2477,6 @@ class _ChatTile extends StatefulWidget {
     required this.textColor,
     this.onTap,
     this.onLongPress,
-    this.onSecondaryTap,
     this.loading = false,
     this.selectionMode = false,
     this.selected = false,
@@ -3171,7 +2487,6 @@ class _ChatTile extends StatefulWidget {
   final Color textColor;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
-  final void Function(Offset globalPosition)? onSecondaryTap;
   final bool loading;
   final bool selectionMode;
   final bool selected;
@@ -3182,35 +2497,6 @@ class _ChatTile extends StatefulWidget {
 }
 
 class _ChatTileState extends State<_ChatTile> {
-  bool _hovered = false;
-  bool _prefetchTriggered = false;
-  bool get _isDesktop =>
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-
-  /// Desktop hover warm-up (cache plan measure 14): fills the service cache
-  /// so a subsequent tap hits the in-memory fast path. Cache-only;
-  /// loadTimelinePage notifies no listeners.
-  void _prefetchOnHover() {
-    if (widget.selectionMode) return;
-    if (_prefetchTriggered) return;
-    _prefetchTriggered = true;
-    final chatService = context.read<ChatService>();
-    // The current conversation is already loaded and backfilled.
-    if (chatService.currentConversationId == widget.chat.id) return;
-    unawaited(() async {
-      try {
-        await chatService.loadTimelinePage(
-          widget.chat.id,
-          limit: ChatService.defaultTimelineInitialSlots,
-        );
-      } catch (_) {
-        // Prefetch failures lose nothing user-visible.
-      }
-    }());
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -3242,123 +2528,84 @@ class _ChatTileState extends State<_ChatTile> {
     } else {
       tileColor = isCurrent ? cs.primary.withValues(alpha: 0.12) : cs.surface;
     }
-    final base = _isDesktop && !widget.selectionMode && !isCurrent && _hovered
-        ? (embedded
-              ? cs.primary.withValues(alpha: 0.08)
-              : cs.surface.withValues(alpha: 0.9))
-        : tileColor;
-    final double vGap = _isDesktop ? 4 : 4;
     return Padding(
-      padding: EdgeInsets.only(bottom: vGap),
-      child: GestureDetector(
-        onSecondaryTapDown: (details) {
-          if (_isDesktop && !widget.selectionMode) {
-            widget.onSecondaryTap?.call(details.globalPosition);
-          }
-        },
-        onLongPress: () {
-          if (_isDesktop || widget.selectionMode) return;
-          widget.onLongPress?.call();
-        },
-        child: MouseRegion(
-          onEnter: (_) {
-            if (_isDesktop) {
-              setState(() => _hovered = true);
-              _prefetchOnHover();
-            }
-          },
-          onExit: (_) {
-            if (_isDesktop) setState(() => _hovered = false);
-          },
-          cursor: _isDesktop
-              ? SystemMouseCursors.click
-              : SystemMouseCursors.basic,
-          child: IosCardPress(
-            baseColor: base,
-            borderRadius: BorderRadius.circular(16),
-            haptics: false,
-            onTap: widget.selectionMode
-                ? () {
-                    Haptics.light();
-                    widget.onToggleSelect?.call();
-                  }
-                : widget.onTap,
-            onLongPress: (_isDesktop || widget.selectionMode)
-                ? null
-                : widget.onLongPress,
-            padding: EdgeInsets.fromLTRB(
-              _isDesktop ? 14 : 14,
-              _isDesktop ? 9 : 10,
-              8,
-              _isDesktop ? 9 : 10,
-            ),
-            child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(end: widget.selectionMode ? 1 : 0),
-              duration: const Duration(milliseconds: 240),
-              curve: Curves.easeOutCubic,
-              builder: (context, t, child) {
-                return Row(
-                  children: [
-                    ClipRect(
-                      child: SizedBox(
-                        width: 28 * t,
-                        child: Opacity(
-                          opacity: t,
-                          child: Transform.scale(
-                            scale: 0.8 + 0.2 * t,
-                            child: IgnorePointer(
-                              child: IosCheckbox(
-                                value: widget.selected,
-                                size: 20,
-                                hitTestSize: 20,
-                                enableHaptics: false,
-                                onChanged: (_) {},
-                              ),
-                            ),
+      padding: const EdgeInsets.only(bottom: 4),
+      child: IosCardPress(
+        baseColor: tileColor,
+        borderRadius: BorderRadius.circular(16),
+        haptics: false,
+        onTap: widget.selectionMode
+            ? () {
+                Haptics.light();
+                widget.onToggleSelect?.call();
+              }
+            : widget.onTap,
+        onLongPress: widget.selectionMode ? null : widget.onLongPress,
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(end: widget.selectionMode ? 1 : 0),
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          builder: (context, t, child) {
+            return Row(
+              children: [
+                ClipRect(
+                  child: SizedBox(
+                    width: 28 * t,
+                    child: Opacity(
+                      opacity: t,
+                      child: Transform.scale(
+                        scale: 0.8 + 0.2 * t,
+                        child: IgnorePointer(
+                          child: IosCheckbox(
+                            value: widget.selected,
+                            size: 20,
+                            hitTestSize: 20,
+                            enableHaptics: false,
+                            onChanged: (_) {},
                           ),
                         ),
                       ),
                     ),
-                    Expanded(
-                      child: Text(
-                        widget.chat.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: _isDesktop ? 14 : 15,
-                          color: widget.textColor,
-                          fontWeight: AppFontWeights.regular,
-                        ),
-                      ),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    widget.chat.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: widget.textColor,
+                      fontWeight: AppFontWeights.regular,
                     ),
-                    if (context.select<ChatService, bool>(
-                      (service) =>
-                          service.composerDrafts?.hasDraft(widget.chat.id) ??
-                          false,
-                    )) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        AppLocalizations.of(context)!.composerDraftLabel,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                    ],
-                    if (compression != null) ...[
-                      const SizedBox(width: 6),
-                      ContextTaskStatusIcon(status: compression),
-                    ],
-                    ToolPermissionBadge(conversationId: widget.chat.id),
-                    if (widget.loading) ...[
-                      const SizedBox(width: 8),
-                      _LoadingDot(),
-                    ],
-                  ],
-                );
-              },
-            ),
-          ),
+                  ),
+                ),
+                if (context.select<ChatService, bool>(
+                  (service) =>
+                      service.composerDrafts?.hasDraft(widget.chat.id) ?? false,
+                )) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    AppLocalizations.of(context)!.composerDraftLabel,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ],
+                if (compression != null) ...[
+                  const SizedBox(width: 6),
+                  ContextTaskStatusIcon(status: compression),
+                ],
+                ToolPermissionBadge(conversationId: widget.chat.id),
+                if (widget.loading) ...[
+                  const SizedBox(width: 8),
+                  _LoadingDot(),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );
@@ -3446,291 +2693,7 @@ class _GroupHeader extends StatelessWidget {
   }
 }
 
-// Desktop: Header tabs (Assistants / Topics)
-class _DesktopSidebarTabs extends StatefulWidget {
-  const _DesktopSidebarTabs({
-    required this.textColor,
-    required this.controller,
-  });
-  final Color textColor;
-  final TabController controller;
-  @override
-  State<_DesktopSidebarTabs> createState() => _DesktopSidebarTabsState();
-}
-
-class _DesktopSidebarTabsState extends State<_DesktopSidebarTabs> {
-  bool _hoverLeft = false;
-  bool _hoverRight = false;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_rebuildOnTabChanged);
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_rebuildOnTabChanged);
-    super.dispose();
-  }
-
-  void _rebuildOnTabChanged() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final idx = widget.controller.index;
-    return SizedBox(
-      height: 40,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final double pad = 4;
-            final double segW = (constraints.maxWidth - pad * 2) / 2;
-            return Container(
-              key: const ValueKey('desktopSidebarTabsSurface'),
-              decoration: BoxDecoration(
-                color: context.appColors.surfaceFill,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Stack(
-                children: [
-                  // Selection knob
-                  AnimatedPositioned(
-                    duration: const Duration(milliseconds: 140),
-                    curve: Curves.easeOutCubic,
-                    left: pad + (idx == 0 ? 0 : segW),
-                    top: pad,
-                    bottom: pad,
-                    width: segW,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 140),
-                      curve: Curves.easeOutCubic,
-                      decoration: BoxDecoration(
-                        color: cs.primary.withValues(
-                          alpha: isDark ? 0.16 : 0.12,
-                        ),
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                    ),
-                  ),
-                  // Left segment
-                  Row(
-                    children: [
-                      Expanded(
-                        child: MouseRegion(
-                          onEnter: (_) => setState(() => _hoverLeft = true),
-                          onExit: (_) => setState(() => _hoverLeft = false),
-                          cursor: SystemMouseCursors.click,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => widget.controller.animateTo(
-                              0,
-                              duration: const Duration(milliseconds: 140),
-                              curve: Curves.easeOutCubic,
-                            ),
-                            child: Stack(
-                              children: [
-                                // Hover wash
-                                AnimatedOpacity(
-                                  duration: const Duration(milliseconds: 120),
-                                  curve: Curves.easeOutCubic,
-                                  opacity: _hoverLeft && idx != 0 ? 1 : 0,
-                                  child: Container(
-                                    margin: EdgeInsets.all(pad),
-                                    decoration: BoxDecoration(
-                                      color: cs.primary.withValues(alpha: 0.06),
-                                      borderRadius: BorderRadius.circular(13),
-                                    ),
-                                  ),
-                                ),
-                                // Label
-                                Center(
-                                  child: AnimatedDefaultTextStyle(
-                                    duration: const Duration(milliseconds: 140),
-                                    curve: Curves.easeOutCubic,
-                                    style:
-                                        (Theme.of(
-                                                  context,
-                                                ).textTheme.titleSmall ??
-                                                TextStyle())
-                                            .copyWith(
-                                              fontSize: 13.5,
-                                              fontWeight:
-                                                  AppFontWeights.emphasis,
-                                              color: idx == 0
-                                                  ? cs.primary
-                                                  : widget.textColor.withValues(
-                                                      alpha: 0.78,
-                                                    ),
-                                            ),
-                                    child: Text(
-                                      l10n.desktopSidebarTabAssistants,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: MouseRegion(
-                          onEnter: (_) => setState(() => _hoverRight = true),
-                          onExit: (_) => setState(() => _hoverRight = false),
-                          cursor: SystemMouseCursors.click,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => widget.controller.animateTo(
-                              1,
-                              duration: const Duration(milliseconds: 140),
-                              curve: Curves.easeOutCubic,
-                            ),
-                            child: Stack(
-                              children: [
-                                AnimatedOpacity(
-                                  duration: const Duration(milliseconds: 120),
-                                  curve: Curves.easeOutCubic,
-                                  opacity: _hoverRight && idx != 1 ? 1 : 0,
-                                  child: Container(
-                                    margin: EdgeInsets.all(pad),
-                                    decoration: BoxDecoration(
-                                      color: cs.primary.withValues(alpha: 0.06),
-                                      borderRadius: BorderRadius.circular(13),
-                                    ),
-                                  ),
-                                ),
-                                Center(
-                                  child: AnimatedDefaultTextStyle(
-                                    duration: const Duration(milliseconds: 140),
-                                    curve: Curves.easeOutCubic,
-                                    style:
-                                        (Theme.of(
-                                                  context,
-                                                ).textTheme.titleSmall ??
-                                                TextStyle())
-                                            .copyWith(
-                                              fontSize: 13.5,
-                                              fontWeight:
-                                                  AppFontWeights.emphasis,
-                                              color: idx == 1
-                                                  ? cs.primary
-                                                  : widget.textColor.withValues(
-                                                      alpha: 0.78,
-                                                    ),
-                                            ),
-                                    child: Text(
-                                      l10n.desktopSidebarTabTopics,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-// Desktop: TabBarView area hosting assistants and topics lists
-class _DesktopTabViews extends StatelessWidget {
-  const _DesktopTabViews({
-    required this.controller,
-    required this.buildAssistants,
-    required this.buildConversations,
-  });
-  final TabController controller;
-  final Widget Function() buildAssistants;
-
-  /// Conversations pane owns its own virtualized scroll view (and controller).
-  final Widget Function() buildConversations;
-
-  @override
-  Widget build(BuildContext context) {
-    return TabBarView(
-      controller: controller,
-      physics: const BouncingScrollPhysics(),
-      children: [
-        // Assistants — leave as a non-virtualized children dump.
-        ListView(
-          padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
-          children: [buildAssistants()],
-        ),
-        // Topics (conversations) — virtualized list owns scrolling.
-        buildConversations(),
-      ],
-    );
-  }
-}
-
-// Legacy (mobile/tablet): original single-list layout with optional inline assistants
-class _LegacyListArea extends StatelessWidget {
-  const _LegacyListArea({
-    required this.isDesktop,
-    required this.assistantsExpanded,
-    required this.buildAssistants,
-    required this.buildConversations,
-  });
-  final bool isDesktop;
-  final bool assistantsExpanded;
-  final Widget Function() buildAssistants;
-
-  /// Builds the virtualized conversations list that owns scrolling, with the
-  /// inline assistants [leading] widget and shared [padding].
-  final Widget Function(Widget leading, EdgeInsets padding) buildConversations;
-
-  @override
-  Widget build(BuildContext context) {
-    final padding = EdgeInsets.fromLTRB(
-      10,
-      (context.watch<SettingsProvider>().showChatListDate || assistantsExpanded)
-          ? (isDesktop ? 2 : 4)
-          : 10,
-      10,
-      16,
-    );
-    final leading = AnimatedSize(
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.easeInOutCubic,
-      alignment: Alignment.topCenter,
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 220),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        transitionBuilder: (child, animation) =>
-            FadeTransition(opacity: animation, child: child),
-        child: !assistantsExpanded
-            ? const SizedBox.shrink()
-            : KeyedSubtree(
-                key: const ValueKey('assistants-inline'),
-                child: buildAssistants(),
-              ),
-      ),
-    );
-    return buildConversations(leading, padding);
-  }
-}
-
-class _AssistantInlineTile extends StatefulWidget {
+class _AssistantInlineTile extends StatelessWidget {
   const _AssistantInlineTile({
     required this.avatar,
     required this.name,
@@ -3739,8 +2702,6 @@ class _AssistantInlineTile extends StatefulWidget {
     required this.onTap,
     required this.onEditTap,
     this.onLongPress,
-    this.onSecondaryTapDown,
-    this.selected = false,
     this.loading = false,
   });
 
@@ -3751,93 +2712,49 @@ class _AssistantInlineTile extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback onEditTap;
   final VoidCallback? onLongPress;
-  final void Function(Offset globalPosition)? onSecondaryTapDown;
-  final bool selected;
   final bool loading;
-
-  @override
-  State<_AssistantInlineTile> createState() => _AssistantInlineTileState();
-}
-
-class _AssistantInlineTileState extends State<_AssistantInlineTile> {
-  bool _hovered = false;
-  bool get _isDesktop =>
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final embedded = widget.embedded;
-    final Color tileColor = _isDesktop
-        ? (embedded
-              ? (widget.selected
-                    ? cs.primary.withValues(alpha: 0.16)
-                    : Colors.transparent)
-              : (widget.selected
-                    ? cs.primary.withValues(alpha: 0.12)
-                    : cs.surface))
-        : (embedded ? Colors.transparent : cs.surface);
-    final Color bg = _isDesktop && !widget.selected && _hovered
-        ? (embedded
-              ? cs.primary.withValues(alpha: 0.08)
-              : cs.surface.withValues(alpha: 0.9))
-        : tileColor;
-    final content = MouseRegion(
-      onEnter: (_) {
-        if (_isDesktop) setState(() => _hovered = true);
-      },
-      onExit: (_) {
-        if (_isDesktop) setState(() => _hovered = false);
-      },
-      cursor: _isDesktop ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      child: IosCardPress(
-        baseColor: bg,
-        borderRadius: BorderRadius.circular(16),
-        haptics: false,
-        onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
-        padding: EdgeInsets.fromLTRB(_isDesktop ? 12 : 4, 6, 12, 6),
-        child: Row(
-          children: [
-            widget.avatar,
-            const SizedBox(width: 16),
-            Expanded(
-              child: Text(
-                widget.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: _isDesktop ? 14 : 15,
-                  fontWeight: AppFontWeights.medium,
-                  color: widget.textColor,
-                ),
+    return IosCardPress(
+      baseColor: embedded ? Colors.transparent : cs.surface,
+      borderRadius: BorderRadius.circular(16),
+      haptics: false,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
+      child: Row(
+        children: [
+          avatar,
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: AppFontWeights.medium,
+                color: textColor,
               ),
             ),
-            if (widget.loading) ...[const SizedBox(width: 8), _LoadingDot()],
-            if (!_isDesktop) ...[
-              const SizedBox(width: 8),
-              IosIconButton(
-                icon: Lucide.Pencil,
-                size: 18,
-                color: cs.onSurface.withValues(alpha: 0.7),
-                padding: const EdgeInsets.all(8),
-                minSize: 36,
-                onTap: widget.onEditTap,
-                semanticLabel: 'Edit assistant',
-              ),
-            ],
-          ],
-        ),
+          ),
+          if (loading) ...[const SizedBox(width: 8), _LoadingDot()],
+          const SizedBox(width: 8),
+          IosIconButton(
+            icon: Lucide.Pencil,
+            size: 18,
+            color: cs.onSurface.withValues(alpha: 0.7),
+            padding: const EdgeInsets.all(8),
+            minSize: 36,
+            onTap: onEditTap,
+            semanticLabel: AppLocalizations.of(
+              context,
+            )!.assistantTagsContextMenuEditAssistant,
+          ),
+        ],
       ),
-    );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onSecondaryTapDown: widget.onSecondaryTapDown == null
-          ? null
-          : (details) => widget.onSecondaryTapDown!(details.globalPosition),
-      child: content,
     );
   }
 }
@@ -3913,13 +2830,11 @@ class _ConversationListSkeletonState extends State<_ConversationListSkeleton>
   }
 }
 
-class _SidebarAssistantHeader extends StatefulWidget {
+class _SidebarAssistantHeader extends StatelessWidget {
   const _SidebarAssistantHeader({
     super.key,
     this.assistant,
     required this.fallbackName,
-    required this.desktop,
-    required this.embedded,
     required this.loading,
     required this.belowList,
     required this.expanded,
@@ -3929,17 +2844,9 @@ class _SidebarAssistantHeader extends StatefulWidget {
 
   final Assistant? assistant;
   final String fallbackName;
-  final bool desktop, embedded, loading, belowList, expanded;
+  final bool loading, belowList, expanded;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-
-  @override
-  State<_SidebarAssistantHeader> createState() =>
-      _SidebarAssistantHeaderState();
-}
-
-class _SidebarAssistantHeaderState extends State<_SidebarAssistantHeader> {
-  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
@@ -3949,54 +2856,45 @@ class _SidebarAssistantHeaderState extends State<_SidebarAssistantHeader> {
         : const Duration(milliseconds: 380);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: MouseRegion(
-        cursor: widget.desktop
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        onEnter: widget.desktop ? (_) => setState(() => _hovered = true) : null,
-        onExit: widget.desktop ? (_) => setState(() => _hovered = false) : null,
-        child: IosCardPress(
-          baseColor: _hovered
-              ? cs.primary.withValues(alpha: .08)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
-          onTap: widget.onTap,
-          onLongPress: widget.onLongPress,
-          padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
-          child: Row(
-            children: [
-              AssistantAvatar(
-                assistant: widget.assistant,
-                fallbackName: widget.fallbackName,
-                size: 32,
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Text(
-                  widget.assistant?.name ?? widget.fallbackName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: widget.desktop ? 14 : 15,
-                    fontWeight: AppFontWeights.medium,
-                    color: cs.onSurface,
-                  ),
+      child: IosCardPress(
+        baseColor: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        onLongPress: onLongPress,
+        padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
+        child: Row(
+          children: [
+            AssistantAvatar(
+              assistant: assistant,
+              fallbackName: fallbackName,
+              size: 32,
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                assistant?.name ?? fallbackName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: AppFontWeights.medium,
+                  color: cs.onSurface,
                 ),
               ),
-              if (widget.loading) ...[const SizedBox(width: 8), _LoadingDot()],
-              const SizedBox(width: 8),
-              AnimatedRotation(
-                turns: widget.expanded != widget.belowList ? .5 : 0,
-                duration: duration,
-                curve: sidebarExpandCurve,
-                child: Icon(
-                  Lucide.ChevronDown,
-                  size: 18,
-                  color: cs.onSurface.withValues(alpha: .7),
-                ),
+            ),
+            if (loading) ...[const SizedBox(width: 8), _LoadingDot()],
+            const SizedBox(width: 8),
+            AnimatedRotation(
+              turns: expanded != belowList ? .5 : 0,
+              duration: duration,
+              curve: sidebarExpandCurve,
+              child: Icon(
+                Lucide.ChevronDown,
+                size: 18,
+                color: cs.onSurface.withValues(alpha: .7),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

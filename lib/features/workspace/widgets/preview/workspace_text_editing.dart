@@ -12,12 +12,9 @@ import '../../../../core/services/workspace/workspace_text_file.dart';
 import '../../../../icons/lucide_adapter.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/widgets/ios_tile_button.dart';
-import '../../../../shared/widgets/ios_text_button.dart';
 import '../../../../shared/widgets/snackbar.dart';
 import '../../../../theme/app_font_weights.dart';
 import '../../../settings/widgets/custom_theme_widgets.dart';
-import '../../../../utils/platform_utils.dart';
-import '../desktop_workspace_button.dart';
 import 'preview_text_document.dart';
 
 enum _EditChoice { keep, save, discard, copy, reload }
@@ -252,10 +249,9 @@ class WorkspaceTextEditing extends ChangeNotifier {
     List<(_EditChoice, String, IconData)> actions,
   ) {
     final cs = Theme.of(context).colorScheme;
-    final desktop = PlatformUtils.isDesktopTarget;
     return showAppDialog<_EditChoice>(
       context,
-      maxWidth: desktop ? 460 : 380,
+      maxWidth: 380,
       child: Builder(
         builder: (dialogContext) => SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -281,49 +277,21 @@ class WorkspaceTextEditing extends ChangeNotifier {
                 ),
               ),
               const SizedBox(height: 12),
-              if (desktop)
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final (choice, label, _)
-                        in actions.skip(1).toList().reversed)
-                      IosTextButton(
-                        label: label,
-                        fontSize: 13,
-                        color: choice == _EditChoice.discard
-                            ? cs.error
-                            : cs.onSurfaceVariant,
-                        onPressed: () =>
-                            Navigator.of(dialogContext).pop(choice),
-                      ),
-                    DesktopWorkspaceButton(
-                      label: actions.first.$2,
-                      icon: actions.first.$3,
-                      primary: true,
-                      onPressed: () =>
-                          Navigator.of(dialogContext).pop(actions.first.$1),
-                    ),
-                  ],
-                )
-              else
-                for (final (choice, label, icon) in actions)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: IosTileButton(
-                      label: label,
-                      icon: icon,
-                      backgroundColor: choice == actions.first.$1
-                          ? cs.primary
-                          : null,
-                      foregroundColor: choice == _EditChoice.discard
-                          ? cs.error
-                          : null,
-                      onTap: () => Navigator.of(dialogContext).pop(choice),
-                    ),
+              for (final (choice, label, icon) in actions)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: IosTileButton(
+                    label: label,
+                    icon: icon,
+                    backgroundColor: choice == actions.first.$1
+                        ? cs.primary
+                        : null,
+                    foregroundColor: choice == _EditChoice.discard
+                        ? cs.error
+                        : null,
+                    onTap: () => Navigator.of(dialogContext).pop(choice),
                   ),
+                ),
             ],
           ),
         ),

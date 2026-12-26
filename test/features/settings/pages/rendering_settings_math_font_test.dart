@@ -1,7 +1,5 @@
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/database/business_preferences.dart';
-import 'package:Kelivo/desktop/desktop_settings_page.dart';
-import 'package:Kelivo/desktop/widgets/desktop_select_dropdown.dart';
 import 'package:Kelivo/features/settings/pages/display_settings_page.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -31,13 +29,11 @@ void main() {
     }
   });
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1400.0]) {
     testWidgets(
-      'the rendering settings picker saves the chat math font on ${desktop ? "desktop" : "mobile"}',
+      'the rendering settings picker saves the chat math font at width $width',
       (tester) async {
-        tester.view.physicalSize = desktop
-            ? const Size(1400, 900)
-            : const Size(390, 844);
+        tester.view.physicalSize = Size(width, width < 1200 ? 844 : 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final settings = (await tester.runAsync(() async {
@@ -52,9 +48,7 @@ void main() {
             child: MaterialApp(
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
-              home: desktop
-                  ? const Scaffold(body: DesktopSettingsPage())
-                  : const RenderingSettingsPage(),
+              home: const RenderingSettingsPage(),
             ),
           ),
         );
@@ -63,19 +57,10 @@ void main() {
         await tester.scrollUntilVisible(
           label,
           300,
-          scrollable: desktop
-              ? find
-                    .descendant(
-                      of: find.byType(SingleChildScrollView),
-                      matching: find.byType(Scrollable),
-                    )
-                    .first
-              : find.byType(Scrollable).first,
+          scrollable: find.byType(Scrollable).first,
         );
         await tester.pumpAndSettle();
-        final trigger = desktop
-            ? find.byType(DesktopSelectDropdown<ChatMathFont>)
-            : label;
+        final trigger = label;
         expect(settings.chatMathFont, ChatMathFont.standard);
         for (final font in [ChatMathFont.stixTwo, ChatMathFont.standard]) {
           await tester.tap(trigger);
@@ -89,9 +74,7 @@ void main() {
         }
         expect(tester.takeException(), isNull);
       },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
-      ),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 }

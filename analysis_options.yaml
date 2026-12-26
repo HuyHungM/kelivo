@@ -36,8 +36,3 @@ analyzer:
     - dependencies/liquid_glass_widgets/**
     - build/**
     - android/**
-    - ios/**
-    - web/**
-    - windows/**
-    - macos/**
-    - linux/**

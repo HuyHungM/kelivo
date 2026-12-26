@@ -12,9 +12,8 @@ import '../../chat/widgets/message_token_footer.dart';
 import '../../chat/widgets/token_display_widget.dart';
 
 class TokenUsagePreview extends StatelessWidget {
-  const TokenUsagePreview({super.key, required this.desktop});
+  const TokenUsagePreview({super.key});
 
-  final bool desktop;
   static const data = MessageTokenUsage(
     turn: TokenUsage(
       promptTokens: 12480,
@@ -88,7 +87,7 @@ class TokenUsagePreview extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              desktop ? l.tokenUsagePreviewDesktop : l.tokenUsagePreviewMobile,
+              l.tokenUsagePreviewMobile,
               style: TextStyle(
                 fontSize: 14,
                 height: 22 / 14,

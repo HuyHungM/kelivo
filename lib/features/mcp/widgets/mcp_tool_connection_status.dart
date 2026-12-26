@@ -18,12 +18,10 @@ class McpToolConnectionStatus extends StatelessWidget {
   const McpToolConnectionStatus({
     super.key,
     required this.serverId,
-    this.desktop = false,
     this.scope,
   });
 
   final String serverId;
-  final bool desktop;
   final McpWorkspaceScope? scope;
 
   @override
@@ -72,33 +70,20 @@ class McpToolConnectionStatus extends StatelessWidget {
         unawaited(recover());
       }
 
-      if (desktop) {
-        unawaited(
-          showDialog<void>(
-            context: context,
-            builder: (ctx) => McpErrorDetailsDialog(
-              serverName: server.name,
-              message: error,
-              onReconnect: () => retry(ctx),
-            ),
+      unawaited(
+        showFormSheet<void>(
+          context,
+          builder: (ctx) => McpErrorDetailsSheet(
+            serverName: server.name,
+            message: error,
+            onReconnect: () => retry(ctx),
           ),
-        );
-      } else {
-        unawaited(
-          showFormSheet<void>(
-            context,
-            builder: (ctx) => McpErrorDetailsSheet(
-              serverName: server.name,
-              message: error,
-              onReconnect: () => retry(ctx),
-            ),
-          ),
-        );
-      }
+        ),
+      );
     }
 
     return Padding(
-      padding: EdgeInsets.only(left: desktop ? 36 : 42, right: 6),
+      padding: EdgeInsets.only(left: 42, right: 6),
       child: Row(
         children: [
           Expanded(

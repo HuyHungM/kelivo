@@ -67,15 +67,17 @@ intentionally preserve edited translations.
 
 To add a language, register its native name and locale in
 `lib/l10n/app_language.dart`, and its target name and glossary in `translate.py`.
-Generate and check its complete ARB before exposing it to users. Include platform
-resources (iOS locale declarations, permission strings and share extension;
-Android accessibility strings) and exercise desktop/mobile language switching,
-follow-system behavior, persistence, and long labels.
+Generate and check its complete ARB before exposing it to users. Include its
+Android accessibility strings and Safe Launch shortcut title, then exercise
+language switching, follow-system behavior, persistence, and long labels.
 
-Native translations use the shipping bilingual `ios/Runner/Info.plist`, the
-English/Chinese share-extension strings, and English/Chinese Android accessibility
-XML as their sources. Updating these sources invalidates the native fingerprint.
-The supported native targets currently share the `ru` / `ko` / `tr` locale codes.
+Native translations are Android-only. Their sources are the English
+`android/app/src/main/res/values/phone_control.xml` and Simplified Chinese
+`values-zh-rCN/phone_control.xml` accessibility strings; updating them
+invalidates the native fingerprint. `sync` writes
+`values-<locale>/phone_control.xml`, and both `sync` and `check` update or verify
+the `values-<locale>/safe_launch.xml` shortcut title. The supported native
+targets are `ru`, `ko`, `tr`, and `vi`; there are no iOS native resources.
 
 Validation uses the parser from the installed Flutter SDK, so it agrees with
 `flutter gen-l10n` instead of approximating ICU with regular expressions. This

@@ -1,3 +1,4 @@
+import 'package:Kelivo/shared/widgets/form_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -15,8 +16,8 @@ Future<String?> promptWorldBookGroupName(
 }) {
   final provider = context.read<WorldBookProvider>();
   final l10n = AppLocalizations.of(context)!;
-  return showDialog<String>(
-    context: context,
+  return showFormSheet<String>(
+    context,
     builder: (_) => TextInputDialog(
       title: groupId == null
           ? l10n.worldBookGroupNew
@@ -33,7 +34,6 @@ Future<String?> promptWorldBookGroupName(
 
 Future<GroupChoice?> chooseWorldBookGroup(
   BuildContext context, {
-  required bool desktop,
   GroupChoice? selected,
   bool moving = false,
 }) {
@@ -46,7 +46,6 @@ Future<GroupChoice?> chooseWorldBookGroup(
     groups: (context) => context.watch<WorldBookProvider>().groups,
     errorMessage: (_) => l10n.worldBookGroupSaveFailed,
     selected: selected,
-    desktop: desktop,
     createGroup: (context) async {
       final provider = context.read<WorldBookProvider>();
       final name = await promptWorldBookGroupName(context);
@@ -60,15 +59,10 @@ Future<GroupChoice?> chooseWorldBookGroup(
   );
 }
 
-Future<void> moveWorldBookToGroup(
-  BuildContext context,
-  String bookId, {
-  required bool desktop,
-}) async {
+Future<void> moveWorldBookToGroup(BuildContext context, String bookId) async {
   final provider = context.read<WorldBookProvider>();
   final destination = await chooseWorldBookGroup(
     context,
-    desktop: desktop,
     moving: true,
     selected: (groupId: provider.groupIdForBook(bookId)),
   );
@@ -87,20 +81,15 @@ Future<void> moveWorldBookToGroup(
 }
 
 class WorldBookGroupButton extends StatelessWidget {
-  const WorldBookGroupButton({
-    super.key,
-    required this.desktop,
-    required this.onPressed,
-  });
+  const WorldBookGroupButton({super.key, required this.onPressed});
 
-  final bool desktop;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) => IosIconButton(
     icon: Lucide.FolderInput,
     size: 16,
-    minSize: desktop ? 32 : 44,
+    minSize: 44,
     tooltip: AppLocalizations.of(context)!.worldBookGroupMove,
     onTap: onPressed,
   );

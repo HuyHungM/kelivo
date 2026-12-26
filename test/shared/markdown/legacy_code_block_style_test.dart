@@ -141,10 +141,7 @@ Second fence
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.macOS,
-      }),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
   for (final dark in [false, true]) {
@@ -287,7 +284,7 @@ Second fence
       },
       variant: TargetPlatformVariant({
         TargetPlatform.iOS,
-        TargetPlatform.macOS,
+        TargetPlatform.android,
       }),
     );
     testWidgets(
@@ -381,10 +378,7 @@ Second fence
         expect(settings.useLegacyCodeBlockStyle, isTrue);
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.macOS,
-      }),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 }

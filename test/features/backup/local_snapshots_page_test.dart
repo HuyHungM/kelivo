@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:Kelivo/core/services/backup/backup_activity.dart';
 import 'package:Kelivo/core/database/chat_database_repository.dart';
 import 'package:Kelivo/core/models/quote_ref.dart';
 import 'package:Kelivo/core/providers/local_snapshot_provider.dart';
@@ -34,6 +36,25 @@ class _CopiesProvider extends LocalSnapshotProvider {
   final preview = _Preview();
   final List<LocalCopy> opened = [];
   bool busy = false;
+  final pending = Completer<MaterializedLocalCopy>();
+  var exportStarts = 0;
+  final released = <MaterializedLocalCopy>[];
+
+  @override
+  Future<MaterializedLocalCopy> materialize(
+    LocalCopy copy, {
+    bool allowForwardCompatible = false,
+    BackupProgressSink? onProgress,
+    BackupCancelToken? cancelToken,
+  }) {
+    exportStarts++;
+    return pending.future;
+  }
+
+  @override
+  Future<void> releaseMaterialized(MaterializedLocalCopy prepared) async {
+    released.add(prepared);
+  }
 
   void showBusyCopy(LocalCopy copy) {
     entries[0] = copy;
@@ -161,7 +182,11 @@ void main() {
     canDelete: canDelete,
   );
 
-  Future<AppLocalizations> pump(WidgetTester tester, _CopiesProvider vm) async {
+  Future<AppLocalizations> pump(
+    WidgetTester tester,
+    _CopiesProvider vm, {
+    ValueNotifier<bool>? showPage,
+  }) async {
     await tester.pumpWidget(
       MultiProvider(
         providers: [
@@ -169,15 +194,18 @@ void main() {
           ChangeNotifierProvider<SettingsProvider>.value(value: settings),
         ],
         child: MaterialApp(
-          theme: ThemeData(
-            platform: tester.view.physicalSize.width < 900
-                ? TargetPlatform.iOS
-                : TargetPlatform.macOS,
-          ),
+          theme: ThemeData(platform: TargetPlatform.android),
           locale: const Locale('zh'),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const LocalSnapshotsPage(),
+          home: showPage == null
+              ? const LocalSnapshotsPage()
+              : ValueListenableBuilder<bool>(
+                  valueListenable: showPage,
+                  builder: (_, active, _) => active
+                      ? const LocalSnapshotsPage()
+                      : const SizedBox.shrink(),
+                ),
         ),
       ),
     );
@@ -187,7 +215,46 @@ void main() {
     )!;
   }
 
-  for (final width in [390.0, 1000.0]) {
+  testWidgets(
+    'a late prepared temporary export is released after its page unmounts',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final copy = retained(canDelete: false);
+      final vm = _CopiesProvider(root, business, [copy]);
+      addTearDown(vm.dispose);
+      final visible = ValueNotifier(true);
+      addTearDown(visible.dispose);
+      final l10n = await pump(tester, vm, showPage: visible);
+      final export = find.text(l10n.localSnapshotActionExport);
+      await tester.ensureVisible(export);
+      await tester.tap(export);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(vm.exportStarts, 1);
+      expect(BackupActivity.isActive, isTrue);
+      visible.value = false;
+      await tester.pump();
+      expect(
+        find.byType(LocalSnapshotsPage, skipOffstage: false),
+        findsNothing,
+      );
+      final prepared = (
+        file: File('${root.path}/temp/snapshot.zip'),
+        temporary: true,
+      );
+      vm.pending.complete(prepared);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(BackupActivity.isActive, isFalse);
+      expect(vm.released, [prepared]);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.android}),
+  );
+
+  for (final width in [390.0, 1200.0]) {
     testWidgets(
       'browse a copy without counts, find a chat and read it at width $width',
       (tester) async {
@@ -231,11 +298,7 @@ void main() {
           width < 900 ? findsNothing : findsOneWidget,
         );
         if (width < 900) {
-          await tester.timedDragFrom(
-            const Offset(2, 320),
-            const Offset(320, 0),
-            const Duration(milliseconds: 350),
-          );
+          await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
           expect(find.text(body), findsNothing);
           expect(find.text('旅行清单'), findsOneWidget);
@@ -328,7 +391,7 @@ void main() {
       await tester.pumpAndSettle();
       final offset = position().pixels;
       expect(offset, greaterThan(2000));
-      for (final width in [390.0, 1000.0]) {
+      for (final width in [390.0, 1200.0]) {
         tester.view.physicalSize = Size(width, 740);
         await tester.pumpAndSettle();
         expect(position().pixels, closeTo(offset, 1));

@@ -6,12 +6,14 @@ import 'package:Kelivo/core/services/api/request_tool_declarations.dart';
 import 'package:Kelivo/core/services/search/search_service.dart'
     show defaultSearchService;
 import 'package:Kelivo/core/database/chat_database_repository.dart';
+import 'package:Kelivo/core/models/api_keys.dart';
 import 'package:Kelivo/core/models/message_part.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
 import 'package:Kelivo/features/home/controllers/chat_actions.dart';
 import 'dart:io';
 import 'package:Kelivo/core/models/model_spec.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:Kelivo/core/models/workspace.dart';
 import 'package:Kelivo/core/models/workspace_binding.dart';
 import 'package:Kelivo/core/services/workspace/workspace_paths.dart';
@@ -207,6 +209,144 @@ void main() {
       'assistant set x --local-tool-ids kelivo',
     ]) {
       expect(data(await run(command))['status'], 'error', reason: command);
+    }
+  });
+
+  test('Nous enable leaves key entry to API-key providers', () async {
+    final nous = await run('provider enable "Nous Research"');
+    expect(data(nous)['status'], 'done', reason: nous.content);
+    expect(settings.getProviderConfig('Nous Research').enabled, isTrue);
+    expect(data(nous), isNot(contains('fillKey')));
+    final zen = await run('provider enable "OpenCode Zen"');
+    expect(data(zen)['fillKey'], 'OpenCode Zen');
+    expect((await run('provider enable --help')).content, contains('OAuth'));
+    expect(
+      (await run('provider --help')).content,
+      contains('kelivo provider enable "Nous Research"'),
+    );
+  });
+
+  test(
+    'Nous conflict disable honors approval and clears only its selections',
+    () async {
+      const id = 'Nous Research';
+      final conflict = ProviderConfig.defaultsFor(
+        'OpenAI Custom',
+      ).copyWith(id: id, name: id, enabled: true, models: ['hermes']);
+      await settings.setProviderConfig(id, conflict);
+      await settings.setCurrentModel(id, 'hermes');
+      await assistants.updateAssistant(
+        assistants
+            .getById(aid)!
+            .copyWith(chatModelProvider: id, chatModelId: 'hermes'),
+      );
+      for (final approved in [false, true]) {
+        final operation = run('provider disable "$id"');
+        await pumpEventQueue(times: 100);
+        final approval = approvals.pendingRequests.single;
+        expect(
+          approval.arguments['effects'],
+          containsAll(['default', 'assistant Test assistant', 'bulk']),
+        );
+        expect(settings.getProviderConfig(id).enabled, isTrue);
+        if (!approved) {
+          approvals.deny(approval.toolCallId, conversationId: 'chat');
+          expect(data(await operation)['status'], 'denied');
+          expect(settings.currentModelKey, '$id::hermes');
+          expect(assistants.getById(aid)!.chatModelProvider, id);
+          continue;
+        }
+        approvals.approve(approval.toolCallId, conversationId: 'chat');
+        final result = await operation;
+        expect(data(result)['status'], 'done', reason: result.content);
+        expect(data(result), isNot(contains('fillKey')));
+        expect(data(result), isNot(contains('undo')));
+      }
+      expect(settings.currentModelKey, isNull);
+      expect(assistants.getById(aid)!.chatModelProvider, isNull);
+      expect(
+        settings.getProviderConfig(id).toJson(),
+        conflict.copyWith(enabled: false).toJson(),
+      );
+      expect(
+        data(await run('provider enable "$id"', full: true))['status'],
+        'error',
+      );
+      expect(
+        (await run('provider disable --help')).content,
+        contains('can only be disabled'),
+      );
+    },
+  );
+
+  test(
+    'Nous disable targets the copy even when the genuine account has the same name',
+    () async {
+      const id = 'Nous Research';
+      final account = settings
+          .getProviderConfig(id)
+          .copyWith(id: 'oauth_nous_saved', enabled: true, models: ['hermes']);
+      await settings.setProviderConfig(account.id, account);
+      await settings.setProviderConfig(id, account);
+      await settings.setCurrentModel(account.id, 'hermes');
+      final result = await run('provider disable "$id"', full: true);
+      expect(data(result)['status'], 'done', reason: result.content);
+      expect(data(result)['id'], id);
+      expect(data(result), isNot(contains('undo')));
+      expect(data(result), isNot(contains('fillKey')));
+      expect(settings.getProviderConfig(id).enabled, isFalse);
+      expect(settings.getProviderConfig(account.id).toJson(), account.toJson());
+      expect(settings.currentModelKey, '${account.id}::hermes');
+    },
+  );
+
+  test(
+    'Nous disable approval cannot transfer from a copy to a matching account',
+    () async {
+      const id = 'Nous Research';
+      final account = settings
+          .getProviderConfig(id)
+          .copyWith(enabled: true, models: ['hermes']);
+      await settings.setProviderConfig(
+        id,
+        account.copyWith(id: 'oauth_nous_saved'),
+      );
+      await settings.setCurrentModel(id, 'hermes');
+      final pending = run('provider disable "$id"');
+      await pumpEventQueue(times: 100);
+      final approval = approvals.pendingRequests.single;
+      await settings.setProviderConfig(id, account);
+      approvals.approve(approval.toolCallId, conversationId: 'chat');
+      expect((await pending).content, contains('target_changed'));
+      expect(settings.getProviderConfig(id).enabled, isTrue);
+      expect(settings.currentModelKey, '$id::hermes');
+    },
+  );
+
+  test('Nous conflicts reject mixed edits and key or model changes', () async {
+    const id = 'Nous Research';
+    final conflict = ProviderConfig.defaultsFor('OpenAI Custom').copyWith(
+      id: id,
+      name: id,
+      enabled: true,
+      models: ['hermes'],
+      apiKeys: [ApiKeyConfig.create('test-key', name: 'saved')],
+    );
+    await settings.setProviderConfig(id, conflict);
+    for (final command in [
+      'provider set "$id" --api-key test-value',
+      'provider set "$id" --enabled false --base-url https://example.test/v1',
+      'provider set "$id" --enabled false --api-key test-value',
+      'provider key add --provider "$id" --api-key test-value',
+      'provider key remove saved --provider "$id"',
+      'provider models add "$id" --model extra',
+      'provider models remove "$id" --model hermes',
+      'provider models disable "$id" --model hermes',
+    ]) {
+      final response = await run(command, full: true);
+      expect(data(response)['status'], 'error', reason: command);
+      expect(data(response), isNot(contains('fillKey')));
+      expect(settings.getProviderConfig(id).toJson(), conflict.toJson());
     }
   });
 
@@ -836,7 +976,7 @@ void main() {
     final temp = await Directory.systemTemp.createTemp('kelivo-control-files');
     addTearDown(() => temp.delete(recursive: true));
     final root = await Directory('${temp.path}/root').create();
-    final paths = WorkspacePaths.native(
+    final paths = WorkspacePaths.sandboxed(
       workspaceHostRoot: root.path,
       sessionHostDir: '${temp.path}/session',
       skillsHostDir: '${temp.path}/skills',
@@ -914,10 +1054,27 @@ void main() {
     'scheduled changes use approval and are persisted by the scheduler',
     () async {
       final previous = debugDefaultTargetPlatformOverride;
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      ScheduledTasksService.configureDevice(harness.preferences);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      const channel = MethodChannel('app.scheduled_tasks');
+      final stored = <String, Map<String, dynamic>>{};
+      Map<String, Object?> snapshot() => {
+        'tasks': [for (final task in stored.values) jsonEncode(task)],
+        'exactAlarms': true,
+      };
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            switch (call.method) {
+              case 'save':
+                final task = Map<String, dynamic>.from(call.arguments as Map);
+                stored[task['id'] as String] = task;
+              case 'delete':
+                stored.remove((call.arguments as Map)['id']);
+            }
+            return snapshot();
+          });
       addTearDown(() {
-        ScheduledTasksService.instance.dispose();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
         debugDefaultTargetPlatformOverride = previous;
       });
       final pending = run(
@@ -1240,7 +1397,7 @@ void main() {
       );
       addTearDown(() => temp.delete(recursive: true));
       final root = await Directory('${temp.path}/root').create();
-      final paths = WorkspacePaths.native(
+      final paths = WorkspacePaths.sandboxed(
         workspaceHostRoot: root.path,
         sessionHostDir: '${temp.path}/session',
         skillsHostDir: '${temp.path}/skills',

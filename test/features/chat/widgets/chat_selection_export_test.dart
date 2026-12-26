@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -59,21 +58,61 @@ Future<void> _openExport(
 }
 
 void main() {
-  testWidgets(
-    'export adapts to platform and keeps dependent thinking options',
-    (tester) async {
-      await _openExport(tester);
-      final desktop = {
-        TargetPlatform.macOS,
-        TargetPlatform.windows,
-        TargetPlatform.linux,
-      }.contains(defaultTargetPlatform);
-      expect(find.byType(Dialog), desktop ? findsOneWidget : findsNothing);
-      expect(find.byType(BottomSheet), desktop ? findsNothing : findsOneWidget);
-      expect(find.text('Markdown'), findsOneWidget);
-      expect(find.text('Plain Text'), findsOneWidget);
-      expect(find.text('Export as Image'), findsOneWidget);
+  testWidgets('mobile selection export keeps dependent thinking options', (
+    tester,
+  ) async {
+    await _openExport(tester);
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('Markdown'), findsOneWidget);
+    expect(find.text('Plain Text'), findsOneWidget);
+    expect(find.text('Export as Image'), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('Show thinking content'),
+      120,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .last,
+    );
+    await tester.pumpAndSettle();
+    IosSwitch tools() => tester.widget<IosSwitch>(find.byType(IosSwitch).first);
+    IosSwitch thinking() =>
+        tester.widget<IosSwitch>(find.byType(IosSwitch).last);
+    expect(tools().value, isFalse);
+    expect(thinking().onChanged, isNull);
+    await tester.tap(find.byType(IosSwitch).first);
+    await tester.pumpAndSettle();
+    expect(tools().value, isTrue);
+    expect(thinking().onChanged, isNotNull);
+    await tester.tap(find.byType(IosSwitch).last);
+    await tester.pumpAndSettle();
+    expect(thinking().value, isTrue);
+    await tester.tap(find.byType(IosSwitch).first);
+    await tester.pumpAndSettle();
+    expect(thinking().value, isFalse);
+    expect(thinking().onChanged, isNull);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Export Format'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  for (final size in [
+    const Size(320, 568),
+    const Size(640, 360),
+    const Size(1280, 800),
+  ]) {
+    testWidgets('export remains scrollable at $size with large text', (
+      tester,
+    ) async {
+      await _openExport(tester, size: size, textScale: 2);
+      expect(find.text('Export Format'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
       await tester.scrollUntilVisible(
         find.text('Show thinking content'),
         120,
@@ -85,69 +124,7 @@ void main() {
             .last,
       );
       await tester.pumpAndSettle();
-      IosSwitch tools() =>
-          tester.widget<IosSwitch>(find.byType(IosSwitch).first);
-      IosSwitch thinking() =>
-          tester.widget<IosSwitch>(find.byType(IosSwitch).last);
-      expect(tools().value, isFalse);
-      expect(thinking().onChanged, isNull);
-      await tester.tap(find.byType(IosSwitch).first);
-      await tester.pumpAndSettle();
-      expect(tools().value, isTrue);
-      expect(thinking().onChanged, isNotNull);
-      await tester.tap(find.byType(IosSwitch).last);
-      await tester.pumpAndSettle();
-      expect(thinking().value, isTrue);
-      await tester.tap(find.byType(IosSwitch).first);
-      await tester.pumpAndSettle();
-      expect(thinking().value, isFalse);
-      expect(thinking().onChanged, isNull);
-      await tester.tapAt(const Offset(5, 5));
-      await tester.pumpAndSettle();
-      expect(find.text('Export Format'), findsNothing);
       expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant({
-      TargetPlatform.android,
-      TargetPlatform.iOS,
-      TargetPlatform.macOS,
-      TargetPlatform.windows,
-      TargetPlatform.linux,
-    }),
-  );
-
-  for (final size in [
-    const Size(320, 568),
-    const Size(640, 360),
-    const Size(1280, 800),
-  ]) {
-    testWidgets(
-      'export remains scrollable at $size with large text',
-      (tester) async {
-        await _openExport(tester, size: size, textScale: 2);
-        expect(find.text('Export Format'), findsOneWidget);
-        if (size.width >= 1280 ||
-            defaultTargetPlatform == TargetPlatform.macOS) {
-          expect(find.byType(BottomSheet), findsNothing);
-          expect(find.byType(Dialog), findsOneWidget);
-        }
-        await tester.scrollUntilVisible(
-          find.text('Show thinking content'),
-          120,
-          scrollable: find
-              .descendant(
-                of: find.byType(ListView),
-                matching: find.byType(Scrollable),
-              )
-              .last,
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      },
-      variant: TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.macOS,
-      }),
-    );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -41,6 +42,7 @@ void main() {
   });
 
   tearDown(() async {
+    env.dispose();
     workspace.dispose();
     if (await rootfsDir.exists()) await rootfsDir.delete(recursive: true);
     if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
@@ -54,7 +56,6 @@ void main() {
       expect(status.ready, isFalse);
       expect(status.reason, 'environment_not_installed');
       expect(status.engine, 'proot');
-      expect(status.sandboxed, isTrue);
     });
 
     test('not ready when rootfs is missing', () async {
@@ -109,7 +110,6 @@ void main() {
       expect(status.ready, isTrue);
       expect(status.reason, isNull);
       expect(status.engine, 'proot');
-      expect(status.sandboxed, isTrue);
     });
   });
 
@@ -294,6 +294,79 @@ void main() {
     expect(exitEmits, 2);
   });
 
+  test(
+    'stdio forwards raw input and keeps a persistent command alive',
+    () async {
+      workspace.handler = (call) {
+        if (call.method == 'probe') return workspace.probeResult;
+        if (call.method == 'exec') {
+          workspace.emit({'type': 'started', 'runId': 'mcp'});
+        }
+        if (call.method == 'cancel') {
+          workspace.emit({'type': 'exit', 'runId': 'mcp', 'exitCode': -1});
+          return true;
+        }
+        return null;
+      };
+      final started = Completer<void>();
+      final subscription = runtime
+          .run(
+            const CommandRequest(
+              runId: 'mcp',
+              command: 'exec server',
+              cwd: '/root',
+              keepStdinOpen: true,
+              timeout: Duration.zero,
+            ),
+          )
+          .listen((event) {
+            if (event is CommandStarted) started.complete();
+          });
+      try {
+        await started.future.timeout(const Duration(seconds: 3));
+        await runtime.writeStdin('mcp', Uint8List.fromList([123, 125, 10]));
+        expect(workspace.argsOf('exec')!['keepStdinOpen'], isTrue);
+        expect(workspace.argsOf('exec')!['timeoutMs'], 0);
+        expect(workspace.argsOf('stdinWrite'), {
+          'runId': 'mcp',
+          'data': [123, 125, 10],
+        });
+      } finally {
+        await subscription.cancel();
+      }
+      expect(
+        workspace.methods,
+        containsAllInOrder(['exec', 'stdinWrite', 'cancel']),
+      );
+    },
+  );
+
+  test(
+    'cancelling a subscription during the readiness probe prevents exec',
+    () async {
+      final probing = Completer<void>();
+      final ready = Completer<Map<String, Object?>>();
+      workspace.handler = (call) {
+        if (call.method == 'probe') {
+          probing.complete();
+          return ready.future;
+        }
+        return null;
+      };
+      final sub = runtime
+          .run(
+            const CommandRequest(runId: 'pending', command: 'true', cwd: '/'),
+          )
+          .listen((_) {});
+      await probing.future.timeout(const Duration(seconds: 3));
+      final cancelled = sub.cancel();
+      ready.complete(workspace.probeResult);
+      await cancelled.timeout(const Duration(seconds: 3));
+      expect(workspace.methods, isNot(contains('exec')));
+      expect(workspace.sink, isNull);
+    },
+  );
+
   test('cancel forwards to the channel', () async {
     await runtime.cancel('run-z');
     expect(workspace.methods, contains('cancel'));
@@ -323,11 +396,63 @@ void main() {
     );
   });
 
+  test('new PTY sessions have unique ids across runtime restarts', () async {
+    final restarted = AndroidProotRuntime(
+      channel: workspace.channel,
+      env: env,
+      rootfsDir: rootfsDir,
+      tmpDir: tmpDir,
+    );
+    final ids = <String>{};
+    for (final instance in [runtime, runtime, restarted]) {
+      final session = await instance.openPty(
+        mounts: const [],
+        cwd: '/',
+        env: const {},
+        cols: 80,
+        rows: 24,
+      );
+      final id = (workspace.calls.last.arguments as Map)['sessionId'] as String;
+      ids.add(id);
+      await session.close();
+      workspace.emit({'type': 'ptyExit', 'sessionId': id, 'exitCode': 0});
+      expect(await session.exitCode, 0);
+    }
+    expect(ids, hasLength(3));
+  });
+
+  test('failed native PTY open releases the event channel', () async {
+    workspace.handler = (call) {
+      if (call.method == 'probe') return workspace.probeResult;
+      if (call.method == 'ptyOpen') {
+        expect(workspace.sink, isNotNull);
+        throw PlatformException(code: 'open_failed');
+      }
+      return null;
+    };
+    await expectLater(
+      runtime.openPty(
+        mounts: const [],
+        cwd: '/',
+        env: const {},
+        cols: 80,
+        rows: 24,
+      ),
+      throwsA(
+        isA<WorkspaceChannelException>().having(
+          (e) => e.code,
+          'code',
+          'open_failed',
+        ),
+      ),
+    );
+    await pumpEventQueue();
+    expect(workspace.sink, isNull);
+  });
+
   test('openPty writes, resizes, closes, and maps exit', () async {
     await env.setProotOptions(shell: '/bin/sh', arguments: '-k\n5.10.0');
     expect(runtime.supportsPty, isTrue);
-    expect(runtime.supportsSystemTerminal, isFalse);
-    expect(runtime.supportsFileManager, isFalse);
 
     final session = await runtime.openPty(
       mounts: const [Mount(host: '/data', guest: '/mnt/data')],

@@ -329,11 +329,7 @@ void main() {
       debugResetHighlightNodeCache();
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       const source = '**strong** and *italic*';
-      for (final platform in [
-        TargetPlatform.android,
-        TargetPlatform.iOS,
-        TargetPlatform.macOS,
-      ]) {
+      for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
         debugDefaultTargetPlatformOverride = platform;
         for (final brightness in Brightness.values) {
           for (final wallpaper in [false, true]) {
@@ -403,7 +399,7 @@ void main() {
       ..writeAsBytesSync(provider.bytes);
     expect(
       (markdownImageProvider(file.uri.toString()) as FileImage).file.path,
-      file.path,
+      file.path.replaceAll(Platform.pathSeparator, '/'),
     );
     expect(markdownImageProvider('data:image/png;base64,invalid!'), isNull);
     expect(

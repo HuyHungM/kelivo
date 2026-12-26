@@ -2282,8 +2282,12 @@ class DataSync {
       req.headers.addAll({..._authHeaders(cfg), ..._extraHeaders(cfg)});
       final streamed = await client.send(req);
       if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-        // Drain the response body to allow the client to close cleanly.
-        await streamed.stream.drain<void>();
+        // The status is enough; do not wait for an unused or unbounded body.
+        try {
+          await streamed.stream.listen((_) {}).cancel();
+        } catch (_) {
+          // Releasing an unused body must not hide the HTTP failure.
+        }
         throw Exception('Download failed: ${streamed.statusCode}');
       }
       file = await BackupStaging.createDownload();

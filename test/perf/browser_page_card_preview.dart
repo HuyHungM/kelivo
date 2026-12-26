@@ -94,11 +94,11 @@ void main() {
         ),
     }),
   );
-  for (final scene in ['phone-light', 'phone-dark', 'desktop']) {
+  for (final scene in ['phone-light', 'phone-dark', 'wide']) {
     testWidgets('browser message capture $scene', (tester) async {
-      final desktop = scene == 'desktop';
+      final wide = scene == 'wide';
       final dark = scene == 'phone-dark';
-      tester.view.physicalSize = Size(desktop ? 1100 : 390, 1000);
+      tester.view.physicalSize = Size(wide ? 1280 : 390, 1000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -145,11 +145,11 @@ void main() {
                   : ThemePalettes.defaultPalette.light,
               brightness: dark ? Brightness.dark : Brightness.light,
               fontFamily: 'CardPreview',
-              platform: desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
+              platform: TargetPlatform.android,
             ),
             home: MediaQuery(
               data: MediaQueryData(
-                size: Size(desktop ? 1100 : 390, 1000),
+                size: Size(wide ? 1280 : 390, 1000),
                 disableAnimations: true,
               ),
               child: RepaintBoundary(
@@ -157,7 +157,7 @@ void main() {
                 child: Scaffold(
                   body: Padding(
                     padding: EdgeInsets.symmetric(
-                      horizontal: desktop ? 190 : 12,
+                      horizontal: wide ? 190 : 12,
                       vertical: 24,
                     ),
                     child: Column(

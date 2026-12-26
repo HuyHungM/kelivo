@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:provider/provider.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'dart:ui' as ui;
@@ -138,10 +136,6 @@ class HomeMobileScaffold extends StatelessWidget {
   }
 
   PreferredSizeWidget _buildAppBar(BuildContext context, ColorScheme cs) {
-    final isDesktopPlatform =
-        defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux;
     final useNewAssistantAvatarUx = context
         .watch<SettingsProvider>()
         .useNewAssistantAvatarUx;
@@ -150,10 +144,7 @@ class HomeMobileScaffold extends StatelessWidget {
       isTemporary: temporaryConversationEnabled,
       builder: (context, title) => AnimatedTextSwap(
         text: title,
-        style: TextStyle(
-          fontSize: isDesktopPlatform ? 14 : 16,
-          fontWeight: AppFontWeights.medium,
-        ),
+        style: TextStyle(fontSize: 16, fontWeight: AppFontWeights.medium),
       ),
     );
 

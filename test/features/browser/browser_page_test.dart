@@ -18,7 +18,6 @@ import 'package:Kelivo/core/services/browser/browser_store.dart';
 import 'package:Kelivo/core/services/haptics.dart';
 import 'package:Kelivo/features/browser/models/browser_models.dart';
 import 'package:Kelivo/features/browser/browser_tabs_route.dart';
-import 'package:Kelivo/features/browser/pages/browser_desktop_layout.dart';
 import 'package:Kelivo/features/browser/pages/browser_mobile_layout.dart';
 import 'package:Kelivo/features/browser/pages/browser_management_page.dart';
 import 'package:Kelivo/features/browser/pages/browser_page.dart';
@@ -29,7 +28,6 @@ import 'package:Kelivo/features/browser/widgets/browser_library.dart';
 import 'package:Kelivo/features/browser/widgets/browser_settings.dart';
 import 'package:Kelivo/features/browser/widgets/browser_tabs.dart';
 import 'package:Kelivo/features/browser/widgets/browser_transition_snapshot.dart';
-import 'package:Kelivo/features/browser/widgets/browser_window_chrome.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/custom_bottom_sheet.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
@@ -126,13 +124,8 @@ void main() {
     Size size = const Size(390, 844),
     double textScale = 1,
     bool reduceMotion = false,
-    bool embedded = false,
-    bool shortcutsEnabled = true,
     bool settle = true,
     ThemeData? theme,
-    VoidCallback? onClose,
-    VoidCallback? onExpand,
-    VoidCallback? onDock,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -157,11 +150,6 @@ void main() {
             service: service,
             conversationId: conversationId,
             initialTabId: initialTabId,
-            embedded: embedded,
-            shortcutsEnabled: shortcutsEnabled,
-            onClose: onClose,
-            onExpand: onExpand,
-            onDock: onDock,
           ),
         ),
       ),
@@ -534,7 +522,6 @@ void main() {
         await mount(
           tester,
           conversationId: 'chat-a',
-          embedded: true,
           size: const Size(1100, 800),
         );
         expect(service.activeTabId, conversationTab.id);
@@ -561,7 +548,7 @@ void main() {
         expect(find.byKey(const ValueKey('fakeNativeView')), findsOneWidget);
         expect(find.text('Kelivo'), findsNothing);
 
-        // Docking must also honor the explicit handoff if global selection
+        // A later route must also honor the explicit handoff if global selection
         // changes while the outgoing route finishes detaching.
         await tester.pumpWidget(const SizedBox.shrink());
         await service.selectTab(conversationTab.id);
@@ -569,7 +556,6 @@ void main() {
           tester,
           conversationId: 'chat-a',
           initialTabId: selected.id,
-          embedded: true,
           size: const Size(1100, 800),
         );
         expect(service.activeTabId, selected.id);
@@ -668,7 +654,7 @@ void main() {
   browserTestWidgets(
     'personal tabs stay visible when opened from another chat',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       final personal = await service.createTab(url: 'https://personal.example');
       await service.createTab(ownerSessionId: 'chat-a');
       await mount(
@@ -677,11 +663,13 @@ void main() {
         initialTabId: personal.id,
         size: const Size(1200, 800),
       );
-      final strip = tester.widget<BrowserTabStrip>(
-        find.byType(BrowserTabStrip),
+      await openMobileMenuItem(tester, 'Tabs (1)');
+      expect(find.byType(BrowserTabOverview), findsOneWidget);
+      expect(
+        find.byKey(ValueKey('browserTabCard-${personal.id}')),
+        findsOneWidget,
       );
-      expect(strip.tabs.map((tab) => tab.id), [personal.id]);
-      expect(strip.activeId, personal.id);
+      expect(service.activeTabId, personal.id);
       expect(tester.takeException(), isNull);
     },
   );
@@ -710,13 +698,7 @@ void main() {
           ],
         };
         service = BrowserService(supported: true, store: store);
-        await mount(
-          tester,
-          conversationId: 'chat-a',
-          embedded: true,
-          shortcutsEnabled: false,
-          settle: false,
-        );
+        await mount(tester, conversationId: 'chat-a', settle: false);
         expect(service.isInitialized, isFalse);
         await tester.pumpWidget(const SizedBox.shrink());
         ready.complete();
@@ -894,7 +876,6 @@ void main() {
               ? isA<BrowserTabsRoute>()
               : isA<MaterialPageRoute<void>>(),
         );
-        expect(BrowserGlassBackdrop.nativeOf(tester.element(page)), isFalse);
         expect(tester.getSize(page), const Size(390, 844));
         expect(find.byType(Dialog), findsNothing);
         expect(find.byType(CustomBottomSheet), findsNothing);
@@ -1235,117 +1216,6 @@ void main() {
   );
 
   browserTestWidgets(
-    'full page keeps an explicit dock action even with history and narrow width',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      await service.initialize();
-      final tab = await service.createTab(url: 'https://example.com');
-      var docks = 0;
-      for (final width in [1200.0, 520.0]) {
-        await mount(tester, size: Size(width, 800), onDock: () => docks++);
-        engines[tab.id]!.onChanged(const BrowserPageState(canGoBack: true));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Open in sidebar'));
-        await tester.pumpAndSettle();
-        expect(engines[tab.id]!.backCalls, 0);
-      }
-      expect(docks, 2);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  for (final nativeInsets in [false, true]) {
-    browserTestWidgets(
-      'iOS webpage footer stays above expanded and collapsed controls (native insets: $nativeInsets)',
-      (tester) async {
-        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-        tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
-        addTearDown(tester.view.resetViewPadding);
-        const channel = MethodChannel('app.browser_window');
-        final insets = <Map<dynamic, dynamic>>[];
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          (call) async {
-            if (call.method == 'supportsBrowserViewportInsets') {
-              return nativeInsets;
-            }
-            if (call.method == 'setBrowserViewportInsets') {
-              insets.add(call.arguments as Map<dynamic, dynamic>);
-              return true;
-            }
-            if (call.method == 'getBrowserReduceTransparency') return false;
-            return null;
-          },
-        );
-        addTearDown(() {
-          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            channel,
-            null,
-          );
-        });
-        await service.initialize();
-        final tab = await service.createTab(url: 'https://example.com');
-        await mount(tester);
-        final engine = engines[tab.id]!;
-        final viewport = find.byKey(const ValueKey('fakeNativeView'));
-        final original = tester.getRect(viewport);
-        final state = tester.state(find.byType(_EngineView));
-
-        Future<void> checkFooter() async {
-          final bounds = tester.getRect(viewport);
-          final bottomInset = nativeInsets
-              ? (insets.last['bottom'] as num).toDouble()
-              : 0.0;
-          final contentBottom = bounds.bottom - bottomInset;
-          final progress = tester
-              .widget<BrowserAddressBar>(find.byType(BrowserAddressBar))
-              .collapseProgress;
-          expect(contentBottom, closeTo(746 + 34 * progress, .001));
-          expect(
-            contentBottom,
-            lessThanOrEqualTo(
-              tester.getRect(find.byType(BrowserAddressBar)).top,
-            ),
-          );
-          expect(
-            tester
-                .getRect(find.byKey(const ValueKey('browserMobileBottomEdge')))
-                .top,
-            contentBottom,
-          );
-          final taps = engine.humanPointerDowns;
-          for (final x in [20.0, bounds.center.dx, bounds.right - 20]) {
-            await tester.tapAt(Offset(x, contentBottom - 2));
-          }
-          expect(engine.humanPointerDowns, taps + 3);
-          if (nativeInsets) expect(bounds, original);
-          expect(tester.state(find.byType(_EngineView)), same(state));
-        }
-
-        await checkFooter();
-        for (final offset in [160.0, 4000.0, 3980.0]) {
-          engine.onChanged(_scroll(offset));
-          await tester.pump();
-          for (var frame = 0; frame < 12; frame++) {
-            await tester.pump(const Duration(milliseconds: 16));
-            await checkFooter();
-          }
-          await tester.pumpAndSettle();
-          await checkFooter();
-        }
-        expect(engine.viewMounts, 1);
-        expect(engine.viewDisposals, 0);
-        if (nativeInsets) {
-          expect(insets.first['top'], 59);
-          expect(insets.first['bottom'], 98);
-          expect(insets.any((value) => value['bottom'] == 64), isTrue);
-          expect(insets.last['bottom'], 98);
-        }
-      },
-    );
-  }
-
-  browserTestWidgets(
     'address keyboard preserves viewport through dismiss and yields to webpage input',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -1445,108 +1315,6 @@ void main() {
     },
   );
 
-  browserTestWidgets(
-    'address keyboard dismissal never drops the dock into the home indicator',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
-      addTearDown(tester.view.resetViewPadding);
-      addTearDown(tester.view.resetViewInsets);
-      await service.initialize();
-      final tab = await service.createTab(url: 'https://example.com');
-      await mount(tester);
-      final viewport = find.byKey(const ValueKey('fakeNativeView'));
-      final before = tester.getRect(viewport);
-      final state = tester.state(find.byType(_EngineView));
-      await tester.tap(find.byType(BrowserAddressBar));
-      await tester.pumpAndSettle();
-      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-      await tester.pump();
-      tester
-          .widget<BrowserAddressBar>(find.byType(BrowserAddressBar))
-          .focusNode
-          .unfocus();
-      for (final inset in [300.0, 120.0, 34.0, 20.0, 1.0, 0.0]) {
-        tester.view.viewInsets = FakeViewPadding(bottom: inset);
-        await tester.pump();
-        final bottom = tester.getRect(find.byType(BrowserAddressBar)).bottom;
-        final lowerBoundary = 844 - (inset > 34 ? inset : 34);
-        expect(
-          bottom,
-          closeTo(lowerBoundary - 10, .001),
-          reason: 'The $inset inset frame must stop above the safe area',
-        );
-        expect(tester.getRect(viewport), before);
-        expect(tester.state(find.byType(_EngineView)), same(state));
-      }
-      expect(engines[tab.id]!.viewMounts, 1);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  browserTestWidgets(
-    'native form keyboard expands collapsed chrome and keeps stable dismissal geometry',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
-      addTearDown(tester.view.resetViewPadding);
-      addTearDown(tester.view.resetViewInsets);
-      await service.initialize();
-      final tab = await service.createTab(url: 'https://example.com');
-      await mount(tester);
-      final engine = engines[tab.id]!;
-      final viewport = find.byKey(const ValueKey('fakeNativeView'));
-      final before = tester.getRect(viewport);
-      final state = tester.state(find.byType(_EngineView));
-      engine.onChanged(_scroll(100));
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<BrowserAddressBar>(find.byType(BrowserAddressBar))
-            .collapseProgress,
-        1,
-      );
-      // Native webpage fields do not focus Flutter's address field.
-      expect(
-        tester
-            .widget<BrowserAddressBar>(find.byType(BrowserAddressBar))
-            .focusNode
-            .hasFocus,
-        isFalse,
-      );
-      for (final inset in [300.0, 120.0, 34.0, 20.0, 1.0, 0.0]) {
-        tester.view.viewInsets = FakeViewPadding(bottom: inset);
-        await tester.pump();
-        final bar = tester.widget<BrowserAddressBar>(
-          find.byType(BrowserAddressBar),
-        );
-        expect(bar.collapseProgress, 0);
-        final lowerBoundary = 844 - (inset > 34 ? inset : 34);
-        expect(
-          tester.getRect(find.byType(BrowserAddressBar)).bottom,
-          closeTo(lowerBoundary - 10, .001),
-        );
-        expect(
-          tester.getRect(viewport).height,
-          before.height - (inset > 34 ? inset - 34 : 0),
-        );
-        expect(tester.state(find.byType(_EngineView)), same(state));
-        if (inset > 0) {
-          engine.onChanged(_scroll(400 + inset));
-          await tester.pump();
-          expect(
-            tester
-                .widget<BrowserAddressBar>(find.byType(BrowserAddressBar))
-                .collapseProgress,
-            0,
-          );
-        }
-      }
-      expect(engine.viewMounts, 1);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
   browserTestWidgets('start wallpaper reaches beneath the status bar', (
     tester,
   ) async {
@@ -1558,311 +1326,6 @@ void main() {
     expect(tester.getRect(find.byType(BrowserStartPage)).bottom, 844);
     expect(tester.takeException(), isNull);
   });
-
-  browserTestWidgets(
-    'embedded browser isolates inactive shortcuts and delegates close and expand',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      const channel = MethodChannel('app.browser_window');
-      final calls = <MethodCall>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-        call,
-      ) async {
-        calls.add(call);
-        return null;
-      });
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          null,
-        ),
-      );
-      Future<void> nativeShortcut(String key) {
-        final done = Completer<void>();
-        tester.binding.channelBuffers.push(
-          channel.name,
-          channel.codec.encodeMethodCall(MethodCall('shortcut', key)),
-          (_) => done.complete(),
-        );
-        return done.future;
-      }
-
-      Future<void> keyboardReload() async {
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-        await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-        await tester.pumpAndSettle();
-      }
-
-      await service.initialize();
-      final tab = await service.createTab(url: 'https://example.com');
-      var closes = 0;
-      var expands = 0;
-      Future<void> show({required bool shortcuts}) => mount(
-        tester,
-        size: const Size(560, 800),
-        embedded: true,
-        shortcutsEnabled: shortcuts,
-        onClose: () => closes++,
-        onExpand: () => expands++,
-      );
-      await show(shortcuts: false);
-      final engine = engines[tab.id]!;
-      final pageState = tester.state(find.byType(BrowserPage));
-      final window = tester.widget<BrowserWindowChrome>(
-        find.byType(BrowserWindowChrome),
-      );
-      expect(window.windowSpacing, isFalse);
-      expect(window.shortcutsEnabled, isFalse);
-      expect(
-        tester
-            .widget<BrowserDesktopLayout>(find.byType(BrowserDesktopLayout))
-            .embedded,
-        isTrue,
-      );
-      expect(tester.getRect(find.byType(BrowserTabStrip)).left, 0);
-      expect(find.byTooltip('Close browser'), findsNothing);
-      await nativeShortcut('r');
-      await nativeShortcut('t');
-      await nativeShortcut('f');
-      await keyboardReload();
-      expect(engine.reloadCalls, 0);
-      expect(service.tabs, hasLength(1));
-      expect(find.byKey(const ValueKey('browserFindField')), findsNothing);
-      expect(
-        calls.any(
-          (call) => call.method == 'setBrowserChrome' && call.arguments == true,
-        ),
-        isFalse,
-      );
-      await tester.tap(find.byTooltip('Open in full page'));
-      await tester.pumpAndSettle();
-      expect(expands, 1);
-      await tester.tap(find.byTooltip('Close browser panel'));
-      await tester.pumpAndSettle();
-      expect(closes, 1);
-      expect(find.byType(BrowserPage), findsOneWidget);
-      await show(shortcuts: true);
-      expect(
-        identical(tester.state(find.byType(BrowserPage)), pageState),
-        isTrue,
-      );
-      await nativeShortcut('r');
-      await keyboardReload();
-      expect(engine.reloadCalls, 2);
-      expect(engine.viewMounts, 1);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  browserTestWidgets(
-    'desktop overview replaces only content and returns to the same mounted viewport',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      await service.initialize();
-      final tab = await service.createTab(url: 'https://example.com');
-      await mount(tester, size: const Size(1200, 800));
-      final engine = engines[tab.id]!;
-      final nativeView = find.byType(_EngineView, skipOffstage: false);
-      final viewport = find.byKey(
-        const ValueKey('fakeNativeView'),
-        skipOffstage: false,
-      );
-      final nativeState = tester.state(nativeView);
-      final viewportElement = tester.element(viewport);
-      final viewportBounds = tester.getRect(viewport);
-      final header = find.byKey(const ValueKey('browserDesktopHeader'));
-      final headerBounds = tester.getRect(header);
-      final route = ModalRoute.of(tester.element(find.byType(BrowserPage)));
-      for (final useTopTab in [false, true]) {
-        await tester.tap(find.byTooltip('Tabs'));
-        await tester.pumpAndSettle();
-        final overview = find.byType(BrowserTabOverview);
-        expect(overview, findsOneWidget);
-        expect(find.byKey(const ValueKey('browserPanel')), findsNothing);
-        expect(find.byType(Dialog), findsNothing);
-        expect(
-          identical(ModalRoute.of(tester.element(overview)), route),
-          isTrue,
-        );
-        expect(
-          ModalRoute.of(tester.element(overview)),
-          isNot(isA<PopupRoute<void>>()),
-        );
-        expect(tester.getRect(header), headerBounds);
-        expect(tester.getSize(overview).width, 1200);
-        expect(Visibility.of(tester.element(viewport)), isFalse);
-        expect(viewport.hitTestable(), findsNothing);
-        expect(identical(tester.state(nativeView), nativeState), isTrue);
-        expect(identical(tester.element(viewport), viewportElement), isTrue);
-        expect(engine.viewMounts, 1);
-        expect(engine.viewDisposals, 0);
-        await tester.tap(
-          find.byKey(
-            ValueKey(
-              useTopTab
-                  ? 'browserDesktopTab-${tab.id}'
-                  : 'browserTabCard-${tab.id}',
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(overview, findsNothing);
-        expect(Visibility.of(tester.element(viewport)), isTrue);
-        expect(viewport.hitTestable(), findsOneWidget);
-        expect(identical(tester.state(nativeView), nativeState), isTrue);
-        expect(identical(tester.element(viewport), viewportElement), isTrue);
-        expect(tester.getRect(viewport), viewportBounds);
-        expect(engine.viewMounts, 1);
-        expect(engine.viewDisposals, 0);
-      }
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  browserTestWidgets(
-    'desktop overview new card and address actions return to browser editing',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      await service.initialize();
-      final original = await service.createTab(url: 'https://example.com');
-      await mount(tester, size: const Size(1200, 800));
-      final overview = find.byType(BrowserTabOverview);
-      final address = find.byType(BrowserAddressBar);
-      final field = find.byKey(const ValueKey('browserAddressField'));
-      await tester.tap(find.byTooltip('Tabs'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('browserNewTabCard')));
-      await tester.pumpAndSettle();
-      expect(overview, findsNothing);
-      expect(service.tabs, hasLength(2));
-      final createdId = service.activeTabId!;
-      expect(createdId, isNot(original.id));
-      expect(service.activeTab!.url, 'about:blank');
-      expect(
-        tester.widget<BrowserAddressBar>(address).focusNode.hasFocus,
-        isTrue,
-      );
-      expect(field, findsOneWidget);
-      await tester.enterText(field, 'https://created.example');
-      await tester.testTextInput.receiveAction(TextInputAction.go);
-      await tester.pumpAndSettle();
-      expect(service.activeTab!.url, 'https://created.example');
-      final createdEngine = engines[createdId]!;
-      final createdView = find.byWidgetPredicate(
-        (widget) => widget is _EngineView && widget.engine == createdEngine,
-      );
-      final nativeState = tester.state(createdView);
-
-      await tester.tap(find.byTooltip('Tabs'));
-      await tester.pumpAndSettle();
-      expect(overview, findsOneWidget);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-      await tester.pumpAndSettle();
-      expect(overview, findsNothing);
-      expect(
-        tester.widget<BrowserAddressBar>(address).focusNode.hasFocus,
-        isTrue,
-      );
-      expect(
-        tester.widget<BrowserTextField>(field).controller.text,
-        'https://created.example',
-      );
-      expect(identical(tester.state(createdView), nativeState), isTrue);
-
-      await tester.tap(find.byTooltip('Tabs'));
-      await tester.pumpAndSettle();
-      expect(overview, findsOneWidget);
-      // Address navigation can also originate from paste-and-go or another
-      // toolbar callback while the overview has focus.
-      tester
-          .widget<BrowserAddressBar>(address)
-          .onSubmitted('https://changed.example');
-      await tester.pumpAndSettle();
-      expect(overview, findsNothing);
-      expect(service.activeTab!.url, 'https://changed.example');
-      expect(service.activeTabId, createdId);
-      expect(identical(tester.state(createdView), nativeState), isTrue);
-      await tester.tap(find.byTooltip('Tabs'));
-      await tester.pumpAndSettle();
-      expect(overview, findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(overview, findsNothing);
-      expect(Visibility.of(tester.element(createdView)), isTrue);
-      await tester.tap(find.byTooltip('Tabs'));
-      await tester.pumpAndSettle();
-      expect(overview, findsOneWidget);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-      await tester.pumpAndSettle();
-      expect(overview, findsNothing);
-      expect(find.byKey(const ValueKey('browserFindField')), findsOneWidget);
-      expect(Visibility.of(tester.element(createdView)), isTrue);
-      expect(identical(tester.state(createdView), nativeState), isTrue);
-      expect(createdEngine.viewMounts, 1);
-      expect(createdEngine.viewDisposals, 0);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  browserTestWidgets(
-    'macOS native shortcuts share browser actions and find retains its query',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      const channel = MethodChannel('app.browser_window');
-      Future<void> shortcut(String key) {
-        final done = Completer<void>();
-        tester.binding.channelBuffers.push(
-          channel.name,
-          channel.codec.encodeMethodCall(MethodCall('shortcut', key)),
-          (_) => done.complete(),
-        );
-        return done.future;
-      }
-
-      await service.initialize();
-      final tab = await service.createTab(url: 'https://example.com');
-      await mount(tester, size: const Size(1100, 800));
-      await shortcut('f');
-      await tester.pumpAndSettle();
-      final field = find.byKey(const ValueKey('browserFindField'));
-      final input = field;
-      expect(field, findsOneWidget);
-      await tester.enterText(input, 'kept query');
-      await shortcut('l');
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<BrowserAddressBar>(find.byType(BrowserAddressBar))
-            .focusNode
-            .hasFocus,
-        isTrue,
-      );
-      await shortcut('f');
-      await tester.pumpAndSettle();
-      expect(field, findsOneWidget);
-      final findInput = tester.widget<BrowserTextField>(input);
-      expect(findInput.controller.text, 'kept query');
-      expect(findInput.focusNode!.hasFocus, isTrue);
-
-      await shortcut('r');
-      await tester.pumpAndSettle();
-      expect(engines[tab.id]!.reloadCalls, 1);
-      await shortcut('t');
-      await tester.pumpAndSettle();
-      expect(service.tabs.length, 2);
-      expect(service.activeTabId, isNot(tab.id));
-      await shortcut('w');
-      await tester.pumpAndSettle();
-      expect(service.tabs.length, 1);
-      expect(service.activeTabId, tab.id);
-      expect(tester.takeException(), isNull);
-    },
-  );
 
   browserTestWidgets(
     'observing absorbs page input and only explicit takeover interrupts the agent',
@@ -2009,13 +1472,7 @@ void main() {
     },
   );
 
-  for (final platform in [
-    TargetPlatform.iOS,
-    TargetPlatform.android,
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-    TargetPlatform.linux,
-  ]) {
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     for (final brightness in Brightness.values) {
       browserTestWidgets(
         'browser inherits app colors on $platform / $brightness',
@@ -2025,37 +1482,18 @@ void main() {
             seedColor: const Color(0xff9b6234),
             brightness: brightness,
           );
-          final desktop = [
-            TargetPlatform.macOS,
-            TargetPlatform.windows,
-            TargetPlatform.linux,
-          ].contains(platform);
           await mount(
             tester,
             theme: ThemeData(colorScheme: colors),
-            size: desktop ? const Size(1100, 800) : const Size(390, 844),
-            embedded: desktop,
-            shortcutsEnabled: false,
+            size: platform == TargetPlatform.android
+                ? const Size(1200, 800)
+                : const Size(390, 844),
           );
           final address = find.byType(BrowserAddressBar);
           final actual = Theme.of(tester.element(address)).colorScheme;
           expect(actual.primary, colors.primary);
           expect(actual.surface, colors.surface);
           expect(actual.onSurface, colors.onSurface);
-          if (desktop) {
-            final header = find.byKey(const ValueKey('browserDesktopHeader'));
-            final cover = tester.widget<DecoratedBox>(
-              find
-                  .descendant(
-                    of: header,
-                    matching: find.byKey(
-                      const ValueKey('browserMaterialCover'),
-                    ),
-                  )
-                  .first,
-            );
-            expect((cover.decoration as BoxDecoration).color, colors.surface);
-          }
           expect(tester.takeException(), isNull);
         },
       );
@@ -2110,62 +1548,42 @@ void main() {
     },
   );
 
-  for (final platform in [
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-    TargetPlatform.linux,
-  ]) {
-    browserTestWidgets(
-      'desktop tab overview remains observational on $platform',
-      (tester) async {
-        debugDefaultTargetPlatformOverride = platform;
-        final tab = await service.createTab(
-          url: 'https://example.com',
-          ownerSessionId: 'chat-a',
-        );
-        await mount(
-          tester,
-          conversationId: 'chat-a',
-          size: const Size(1100, 800),
-          embedded: true,
-        );
-        final pending = Completer<void>();
-        final outcome = service
-            .runAgentAction<void>(
-              sessionId: 'chat-a',
-              tabId: tab.id,
-              label: 'extract',
-              action: () => pending.future,
-            )
-            .then<Object?>((_) => null, onError: (Object error) => error);
-        try {
-          await tester.pumpAndSettle();
-          final mounts = engines[tab.id]!.viewMounts;
-          await tester.tap(find.byTooltip('All tabs'));
-          await tester.pumpAndSettle();
-          expect(find.byType(BrowserTabOverview), findsOneWidget);
-          expect(service.agentPaused, isFalse);
-          await tester.tap(find.byTooltip('All tabs'));
-          await tester.pumpAndSettle();
-          expect(find.byType(BrowserTabOverview), findsNothing);
-          expect(service.agentPaused, isFalse);
-          await tester.tap(find.byTooltip('More').last);
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Tabs (1)'));
-          await tester.pumpAndSettle();
-          expect(find.byType(BrowserTabOverview), findsOneWidget);
-          expect(service.agentPaused, isFalse);
-          expect(engines[tab.id]!.viewMounts, mounts);
-          pending.complete();
-          expect(await outcome, isNull);
-          expect(tester.takeException(), isNull);
-        } finally {
-          if (!pending.isCompleted) pending.complete();
-        }
-      },
+  browserTestWidgets('wide Android tab overview remains observational', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final tab = await service.createTab(
+      url: 'https://example.com',
+      ownerSessionId: 'chat-a',
     );
-  }
-
+    await mount(tester, conversationId: 'chat-a', size: const Size(1200, 800));
+    final pending = Completer<void>();
+    final outcome = service
+        .runAgentAction<void>(
+          sessionId: 'chat-a',
+          tabId: tab.id,
+          label: 'extract',
+          action: () => pending.future,
+        )
+        .then<Object?>((_) => null, onError: (Object error) => error);
+    try {
+      await tester.pumpAndSettle();
+      final mounts = engines[tab.id]!.viewMounts;
+      await openMobileMenuItem(tester, 'Tabs (1)');
+      expect(find.byType(BrowserTabOverview), findsOneWidget);
+      expect(service.agentPaused, isFalse);
+      await tester.tap(find.byTooltip('Done').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(BrowserTabOverview), findsNothing);
+      expect(service.agentPaused, isFalse);
+      expect(engines[tab.id]!.viewMounts, mounts);
+      pending.complete();
+      expect(await outcome, isNull);
+      expect(tester.takeException(), isNull);
+    } finally {
+      if (!pending.isCompleted) pending.complete();
+    }
+  });
   browserTestWidgets('large-text agent controls fit a narrow mobile viewport', (
     tester,
   ) async {
@@ -2416,19 +1834,14 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
+  for (final size in [const Size(390, 844), const Size(1200, 800)]) {
     browserTestWidgets(
-      'menu omits redundant Forward while toolbar works (desktop: $desktop)',
+      'menu omits redundant Forward while Android toolbar works at $size',
       (tester) async {
-        debugDefaultTargetPlatformOverride = desktop
-            ? TargetPlatform.macOS
-            : TargetPlatform.iOS;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
         await service.initialize();
         final tab = await service.createTab(url: 'https://example.com');
-        await mount(
-          tester,
-          size: desktop ? const Size(1100, 800) : const Size(390, 844),
-        );
+        await mount(tester, size: size);
         final engine = engines[tab.id]!;
         engine.onChanged(const BrowserPageState(canGoForward: true));
         await tester.pumpAndSettle();
@@ -2657,14 +2070,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final desktop in [false, true]) {
+  for (final size in [const Size(390, 844), const Size(1200, 800)]) {
     browserTestWidgets(
-      '${desktop ? 'desktop' : 'mobile'} settings route preserves its content through page notifications',
+      'Android settings route preserves its content through page notifications at $size',
       (tester) async {
-        if (desktop) debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
         await service.initialize();
         final tab = await service.createTab(url: 'https://example.com');
-        await mount(tester);
+        await mount(tester, size: size);
         await openMobileMenuItem(tester, 'Browser settings');
         final panel = find.byType(BrowserSettingsPanel);
         final original = tester.widget<BrowserSettingsPanel>(panel);
@@ -2689,53 +2102,6 @@ void main() {
       },
     );
   }
-
-  browserTestWidgets('narrow desktop uses dialogs rather than mobile sheets', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    await mount(tester);
-    expect(find.byType(BrowserDesktopLayout), findsOneWidget);
-    await openMobileMenuItem(tester, 'Bookmarks');
-    expect(find.byType(CustomBottomSheet), findsNothing);
-    expect(
-      find.descendant(
-        of: find.byType(BrowserLibrary),
-        matching: find.text('Your favorite places, all together.'),
-      ),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  browserTestWidgets('macOS title controls and compact dialog fit the window', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    await mount(tester, size: const Size(760, 560));
-    final closeButton = find
-        .byWidgetPredicate(
-          (widget) =>
-              widget is BrowserActionButton && widget.label == 'Close browser',
-        )
-        .first;
-    // Only the upper tab row reserves macOS title controls; toolbar below it
-    // starts at the content edge instead of carrying a second empty spacer.
-    expect(
-      tester.getRect(find.byType(BrowserTabStrip)).left,
-      greaterThanOrEqualTo(96),
-    );
-    expect(tester.getRect(closeButton).left, lessThan(96));
-    await openMobileMenuItem(tester, 'Browser settings');
-    final panel = tester.getRect(find.byKey(const ValueKey('browserPanel')));
-    expect(panel.width, 440);
-    expect(panel.top, greaterThanOrEqualTo(12));
-    expect(panel.bottom, lessThanOrEqualTo(548));
-    await tester.tapAt(const Offset(20, 200));
-    await tester.pumpAndSettle();
-    expect(find.byType(BrowserSettingsPanel), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
 
   browserTestWidgets(
     'scroll collapses and restores floating controls without remounting the page',

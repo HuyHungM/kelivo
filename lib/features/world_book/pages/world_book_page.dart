@@ -1,7 +1,6 @@
 import 'package:Kelivo/features/world_book/widgets/world_book_entry_widgets.dart';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +21,7 @@ import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/selection_back_scope.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../../shared/widgets/section_card.dart';
+import '../../../shared/utils/save_file_picker.dart';
 import '../../../theme/app_font_weights.dart';
 import '../widgets/world_book_entry_actions.dart';
 import '../widgets/world_book_library.dart';
@@ -172,33 +172,10 @@ class _WorldBookPageState extends State<WorldBookPage> {
       final exportName = '$fileName.json';
       final json = jsonEncode(_toRikkaHubExportJson(book));
 
-      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-        final String? savePath = await FilePicker.platform.saveFile(
-          dialogTitle: l10n.backupPageExportToFile,
-          fileName: exportName,
-          type: FileType.custom,
-          allowedExtensions: const ['json'],
-        );
-        if (savePath == null) return;
-
-        await File(savePath).parent.create(recursive: true);
-        await File(savePath).writeAsString(json);
-        if (!mounted) return;
-        showAppSnackBar(
-          context,
-          message: l10n.messageExportSheetExportedAs(_baseName(savePath)),
-          type: NotificationType.success,
-        );
-        return;
-      }
-
-      final bytes = Uint8List.fromList(utf8.encode(json));
-      final String? savePath = await FilePicker.platform.saveFile(
-        dialogTitle: l10n.backupPageExportToFile,
+      final savePath = await saveBytesWithPicker(
+        bytes: utf8.encode(json),
         fileName: exportName,
-        type: FileType.custom,
-        allowedExtensions: const ['json'],
-        bytes: bytes,
+        dialogTitle: l10n.backupPageExportToFile,
       );
       if (savePath == null) return;
       if (!mounted) return;
@@ -266,20 +243,14 @@ class _WorldBookPageState extends State<WorldBookPage> {
 
   Future<void> _addBook({String? groupId}) {
     Haptics.light();
-    return editWorldBook(context, desktop: false, groupId: groupId);
+    return editWorldBook(context, groupId: groupId);
   }
 
   @override
   Widget build(BuildContext context) {
-    final platform = Theme.of(context).platform;
-    final isDesktop =
-        platform == TargetPlatform.macOS ||
-        platform == TargetPlatform.windows ||
-        platform == TargetPlatform.linux;
     final provider = context.read<WorldBookProvider>();
 
     return WorldBookLibrary(
-      desktop: false,
       onAddBook: _addBook,
       onImport: _importBookFromFile,
       buildBook: (book, index, canReorder, selection) => KeyedSubtree(
@@ -310,7 +281,7 @@ class _WorldBookPageState extends State<WorldBookPage> {
               Haptics.light();
               await _exportBook(book);
             },
-            onConfig: () => editWorldBook(context, desktop: false, book: book),
+            onConfig: () => editWorldBook(context, book: book),
             onDelete: () async {
               Haptics.light();
               if (await _confirmDeleteBook(book)) {
@@ -353,7 +324,6 @@ class _WorldBookPageState extends State<WorldBookPage> {
                 newIndex: newIndex,
               );
             },
-            isDesktop: isDesktop,
           ),
         ),
       ),
@@ -366,7 +336,6 @@ class _WorldBookSection extends StatefulWidget {
     required this.book,
     required this.bookIndex,
     required this.canReorderBooks,
-    required this.isDesktop,
     required this.collapsed,
     required this.onToggleCollapsed,
     required this.onAddEntry,
@@ -383,7 +352,6 @@ class _WorldBookSection extends StatefulWidget {
   final WorldBookSelection? selection;
   final int bookIndex;
   final bool canReorderBooks;
-  final bool isDesktop;
   final bool collapsed;
   final VoidCallback onToggleCollapsed;
   final VoidCallback onAddEntry;
@@ -432,7 +400,6 @@ class _WorldBookSectionState extends State<_WorldBookSection> {
     final book = widget.book;
     final bookIndex = widget.bookIndex;
     final canReorderBooks = widget.canReorderBooks;
-    final isDesktop = widget.isDesktop;
     final collapsed = widget.collapsed;
     final onToggleCollapsed = widget.onToggleCollapsed;
     final onAddEntry = widget.onAddEntry;
@@ -565,30 +532,20 @@ class _WorldBookSectionState extends State<_WorldBookSection> {
         );
       }
 
-      final result = isDesktop
-          ? await showDialog<_EntryAction>(
-              context: context,
-              builder: (ctx) => Dialog(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: SingleChildScrollView(child: actions(ctx)),
-                ),
-              ),
-            )
-          : await showModalBottomSheet<_EntryAction>(
-              context: context,
-              isScrollControlled: true,
-              backgroundColor: context.overlaySurface,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-              ),
-              builder: (ctx) => ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(ctx).height * .9,
-                ),
-                child: SingleChildScrollView(child: actions(ctx)),
-              ),
-            );
+      final result = await showModalBottomSheet<_EntryAction>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: context.overlaySurface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        builder: (ctx) => ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * .9,
+          ),
+          child: SingleChildScrollView(child: actions(ctx)),
+        ),
+      );
 
       if (!mounted || result == null || result == _EntryAction.cancel) return;
       if (result == _EntryAction.edit) {
@@ -607,12 +564,10 @@ class _WorldBookSectionState extends State<_WorldBookSection> {
 
     Widget wrapBookReorder(Widget child) {
       if (!canReorderBooks || _selecting || _busy) return child;
-      final wrapped = isDesktop
-          ? ReorderableDragStartListener(index: bookIndex, child: child)
-          : ReorderableDelayedDragStartListener(index: bookIndex, child: child);
-      return isDesktop
-          ? MouseRegion(cursor: SystemMouseCursors.grab, child: wrapped)
-          : wrapped;
+      return ReorderableDelayedDragStartListener(
+        index: bookIndex,
+        child: child,
+      );
     }
 
     final selection = widget.selection;
@@ -742,12 +697,7 @@ class _WorldBookSectionState extends State<_WorldBookSection> {
                   index: index,
                   child: icon,
                 );
-                return isDesktop
-                    ? MouseRegion(
-                        cursor: SystemMouseCursors.grab,
-                        child: handle,
-                      )
-                    : handle;
+                return handle;
               },
             );
 

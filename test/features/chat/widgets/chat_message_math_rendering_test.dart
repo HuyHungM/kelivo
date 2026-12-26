@@ -53,7 +53,7 @@ void main() {
       'user and streaming assistant paint every repeated formula, wallpaper=$wallpaper',
       (tester) async {
         tester.view.physicalSize = Size(
-          defaultTargetPlatform == TargetPlatform.macOS ? 1000 : 390,
+          defaultTargetPlatform == TargetPlatform.android ? 1200 : 390,
           3000,
         );
         tester.view.devicePixelRatio = 1;
@@ -192,7 +192,7 @@ void main() {
         expect(tester.takeException(), isNull);
       },
       variant: TargetPlatformVariant({
-        TargetPlatform.macOS,
+        TargetPlatform.iOS,
         TargetPlatform.android,
       }),
     );

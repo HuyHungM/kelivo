@@ -24,7 +24,6 @@ class ProviderInputRow extends StatefulWidget {
     this.focusNode,
     this.onChanged,
     this.onTrailingTap,
-    this.desktop = false,
     this.inCard = false,
     this.revealThrough,
     this.onSubmitted,
@@ -48,7 +47,6 @@ class ProviderInputRow extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final VoidCallback? onTrailingTap;
   final ValueChanged<String>? onSubmitted;
-  final bool desktop;
   final bool inCard;
   // For the base URL, keep the preview below the connection card above the keyboard.
   final GlobalKey? revealThrough;
@@ -100,7 +98,7 @@ class _ProviderInputRowState extends State<ProviderInputRow>
   void didChangeMetrics() => _ensureVisible(focusing: true);
 
   void _ensureVisible({bool focusing = false}) {
-    if (widget.desktop || !_focus.hasFocus) return;
+    if (!_focus.hasFocus) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_focus.hasFocus) return;
       final helper = _helperKey.currentContext?.findRenderObject();
@@ -145,7 +143,7 @@ class _ProviderInputRowState extends State<ProviderInputRow>
     final cs = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
     final hasError = widget.errorText != null;
-    final radius = BorderRadius.circular(widget.desktop ? 10 : 14);
+    final radius = BorderRadius.circular(14);
     OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
       borderRadius: radius,
       borderSide: BorderSide(color: color, width: width),
@@ -213,7 +211,7 @@ class _ProviderInputRowState extends State<ProviderInputRow>
       );
     }
     if (widget.inCard) return _cardField(cs, suffix);
-    final left = widget.desktop ? 2.0 : 12.0;
+    final left = 12.0;
     return Column(
       key: _rowKey,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -226,7 +224,7 @@ class _ProviderInputRowState extends State<ProviderInputRow>
               style: TextStyle(
                 fontSize: 13,
                 color: cs.onSurface.withValues(alpha: 0.8),
-                fontWeight: widget.desktop ? AppFontWeights.semibold : null,
+                fontWeight: null,
               ),
             ),
           ),
@@ -249,28 +247,23 @@ class _ProviderInputRowState extends State<ProviderInputRow>
             color: cs.onSurface.withValues(alpha: widget.enabled ? 1 : 0.45),
           ),
           decoration: InputDecoration(
-            isDense: widget.desktop,
+            isDense: false,
             hintText: widget.hint,
             hintStyle: TextStyle(color: cs.onSurface.withValues(alpha: 0.32)),
             filled: true,
-            fillColor: widget.desktop || !widget.enabled
+            fillColor: !widget.enabled
                 ? context.appColors.surfaceFill
                 : context.appColors.surfaceCard,
             enabledBorder: border(
-              hasError
-                  ? cs.error
-                  : cs.onSurface.withValues(alpha: widget.desktop ? 0.1 : 0.12),
-              hasError ? 1.5 : (widget.desktop ? 0.6 : 1),
+              hasError ? cs.error : cs.onSurface.withValues(alpha: 0.12),
+              hasError ? 1.5 : (1),
             ),
             disabledBorder: border(cs.onSurface.withValues(alpha: 0.12), 1),
             focusedBorder: border(
               hasError ? cs.error : cs.primary.withValues(alpha: 0.75),
               1.5,
             ),
-            contentPadding: EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: widget.desktop ? 10 : 12,
-            ),
+            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             suffixIcon: suffix == null
                 ? null
                 : SizedBox(width: 36, height: 36, child: suffix),

@@ -10,13 +10,8 @@ import '../../../provider/widgets/avatar_picker.dart';
 import 'model_spec_form_controller.dart';
 
 class ModelAvatarField extends StatefulWidget {
-  const ModelAvatarField({
-    super.key,
-    required this.controller,
-    required this.desktop,
-  });
+  const ModelAvatarField({super.key, required this.controller});
   final ModelSpecFormController controller;
-  final bool desktop;
 
   @override
   State<ModelAvatarField> createState() => _ModelAvatarFieldState();
@@ -30,11 +25,9 @@ class _ModelAvatarFieldState extends State<ModelAvatarField> {
     try {
       await showAvatarPicker(
         context,
-        desktop: widget.desktop,
-        anchorKey: _anchor,
         current: widget.controller.avatar,
         onSelected: (avatar) => widget.controller.setAvatar(avatar),
-        usePhotoLibrary: !widget.desktop,
+        usePhotoLibrary: true,
         keyPrefix: 'model-avatar-input',
       );
     } catch (_) {

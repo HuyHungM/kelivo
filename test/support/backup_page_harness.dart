@@ -9,7 +9,6 @@ import 'package:Kelivo/core/providers/local_snapshot_provider.dart';
 import 'package:Kelivo/core/providers/s3_backup_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
-import 'package:Kelivo/desktop/setting/backup_pane.dart';
 import 'package:Kelivo/features/backup/pages/backup_page.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
@@ -23,7 +22,6 @@ Future<void> pumpBackupSettingsPage(
   WidgetTester tester, {
   required SettingsProvider settings,
   required BusinessTestHarness business,
-  bool desktop = false,
   Locale locale = const Locale('en'),
   ChatService? chat,
   BackupProvider? backup,
@@ -78,7 +76,6 @@ Future<void> pumpBackupSettingsPage(
             reminder: reminder,
             webdav: ctx.read<BackupProvider>(),
             s3: ctx.read<S3BackupProvider>(),
-            desktop: desktop,
           ),
         ),
       ],
@@ -87,9 +84,7 @@ Future<void> pumpBackupSettingsPage(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (_, child) => AppSnackBarOverlay(child: child!),
-        home: desktop
-            ? const Scaffold(body: DesktopBackupPane())
-            : const BackupPage(),
+        home: const BackupPage(),
       ),
     ),
   );

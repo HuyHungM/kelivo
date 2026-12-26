@@ -1,34 +1,27 @@
 import 'creation_reference_actions.dart';
-import 'creation_menu.dart';
 import 'creation_controls.dart';
 import 'creation_picker.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter/services.dart';
 import 'package:image_gallery_saver_plus/image_gallery_saver_plus.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:super_clipboard/super_clipboard.dart';
-import 'package:super_drag_and_drop/super_drag_and_drop.dart' as drag;
 
 import '../../../core/database/app_database.dart';
-import '../../../core/services/native_file_save.dart';
 import '../../../shared/utils/save_file_picker.dart';
 import '../../../utils/svg_image_provider.dart';
 import '../../../core/models/media_creation.dart';
 import '../../../core/services/media/media_models.dart';
 import '../../../core/services/media/media_request.dart';
 import '../../../core/services/chat/chat_service.dart';
-import '../../../desktop/desktop_context_menu.dart';
-import '../../../desktop/hotkeys/chat_action_bus.dart';
+import '../../home/services/chat_action_bus.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/action_sheet.dart';
@@ -36,12 +29,10 @@ import '../../../shared/widgets/plain_text_input.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/sliding_segmented_tabs.dart';
 import '../../../shared/widgets/snackbar.dart';
-import '../../../theme/app_font_weights.dart';
 import '../../../utils/sandbox_path_resolver.dart';
 import '../../../utils/safe_resize_image.dart';
 import '../../../utils/thumbnail_file_image.dart';
 import '../providers/media_creation_controller.dart';
-import '../../home/widgets/model_icon.dart';
 import 'creation_video_player.dart';
 
 typedef OpenCreationTopic = void Function(String topicId, String batchId);
@@ -50,7 +41,6 @@ typedef _LightboxDestination = ({String topicId, String batchId});
 Future<void> showCreationLightbox(
   BuildContext context,
   GenerationItemRow item, {
-  required bool desktop,
   List<GenerationItemRow>? gallery,
   String? draftTopicId,
   OpenCreationTopic? onOpenTopic,
@@ -76,30 +66,19 @@ Future<void> showCreationLightbox(
       .push<_LightboxDestination>(
         PageRouteBuilder<_LightboxDestination>(
           opaque: false,
-          barrierColor: desktop ? Colors.black.withValues(alpha: .9) : null,
           transitionDuration: handoffDuration(context, 200),
           reverseTransitionDuration: handoffDuration(context, 160),
           pageBuilder: (_, _, _) => _CreationLightbox(
             item: item,
             deck: deck,
             controller: media,
-            desktop: desktop,
             draftTopicId: draftTopicId,
             canOpenTopic: gallery != null && onOpenTopic != null,
             startEditing: startEditing,
             fromChat: fromChat,
           ),
-          transitionsBuilder: (_, animation, _, child) => desktop
-              ? AnimatedBuilder(
-                  animation: animation,
-                  child: child,
-                  builder: (_, content) => CreationGlassReveal(
-                    progress: animation.value,
-                    sigma: 18,
-                    child: content!,
-                  ),
-                )
-              : FadeTransition(opacity: animation, child: child),
+          transitionsBuilder: (_, animation, _, child) =>
+              FadeTransition(opacity: animation, child: child),
         ),
       );
   if (destination != null && context.mounted) {
@@ -112,7 +91,6 @@ class _CreationLightbox extends StatefulWidget {
     required this.item,
     required this.deck,
     required this.controller,
-    required this.desktop,
     required this.canOpenTopic,
     required this.startEditing,
     required this.fromChat,
@@ -122,7 +100,7 @@ class _CreationLightbox extends StatefulWidget {
   final GenerationItemRow item;
   final List<GenerationItemRow> deck;
   final MediaCreationController controller;
-  final bool desktop, canOpenTopic, startEditing, fromChat;
+  final bool canOpenTopic, startEditing, fromChat;
   final String? draftTopicId;
 
   @override
@@ -137,7 +115,6 @@ class _CreationLightboxState extends State<_CreationLightbox> {
       ? widget.deck.toList()
       : [widget.item];
   late int _index = _deck.indexWhere((item) => item.id == widget.item.id);
-  bool _editing = false;
   bool _zoomed = false;
   Offset _dragStart = Offset.zero;
   Offset _dragOffset = Offset.zero;
@@ -169,7 +146,6 @@ class _CreationLightboxState extends State<_CreationLightbox> {
   }
 
   MediaCreationController get _media => widget.controller;
-  bool get desktop => widget.desktop;
   GenerationItemRow get _item => _media.item(_deck[_index].id) ?? _deck[_index];
 
   void _scaleChanged() {
@@ -181,12 +157,10 @@ class _CreationLightboxState extends State<_CreationLightbox> {
 
   void _scrollThumb({bool animated = true}) {
     if (!_thumbs.hasClients) return;
-    final side = desktop ? 48.0 : 44.0;
-    var center = (desktop ? 14 : 16) + side / 2;
+    final side = 44.0;
+    var center = 16 + side / 2;
     for (var i = 0; i < _index; i++) {
-      center +=
-          side +
-          (_deck[i].batchId == _deck[i + 1].batchId ? (desktop ? 8 : 6) : 13);
+      center += side + (_deck[i].batchId == _deck[i + 1].batchId ? 6 : 13);
     }
     final target = (center - _thumbs.position.viewportDimension / 2).clamp(
       0.0,
@@ -208,7 +182,6 @@ class _CreationLightboxState extends State<_CreationLightbox> {
     _transform.value = Matrix4.identity();
     setState(() {
       _index = index;
-      _editing = false;
     });
     _scrollThumb();
   }
@@ -224,8 +197,6 @@ class _CreationLightboxState extends State<_CreationLightbox> {
   void _escape() {
     if (_editFocus.hasFocus) {
       _editFocus.unfocus();
-    } else if (_editing) {
-      setState(() => _editing = false);
     } else {
       Navigator.of(context).pop();
     }
@@ -241,13 +212,8 @@ class _CreationLightboxState extends State<_CreationLightbox> {
     final source = _item;
     final model = _media.editingModel(source);
     if (model == null) return;
-    if (desktop) {
-      setState(() => _editing = !_editing);
-      return;
-    }
     final batchId = await showCreationPicker<String>(
       context,
-      desktop: false,
       darkSheet: true,
       title: AppLocalizations.of(context)!.creationEditImage,
       builder: (sheet) => _CreationEditForm(
@@ -255,7 +221,6 @@ class _CreationLightboxState extends State<_CreationLightbox> {
         item: source,
         model: model,
         focus: _editFocus,
-        desktop: false,
         onSubmitted: (id) => Navigator.of(sheet).pop(id),
       ),
     );
@@ -288,7 +253,6 @@ class _CreationLightboxState extends State<_CreationLightbox> {
     _transform.value = Matrix4.identity();
     setState(() {
       _index = _index.clamp(0, _deck.length - 1);
-      _editing = false;
     });
   }
 
@@ -301,40 +265,25 @@ class _CreationLightboxState extends State<_CreationLightbox> {
       final l10n = AppLocalizations.of(context)!;
       final editModel = _media.editingModel(item);
       void favorite() => toggleCreationArtworkFavorite(context, _media, item);
-      Widget chrome(Widget child) => desktop
-          ? child
-          : IgnorePointer(
-              ignoring: _dragOffset != Offset.zero,
-              child: AnimatedOpacity(
-                opacity: _dragOffset == Offset.zero ? 1 : 0,
-                duration: handoffDuration(context, 160),
-                child: child,
-              ),
-            );
+      Widget chrome(Widget child) => IgnorePointer(
+        ignoring: _dragOffset != Offset.zero,
+        child: AnimatedOpacity(
+          opacity: _dragOffset == Offset.zero ? 1 : 0,
+          duration: handoffDuration(context, 160),
+          child: child,
+        ),
+      );
       final contents = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          chrome(
-            LayoutBuilder(
-              builder: (context, constraints) => _header(
-                context,
-                item,
-                batch,
-                editModel,
-                favorite,
-                constraints.maxWidth,
-              ),
-            ),
-          ),
+          chrome(_header(context, item, batch, editModel, favorite)),
           Expanded(child: _canvas(context, item)),
           chrome(
             Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: desktop
-                  ? CrossAxisAlignment.center
-                  : CrossAxisAlignment.stretch,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (!desktop && batch != null)
+                if (batch != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
                     child: Text(
@@ -349,63 +298,51 @@ class _CreationLightboxState extends State<_CreationLightbox> {
                     ),
                   ),
                 Padding(
-                  padding: EdgeInsets.symmetric(vertical: desktop ? 4 : 8),
+                  padding: EdgeInsets.symmetric(vertical: 8),
                   child: _thumbnailStrip(),
                 ),
-                if (desktop)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4, bottom: 18),
-                    child: _counter(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _mobileAction(
+                        item.favorite ? LucideIcons.starOff : LucideIcons.star,
+                        item.favorite
+                            ? l10n.creationUnfavorite
+                            : l10n.creationFavorite,
+                        favorite,
+                      ),
+                      _mobileAction(
+                        Lucide.Download,
+                        item.mode == MediaMode.image
+                            ? l10n.creationSaveImage
+                            : l10n.creationSaveVideo,
+                        () => saveCreationArtwork(context, item),
+                      ),
+                      _mobileAction(
+                        Lucide.Share,
+                        l10n.creationShare,
+                        () => shareCreationArtwork(context, item),
+                      ),
+                      if (editModel != null)
+                        _mobileAction(
+                          Lucide.Pencil,
+                          l10n.creationEditImage,
+                          _toggleEdit,
+                        ),
+                      if (item.mode == MediaMode.image)
+                        _mobileAction(
+                          LucideIcons.send,
+                          l10n.creationSendToChat,
+                          () {
+                            Navigator.of(context).pop();
+                            _sendArtworkToChat(context, item);
+                          },
+                        ),
+                    ],
                   ),
-                if (!desktop)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        _mobileAction(
-                          item.favorite
-                              ? LucideIcons.starOff
-                              : LucideIcons.star,
-                          item.favorite
-                              ? l10n.creationUnfavorite
-                              : l10n.creationFavorite,
-                          favorite,
-                        ),
-                        _mobileAction(
-                          Lucide.Download,
-                          item.mode == MediaMode.image
-                              ? l10n.creationSaveImage
-                              : l10n.creationSaveVideo,
-                          () => saveCreationArtwork(
-                            context,
-                            item,
-                            desktop: false,
-                          ),
-                        ),
-                        _mobileAction(
-                          Lucide.Share,
-                          l10n.creationShare,
-                          () => shareCreationArtwork(context, item),
-                        ),
-                        if (editModel != null)
-                          _mobileAction(
-                            Lucide.Pencil,
-                            l10n.creationEditImage,
-                            _toggleEdit,
-                          ),
-                        if (item.mode == MediaMode.image)
-                          _mobileAction(
-                            LucideIcons.send,
-                            l10n.creationSendToChat,
-                            () {
-                              Navigator.of(context).pop();
-                              _sendArtworkToChat(context, item);
-                            },
-                          ),
-                      ],
-                    ),
-                  ),
+                ),
               ],
             ),
           ),
@@ -422,63 +359,7 @@ class _CreationLightboxState extends State<_CreationLightbox> {
           contents,
         ],
       );
-      final narrow = MediaQuery.sizeOf(context).width < 960;
-      final panel = desktop && _editing && editModel != null
-          ? _EditPanelIn(
-              child: SizedBox(
-                width:
-                    (narrow
-                            ? MediaQuery.sizeOf(context).width
-                            : MediaQuery.sizeOf(context).width * .40)
-                        .clamp(220.0, 360.0),
-                child: ColoredBox(
-                  color: const Color(0xff1c1c1e),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: _CreationEditForm(
-                      key: ValueKey(item.id),
-                      media: _media,
-                      item: item,
-                      model: editModel,
-                      focus: _editFocus,
-                      desktop: true,
-                      onClose: () => setState(() => _editing = false),
-                      onSubmitted: (id) => _finishEdit(item, id),
-                    ),
-                  ),
-                ),
-              ),
-            )
-          : null;
-      final body = SafeArea(
-        child: panel == null
-            ? stage
-            : narrow
-            ? Stack(
-                children: [
-                  Positioned.fill(child: stage),
-                  Positioned.fill(
-                    child: ModalBarrier(
-                      color: Colors.black38,
-                      onDismiss: () => setState(() => _editing = false),
-                    ),
-                  ),
-                  PositionedDirectional(
-                    end: 0,
-                    top: 0,
-                    bottom: 0,
-                    child: panel,
-                  ),
-                ],
-              )
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: stage),
-                  panel,
-                ],
-              ),
-      );
+      final body = SafeArea(child: stage);
       return CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): _escape,
@@ -495,11 +376,9 @@ class _CreationLightboxState extends State<_CreationLightbox> {
         child: Focus(
           autofocus: true,
           child: Material(
-            color: desktop
-                ? Colors.transparent
-                : Colors.black.withValues(
-                    alpha: 1 - (_dragOffset.dy / 320).clamp(0.0, .55),
-                  ),
+            color: Colors.black.withValues(
+              alpha: 1 - (_dragOffset.dy / 320).clamp(0.0, .55),
+            ),
             child: AnnotatedRegion<SystemUiOverlayStyle>(
               value: SystemUiOverlayStyle.light,
               child: body,
@@ -527,10 +406,7 @@ class _CreationLightboxState extends State<_CreationLightbox> {
 
   Widget _counter() => Text(
     '${_index + 1} / ${_deck.length}',
-    style: TextStyle(
-      color: desktop ? Colors.white54 : Colors.white70,
-      fontSize: desktop ? 12 : 14,
-    ),
+    style: TextStyle(color: Colors.white70, fontSize: 14),
   );
 
   Widget _header(
@@ -539,7 +415,6 @@ class _CreationLightboxState extends State<_CreationLightbox> {
     GenerationBatchRow? batch,
     MediaModelChoice? editModel,
     VoidCallback favorite,
-    double availableWidth,
   ) {
     final l10n = AppLocalizations.of(context)!;
     final topicId = batch?.topicId;
@@ -562,10 +437,6 @@ class _CreationLightboxState extends State<_CreationLightbox> {
       );
     }
 
-    final toolbarScale = MediaQuery.textScalerOf(context).scale(13) / 13;
-    final compactTools =
-        desktop &&
-        (availableWidth < 680 || availableWidth / toolbarScale < 680);
     final close = _icon(
       Lucide.X,
       MaterialLocalizations.of(context).closeButtonTooltip,
@@ -575,245 +446,66 @@ class _CreationLightboxState extends State<_CreationLightbox> {
       builder: (anchor) => _icon(
         Lucide.Ellipsis,
         l10n.chatMessageWidgetMoreTooltip,
-        () => _showArtworkMenu(
-          anchor,
-          [
-            if ((!desktop || compactTools) && jump)
-              ActionSheetItem(
-                icon: LucideIcons.externalLink,
-                label: l10n.creationShowInTopic,
-                onTap: () => _jump(topicId, item.batchId),
-              ),
-            if ((!desktop || compactTools) && jumpToChat)
-              ActionSheetItem(
-                icon: LucideIcons.externalLink,
-                label: l10n.creationShowInConversation,
-                onTap: openChat,
-              ),
-            ..._artworkActions(
-              context,
-              _media,
-              item,
-              desktop: desktop,
-              draftTopicId: widget.draftTopicId,
-              includePrimary: compactTools,
-              onEdit: _toggleEdit,
-              canReuseSettings:
-                  widget.draftTopicId != null || widget.canOpenTopic,
-              onSettingsReused: () => Navigator.of(context).pop(),
-              onUseAsReference: () {
-                if (widget.fromChat) {
-                  Navigator.of(context).pop();
-                  _sendArtworkToChat(context, item);
-                  return;
-                }
-                final result = addCreationReferences(
-                  context,
-                  _media,
-                  widget.draftTopicId,
-                  [item.path],
-                );
-                if (result == CreationReferenceResult.added ||
-                    result == CreationReferenceResult.alreadyAdded) {
-                  Navigator.of(context).pop();
-                }
-              },
-              onDelete: () => _delete(item),
-              onSendToChat: () {
+        () => _showArtworkMenu(anchor, [
+          if (jump)
+            ActionSheetItem(
+              icon: LucideIcons.externalLink,
+              label: l10n.creationShowInTopic,
+              onTap: () => _jump(topicId, item.batchId),
+            ),
+          if (jumpToChat)
+            ActionSheetItem(
+              icon: LucideIcons.externalLink,
+              label: l10n.creationShowInConversation,
+              onTap: openChat,
+            ),
+          ..._artworkActions(
+            context,
+            _media,
+            item,
+            draftTopicId: widget.draftTopicId,
+            includePrimary: false,
+            onEdit: _toggleEdit,
+            canReuseSettings:
+                widget.draftTopicId != null || widget.canOpenTopic,
+            onSettingsReused: () => Navigator.of(context).pop(),
+            onUseAsReference: () {
+              if (widget.fromChat) {
                 Navigator.of(context).pop();
                 _sendArtworkToChat(context, item);
-              },
-            ),
-          ],
-          desktop: desktop,
-          title: batch?.prompt,
-        ),
+                return;
+              }
+              final result = addCreationReferences(
+                context,
+                _media,
+                widget.draftTopicId,
+                [item.path],
+              );
+              if (result == CreationReferenceResult.added ||
+                  result == CreationReferenceResult.alreadyAdded) {
+                Navigator.of(context).pop();
+              }
+            },
+            onDelete: () => _delete(item),
+            onSendToChat: () {
+              Navigator.of(context).pop();
+              _sendArtworkToChat(context, item);
+            },
+          ),
+        ], title: batch?.prompt),
       ),
     );
-    if (!desktop) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        child: Row(
-          children: [
-            close,
-            Expanded(child: Center(child: _counter())),
-            menu,
-          ],
-        ),
-      );
-    }
-    final topic = topicId == null ? null : _media.topic(topicId);
-    final ratio = _readRatio(batch);
-    if (compactTools) {
-      return ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 56),
-        child: Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(
-            Platform.isMacOS ? 75 : 8,
-            8,
-            8,
-            0,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  batch?.prompt ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 13.5),
-                ),
-              ),
-              _toolCapsule([
-                if (editModel != null)
-                  _icon(Lucide.Pencil, l10n.creationEditImage, _toggleEdit),
-                menu,
-              ]),
-              const SizedBox(width: 8),
-              _toolCapsule([close]),
-            ],
-          ),
-        ),
-      );
-    }
-    final material = MaterialLocalizations.of(context);
-    final captions = [
-      if (topic != null) topic.title,
-      if (conversation != null) l10n.creationChatSource(conversation.title),
-      if (batch != null) _media.batchModelName(batch),
-      ratio != 'auto' ? ratio : _artworkRatio(item, l10n),
-      if (batch != null) material.formatCompactDate(batch.createdAt),
-      if (batch != null)
-        TimeOfDay.fromDateTime(batch.createdAt).format(context),
-      if (batch?.source == GenerationSource.edit) l10n.creationEditedResult,
-    ];
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 56),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(Platform.isMacOS ? 90 : 20, 10, 14, 0),
-        child: Row(
-          spacing: 12,
-          children: [
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    batch?.prompt ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 13.5,
-                      fontWeight: AppFontWeights.semibold,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      if (batch != null) ...[
-                        CurrentModelIcon(
-                          providerKey: batch.providerId,
-                          modelId: batch.modelId,
-                          withBackground: false,
-                          iconScale: 1,
-                          size: 14,
-                        ),
-                        const SizedBox(width: 5),
-                      ],
-                      Expanded(
-                        child: Text(
-                          captions.join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white54,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            if (jump || jumpToChat)
-              _toolCapsule([
-                if (jump)
-                  Tooltip(
-                    message: l10n.creationShowInTopic,
-                    child: CreationAction(
-                      small: true,
-                      pill: true,
-                      foreground: Colors.white,
-                      icon: const Icon(LucideIcons.externalLink, size: 15),
-                      onPressed: () => _jump(topicId, item.batchId),
-                      child: Text(l10n.creationShowInTopic),
-                    ),
-                  ),
-                if (jumpToChat)
-                  _icon(
-                    LucideIcons.externalLink,
-                    l10n.creationShowInConversation,
-                    openChat,
-                  ),
-              ]),
-            _toolCapsule([
-              if (editModel != null)
-                CreationAction(
-                  small: true,
-                  pill: true,
-                  fill: _editing ? Colors.white : Colors.transparent,
-                  foreground: _editing ? Colors.black : Colors.white,
-                  icon: const Icon(Lucide.Pencil, size: 14),
-                  onPressed: _toggleEdit,
-                  child: Text(l10n.creationEditImage),
-                ),
-              _icon(
-                LucideIcons.star,
-                item.favorite ? l10n.creationUnfavorite : l10n.creationFavorite,
-                favorite,
-                color: item.favorite ? const Color(0xffffd86b) : Colors.white,
-              ),
-              _icon(
-                Lucide.Download,
-                item.mode == MediaMode.image
-                    ? l10n.creationSaveImage
-                    : l10n.creationSaveVideo,
-                () => saveCreationArtwork(context, item, desktop: true),
-              ),
-              _icon(
-                Lucide.Share,
-                l10n.creationShare,
-                () => shareCreationArtwork(context, item),
-              ),
-              menu,
-            ]),
-            _toolCapsule([close]),
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: Row(
+        children: [
+          close,
+          Expanded(child: Center(child: _counter())),
+          menu,
+        ],
       ),
     );
   }
-
-  Widget _toolCapsule(List<Widget> children) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: const Color(0xf2303032),
-      borderRadius: BorderRadius.circular(99),
-      border: Border.all(color: Colors.white12),
-      boxShadow: const [
-        BoxShadow(color: Colors.black26, blurRadius: 18, offset: Offset(0, 6)),
-      ],
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(2),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 2,
-        children: children,
-      ),
-    ),
-  );
 
   void _updatePageDrag(Offset position) {
     final delta = position - _dragStart;
@@ -843,44 +535,22 @@ class _CreationLightboxState extends State<_CreationLightbox> {
   }
 
   Widget _canvas(BuildContext context, GenerationItemRow item) {
-    final l10n = AppLocalizations.of(context)!;
     final width = item.width, height = item.height;
     final knownSize =
         width != null && width > 0 && height != null && height > 0;
-    final radius = BorderRadius.circular(desktop ? 6 : 4);
-    final image = IgnorePointer(
-      // The native source also registers a long-press recognizer. Keep its
-      // snapshot and image mounted, but let the viewer own every zoomed drag.
-      ignoring: desktop && _zoomed,
-      child: CreationDragOut(
-        item: item,
-        enabled: desktop,
-        canDrag: () => _atFitScale,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            boxShadow: desktop
-                ? const [
-                    BoxShadow(
-                      color: Colors.black54,
-                      offset: Offset(0, 20),
-                      blurRadius: 60,
-                    ),
-                  ]
-                : null,
-          ),
-          child: ClipRRect(
-            borderRadius: radius,
-            child: CreationFileImage(
-              item.path,
-              key: ValueKey(item.id),
-              fit: BoxFit.contain,
-              fill: knownSize,
-              fadeOnCacheHit: true,
-              viewer: true,
-              zoomed: _zoomed,
-            ),
-          ),
+    final radius = BorderRadius.circular(4);
+    final image = DecoratedBox(
+      decoration: BoxDecoration(borderRadius: radius, boxShadow: null),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: CreationFileImage(
+          item.path,
+          key: ValueKey(item.id),
+          fit: BoxFit.contain,
+          fill: knownSize,
+          fadeOnCacheHit: true,
+          viewer: true,
+          zoomed: _zoomed,
         ),
       ),
     );
@@ -891,15 +561,13 @@ class _CreationLightboxState extends State<_CreationLightbox> {
         item: item,
         cover: CreationMediaCover(item, playOverlay: false),
       );
-      if (!desktop) {
-        view = GestureDetector(
-          onPanStart: (d) => _dragStart = d.globalPosition,
-          onPanUpdate: (d) => _updatePageDrag(d.globalPosition),
-          onPanEnd: (_) => _endPageDrag(),
-          onPanCancel: _endPageDrag,
-          child: view,
-        );
-      }
+      view = GestureDetector(
+        onPanStart: (d) => _dragStart = d.globalPosition,
+        onPanUpdate: (d) => _updatePageDrag(d.globalPosition),
+        onPanEnd: (_) => _endPageDrag(),
+        onPanCancel: _endPageDrag,
+        child: view,
+      );
     } else {
       view = InteractiveViewer(
         transformationController: _transform,
@@ -907,8 +575,7 @@ class _CreationLightboxState extends State<_CreationLightbox> {
         maxScale: 4,
         onInteractionStart: (d) {
           _dragStart = d.focalPoint;
-          _trackingPage =
-              !desktop && _transform.value.getMaxScaleOnAxis() <= 1.02;
+          _trackingPage = _transform.value.getMaxScaleOnAxis() <= 1.02;
         },
         onInteractionUpdate: (d) {
           if (!_trackingPage) return;
@@ -934,43 +601,11 @@ class _CreationLightboxState extends State<_CreationLightbox> {
         ),
       );
     }
-    Widget arrow(IconData icon, String label, VoidCallback? tap) => SizedBox(
-      width: MediaQuery.sizeOf(context).width < 650 ? 44 : 72,
-      child: Center(
-        child: Opacity(
-          opacity: tap == null ? .25 : 1,
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              color: Color(0x14ffffff),
-              shape: BoxShape.circle,
-            ),
-            child: IosIconButton(
-              shape: BoxShape.circle,
-              icon: icon,
-              color: Colors.white,
-              tooltip: label,
-              minSize: 40,
-              size: 20,
-              enabled: tap != null,
-              onTap: tap,
-            ),
-          ),
-        ),
-      ),
-    );
     return Row(
       children: [
-        if (desktop)
-          arrow(
-            Lucide.ChevronLeft,
-            l10n.creationPrevious,
-            _index > 0 ? () => _switch(_index - 1) : null,
-          ),
         Expanded(
           child: Padding(
-            padding: desktop
-                ? const EdgeInsets.only(top: 8, bottom: 12)
-                : EdgeInsets.zero,
+            padding: EdgeInsets.zero,
             child: ClipRect(
               child: TweenAnimationBuilder<Offset>(
                 tween: Tween(end: _dragOffset),
@@ -997,18 +632,12 @@ class _CreationLightboxState extends State<_CreationLightbox> {
             ),
           ),
         ),
-        if (desktop)
-          arrow(
-            Lucide.ChevronRight,
-            l10n.creationNext,
-            _index + 1 < _deck.length ? () => _switch(_index + 1) : null,
-          ),
       ],
     );
   }
 
   Widget _thumbnailStrip() {
-    final size = desktop ? 48.0 : 44.0;
+    const size = 44.0;
     return SizedBox(
       height: size,
       child: GestureDetector(
@@ -1016,9 +645,9 @@ class _CreationLightboxState extends State<_CreationLightbox> {
         excludeFromSemantics: true,
         onTap: _dismissPreview,
         child: ListView.separated(
-          shrinkWrap: desktop,
+          shrinkWrap: false,
           separatorBuilder: (_, i) => _deck[i].batchId == _deck[i + 1].batchId
-              ? SizedBox(width: desktop ? 8 : 6)
+              ? const SizedBox(width: 6)
               : Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 6,
@@ -1028,7 +657,7 @@ class _CreationLightboxState extends State<_CreationLightbox> {
                 ),
           controller: _thumbs,
           scrollDirection: Axis.horizontal,
-          padding: EdgeInsets.symmetric(horizontal: desktop ? 14 : 16),
+          padding: EdgeInsets.symmetric(horizontal: 16),
           itemCount: _deck.length,
           itemBuilder: (context, index) => Semantics(
             button: true,
@@ -1098,13 +727,6 @@ class _CreationLightboxState extends State<_CreationLightbox> {
       );
 }
 
-String _artworkRatio(GenerationItemRow item, AppLocalizations l10n) {
-  final w = item.width, h = item.height;
-  if (w == null || h == null || w <= 0 || h <= 0) return l10n.creationAuto;
-  final divisor = w.gcd(h);
-  return '${w ~/ divisor}:${h ~/ divisor}';
-}
-
 String _readRatio(GenerationBatchRow? batch) {
   if (batch == null) return 'auto';
   try {
@@ -1116,72 +738,20 @@ String _readRatio(GenerationBatchRow? batch) {
   }
 }
 
-class _EditPanelIn extends StatelessWidget {
-  const _EditPanelIn({required this.child});
-  final Widget child;
-  @override
-  Widget build(BuildContext context) {
-    final duration = handoffDuration(context, 320);
-    if (duration == Duration.zero) return child;
-    return child
-        .animate()
-        .fadeIn(duration: duration, curve: handoffCurve)
-        .moveX(begin: 40, end: 0, duration: duration, curve: handoffCurve);
-  }
-}
-
-class CreationDragOut extends StatelessWidget {
-  const CreationDragOut({
-    super.key,
-    required this.item,
-    required this.enabled,
-    required this.canDrag,
-    required this.child,
-  });
-
-  final GenerationItemRow item;
-  final bool enabled;
-  final ValueGetter<bool> canDrag;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!enabled) return child;
-    return drag.DragItemWidget(
-      allowedOperations: () => [drag.DropOperation.copy],
-      dragItemProvider: (_) async {
-        final path = SandboxPathResolver.resolveForIo(item.path);
-        if (path == null || !await File(path).exists()) return null;
-        return drag.DragItem(suggestedName: p.basename(path))
-          ..add(drag.Formats.fileUri(Uri.file(path)));
-      },
-      child: drag.DraggableWidget(
-        isLocationDraggable: (_) => canDrag(),
-        child: child,
-      ),
-    );
-  }
-}
-
 class _CreationEditForm extends StatefulWidget {
   const _CreationEditForm({
-    super.key,
     required this.media,
     required this.item,
     required this.model,
-    required this.desktop,
     required this.focus,
     required this.onSubmitted,
-    this.onClose,
   });
 
   final MediaCreationController media;
   final GenerationItemRow item;
   final MediaModelChoice model;
-  final bool desktop;
   final FocusNode focus;
   final ValueChanged<String> onSubmitted;
-  final VoidCallback? onClose;
 
   @override
   State<_CreationEditForm> createState() => _CreationEditFormState();
@@ -1265,22 +835,6 @@ class _CreationEditFormState extends State<_CreationEditForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.desktop)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l10n.creationEditImage,
-                    style: const TextStyle(color: Colors.white, fontSize: 17),
-                  ),
-                ),
-                IosIconButton(
-                  icon: Lucide.X,
-                  onTap: widget.onClose,
-                  color: Colors.white,
-                ),
-              ],
-            ),
           Row(
             children: [
               ClipRRect(
@@ -1297,18 +851,14 @@ class _CreationEditFormState extends State<_CreationEditForm> {
                   children: [
                     Text(
                       l10n.creationEditReference,
-                      style: TextStyle(
-                        color: widget.desktop ? Colors.white : colors.onSurface,
-                      ),
+                      style: TextStyle(color: colors.onSurface),
                     ),
                     Text(
                       widget.model.spec.displayName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: widget.desktop
-                            ? Colors.white54
-                            : colors.onSurfaceVariant,
+                        color: colors.onSurfaceVariant,
                         fontSize: 12,
                       ),
                     ),
@@ -1363,10 +913,7 @@ class _CreationEditFormState extends State<_CreationEditForm> {
           const SizedBox(height: 9),
           Text(
             l10n.creationEditHelp,
-            style: TextStyle(
-              color: widget.desktop ? Colors.white54 : colors.onSurfaceVariant,
-              fontSize: 12,
-            ),
+            style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
           ),
           const SizedBox(height: 16),
           CreationAction(
@@ -1389,11 +936,9 @@ class _CreationEditFormState extends State<_CreationEditForm> {
 Future<void> showCreationArtworkMenu(
   BuildContext context,
   GenerationItemRow item, {
-  required bool desktop,
   String? draftTopicId,
   List<GenerationItemRow>? gallery,
   OpenCreationTopic? onOpenTopic,
-  Rect? anchor,
 }) {
   final media = context.read<MediaCreationController>();
   return _showArtworkMenu(
@@ -1402,13 +947,11 @@ Future<void> showCreationArtworkMenu(
       context,
       media,
       item,
-      desktop: desktop,
       draftTopicId: draftTopicId,
       includePrimary: true,
       onEdit: () => showCreationLightbox(
         context,
         item,
-        desktop: desktop,
         gallery: gallery,
         draftTopicId: draftTopicId,
         onOpenTopic: onOpenTopic,
@@ -1416,40 +959,21 @@ Future<void> showCreationArtworkMenu(
       ),
       onDelete: () => _deleteArtwork(context, media, item),
     ),
-    desktop: desktop,
     title: media.batch(item.batchId)?.prompt,
-    anchor: anchor,
   );
 }
 
 Future<void> _showArtworkMenu(
   BuildContext context,
   List<ActionSheetItem> items, {
-  required bool desktop,
   String? title,
-  Rect? anchor,
 }) {
-  if (!desktop) {
-    return showCreationActions(
-      context,
-      title: title,
-      scrollTitle: true,
-      items: items,
-      darkSheet: ModalRoute.of(context)?.opaque == false,
-    );
-  }
-  return showCreationMenu(
+  return showCreationActions(
     context,
-    globalAnchor: anchor,
-    items: [
-      for (final item in items)
-        DesktopContextMenuItem(
-          icon: item.icon,
-          label: item.label,
-          onTap: item.onTap,
-          danger: item.destructive,
-        ),
-    ],
+    title: title,
+    scrollTitle: true,
+    items: items,
+    darkSheet: ModalRoute.of(context)?.opaque == false,
   );
 }
 
@@ -1457,7 +981,6 @@ List<ActionSheetItem> _artworkActions(
   BuildContext context,
   MediaCreationController media,
   GenerationItemRow item, {
-  required bool desktop,
   required bool includePrimary,
   required String? draftTopicId,
   required VoidCallback onEdit,
@@ -1497,7 +1020,7 @@ List<ActionSheetItem> _artworkActions(
       ActionSheetItem(
         icon: Lucide.Download,
         label: image ? l10n.creationSaveImage : l10n.creationSaveVideo,
-        onTap: () => saveCreationArtwork(context, item, desktop: desktop),
+        onTap: () => saveCreationArtwork(context, item),
       ),
       ActionSheetItem(
         icon: Lucide.Share,
@@ -1636,23 +1159,11 @@ String _filePath(GenerationItemRow item) =>
 
 Future<void> saveCreationArtwork(
   BuildContext context,
-  GenerationItemRow item, {
-  required bool desktop,
-}) => _runArtworkAction(context, () async {
+  GenerationItemRow item,
+) => _runArtworkAction(context, () async {
   final path = _filePath(item);
   if (item.mime == 'image/svg+xml') {
     if (await saveHostFileWithPicker(file: File(path)) == null) return;
-  } else if (desktop) {
-    final target = await FilePicker.platform.saveFile(
-      fileName: p.basename(path),
-    );
-    if (target == null) return;
-    if (!p.equals(path, target)) await File(path).copy(target);
-  } else if (defaultTargetPlatform == TargetPlatform.iOS &&
-      item.mode == MediaMode.image) {
-    if (!await NativeFileSave.saveImageToGallery(sourcePath: path)) {
-      throw StateError('Could not save creation');
-    }
   } else {
     final result = await ImageGallerySaverPlus.saveFile(path);
     if (result is! Map || result['isSuccess'] != true) {

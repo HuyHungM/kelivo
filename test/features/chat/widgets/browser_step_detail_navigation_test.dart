@@ -14,7 +14,7 @@ import 'package:Kelivo/core/models/chat_message.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/providers/tts_provider.dart';
 import 'package:Kelivo/core/services/browser/browser_service.dart';
-import 'package:Kelivo/features/browser/browser_panel_controller.dart';
+import 'package:Kelivo/features/browser/pages/browser_page.dart';
 import 'package:Kelivo/features/chat/widgets/chat_message_widget.dart';
 import 'package:Kelivo/features/home/services/ask_user_interaction_service.dart';
 import 'package:Kelivo/features/home/services/local_tools_service.dart';
@@ -27,6 +27,8 @@ class _Paths extends PathProviderPlatform {
   final String path;
   @override
   Future<String?> getApplicationSupportPath() async => path;
+  @override
+  Future<String?> getApplicationDocumentsPath() async => path;
 }
 
 void main() {
@@ -40,13 +42,11 @@ void main() {
     (tester) async {
       final oldPaths = PathProviderPlatform.instance;
       final browser = BrowserService.instance;
-      final panel = BrowserPanelController.instance;
       final directory = (await tester.runAsync(
         () => Directory.systemTemp.createTemp('browser-step-detail-'),
       ))!;
       PathProviderPlatform.instance = _Paths(directory.path);
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      panel.attachHost();
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       SettingsProvider? settings;
       try {
         await tester.runAsync(() async {
@@ -133,14 +133,11 @@ void main() {
           find.byKey(const ValueKey('tool_detail_desktop_dialog')),
           findsNothing,
         );
-        expect(panel.isOpen, isTrue);
-        expect(panel.conversationId, 'chat');
-        expect(panel.initialTabId, tab.id);
+        expect(find.byType(BrowserPage), findsOneWidget);
         expect(browser.activeTabId, tab.id);
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox());
-        panel.detachHost();
         browser.dispose();
         settings?.dispose();
         PathProviderPlatform.instance = oldPaths;

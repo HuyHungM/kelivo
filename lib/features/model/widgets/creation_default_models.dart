@@ -53,29 +53,18 @@ Future<bool> pickCreationDefaultModel(
   return true;
 }
 
-Future<void> editCreationEnhancePrompt(
-  BuildContext context, {
-  required bool desktop,
-}) async {
+Future<void> editCreationEnhancePrompt(BuildContext context) async {
   final settings = context.read<SettingsProvider>();
   final l10n = AppLocalizations.of(context)!;
-  Widget editor(BuildContext dialog) => _EnhancePromptEditor(
-    initial: settings.promptEnhancePrompt,
-    title: desktop ? l10n.creationDefaultEnhance : null,
-    onSave: (value) => Navigator.of(dialog).pop(value),
+  final value = await showCreationPicker<String>(
+    context,
+    title: l10n.creationDefaultEnhance,
+    builder: (dialog) => _EnhancePromptEditor(
+      initial: settings.promptEnhancePrompt,
+      title: null,
+      onSave: (value) => Navigator.of(dialog).pop(value),
+    ),
   );
-  final value = desktop
-      ? await showCreationDialog<String>(
-          context,
-          maxWidth: 560,
-          child: Builder(builder: editor),
-        )
-      : await showCreationPicker<String>(
-          context,
-          desktop: false,
-          title: l10n.creationDefaultEnhance,
-          builder: editor,
-        );
   if (value != null && context.mounted) {
     await settings.setPromptEnhancePrompt(value);
   }

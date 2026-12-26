@@ -1,6 +1,5 @@
 import 'package:Kelivo/features/browser/widgets/browser_text_field.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -15,21 +14,15 @@ import 'package:Kelivo/l10n/app_localizations.dart';
 void main() {
   const family = 'BrowserCustomFont';
   const fallback = ['BrowserFallback'];
-  for (final platform in [
-    TargetPlatform.iOS,
-    TargetPlatform.macOS,
-    TargetPlatform.android,
-    TargetPlatform.windows,
+  for (final (platform, width) in [
+    (TargetPlatform.android, 390.0),
+    (TargetPlatform.android, 1280.0),
   ]) {
-    final desktop =
-        platform == TargetPlatform.macOS || platform == TargetPlatform.windows;
-    final apple =
-        platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
     for (final kind in ['address', 'find', 'search', 'bookmark']) {
       testWidgets(
         '$kind input and placeholder use app font, platform=$platform',
         (tester) async {
-          tester.view.physicalSize = const Size(390, 844);
+          tester.view.physicalSize = Size(width, 844);
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.reset);
           final controller = TextEditingController();
@@ -43,7 +36,6 @@ void main() {
               progress: 0,
               onReload: () {},
               secure: false,
-              compact: desktop,
             ),
             'find' => BrowserFindBar(
               controller: controller,
@@ -53,12 +45,11 @@ void main() {
               onPrevious: () {},
               onNext: () {},
               onDone: () {},
-              compact: desktop,
             ),
             'search' => BrowserSurfaceField(
               controller: controller,
               focusNode: focus,
-              hintText: apple ? '搜索标签页' : 'Search saved pages',
+              hintText: 'Search saved pages',
               prefixIcon: LucideIcons.search,
             ),
             _ => BrowserBookmarkEditor(
@@ -67,7 +58,6 @@ void main() {
                 url: '',
                 createdAt: DateTime(2026),
               ),
-              fullPage: !desktop,
             ),
           };
           final baseTheme = ThemeData(
@@ -77,16 +67,8 @@ void main() {
           );
           await tester.pumpWidget(
             MaterialApp(
-              theme: apple && kind == 'search'
-                  ? baseTheme.copyWith(
-                      textTheme: baseTheme.textTheme.copyWith(
-                        bodyMedium: baseTheme.textTheme.bodyMedium!.copyWith(
-                          textBaseline: TextBaseline.ideographic,
-                        ),
-                      ),
-                    )
-                  : baseTheme,
-              locale: Locale(apple && kind == 'search' ? 'zh' : 'en'),
+              theme: baseTheme,
+              locale: const Locale('en'),
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
               home: Scaffold(
@@ -112,11 +94,7 @@ void main() {
             expect(style.fontFamilyFallback, fallback);
           }
 
-          expect(
-            find.byType(CupertinoTextField),
-            apple ? findsWidgets : findsNothing,
-          );
-          expect(find.byType(TextField), apple ? findsNothing : findsWidgets);
+          expect(find.byType(TextField), findsWidgets);
           final fields = find.byType(BrowserTextField);
           expect(fields, findsNWidgets(kind == 'bookmark' ? 2 : 1));
           for (var index = 0; index < fields.evaluate().length; index++) {
@@ -145,8 +123,7 @@ void main() {
                 );
               }
             } else {
-              // Desktop bookmark fields use visible labels, not placeholders.
-              expect((kind, desktop), ('bookmark', true));
+              fail('Every browser input should expose its placeholder.');
             }
             await tester.enterText(field, 'Custom font text');
             await tester.pump();

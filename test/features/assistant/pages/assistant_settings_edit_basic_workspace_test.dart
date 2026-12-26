@@ -75,15 +75,11 @@ void main() {
     }
   });
 
-  for (final (platform, width) in [
-    (TargetPlatform.iOS, 400.0),
-    (TargetPlatform.macOS, 1200.0),
-    (TargetPlatform.macOS, 360.0),
-  ]) {
+  for (final width in [400.0, 1280.0, 360.0]) {
     testWidgets(
-      'picks and clears a default from basic settings on $platform at $width',
+      'picks and clears a default from basic settings on Android at $width',
       (tester) async {
-        debugDefaultTargetPlatformOverride = platform;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
         const haptics = MethodChannel('haptic_feedback');
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -100,7 +96,7 @@ void main() {
         if (workspace == null) fail('workspace create failed');
 
         final background = p.join(tempDir.path, 'background.png');
-        final hasBackground = platform == TargetPlatform.macOS && width == 360;
+        final hasBackground = width == 360;
         if (hasBackground) File('assets/icons/kelivo.png').copySync(background);
         final harness = await createBusinessTestHarness(
           initial: {
@@ -171,10 +167,7 @@ void main() {
           find.byKey(AssistantDefaultWorkspaceRow.manageKey),
           findsOneWidget,
         );
-        expect(
-          find.byType(BottomSheet),
-          platform == TargetPlatform.iOS ? findsOneWidget : findsNothing,
-        );
+        expect(find.byType(BottomSheet), findsOneWidget);
         await tester.tap(find.text('None'));
         await tester.pumpAndSettle();
         expect(ap.getById(_assistantId)!.defaultWorkspaceId, isNull);
@@ -200,7 +193,7 @@ void main() {
           ap.getById(_assistantId)!.defaultWorkspaceSetup,
           DefaultWorkspaceSetup.completed,
         );
-        if (platform == TargetPlatform.macOS && width == 360) {
+        if (width == 360) {
           final l10n = AppLocalizations.of(tester.element(row))!;
           final choose = find.text(l10n.assistantEditChooseImageButton);
           await tester.ensureVisible(choose);

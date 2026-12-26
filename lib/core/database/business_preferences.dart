@@ -238,7 +238,11 @@ final class BusinessPreferences {
     (Map<String, Object>, Set<BusinessEntityKind>, _EntityIdentities) request,
   ) {
     final (next, kinds, identities) = request;
-    final normalized = BusinessSettingsRouter.normalizeAndRoute(next);
+    // Pre-existing provider conflicts must not block unrelated local writes.
+    final normalized = BusinessSettingsRouter.normalizeAndRoute(
+      next,
+      preserveStoredProviderConflicts: true,
+    );
     if (identities.isEmpty) return normalized;
     return BusinessSnapshot(
       entities: {

@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'dart:io';
-import '../../core/database/private_data_storage.dart';
 import 'package:crypto/crypto.dart';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -48,7 +46,6 @@ class RestoreFailureScreen extends StatefulWidget {
     this.appDataDirectory,
     this.appVersionLoader,
     this.businessLease,
-    this.privateStorageSource,
   });
 
   final StartupFailureReport report;
@@ -63,7 +60,6 @@ class RestoreFailureScreen extends StatefulWidget {
   /// offers file-level recovery actions so a fail-closed startup can never be
   /// a permanent lockout.
   final Directory? appDataDirectory;
-  final Directory? privateStorageSource;
 
   @override
   State<RestoreFailureScreen> createState() => _RestoreFailureScreenState();
@@ -128,12 +124,6 @@ class _RestoreFailureScreenState extends State<RestoreFailureScreen> {
       _report.diagnosticCode == 'database_empty_with_recovery_copies';
   bool get _isMissingDatabase =>
       _report.diagnosticCode == 'database_missing_with_prior_data';
-  bool get _isStorageActivationFailure =>
-      _report.step == 'private_storage_activation';
-
-  bool get _isDesktop =>
-      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
-
   bool get _isLeaseUnavailable =>
       _report.diagnosticCode == 'RestoreBusinessLeaseUnavailable';
 
@@ -174,8 +164,7 @@ class _RestoreFailureScreenState extends State<RestoreFailureScreen> {
           appDataDirectory: widget.appDataDirectory,
           appVersion: version,
           buildNumber: build,
-          inspectDatabase:
-              !_isStorageActivationFailure && _blockedDirectory == null,
+          inspectDatabase: _blockedDirectory == null,
         );
         report = _report.withEnvironment(environment);
       } catch (_) {
@@ -185,9 +174,7 @@ class _RestoreFailureScreenState extends State<RestoreFailureScreen> {
       final directory = widget.appDataDirectory;
       if (directory != null) {
         saved = await StartupDiagnosticsService.writeFailureReport(
-          appDataDirectory: _isStorageActivationFailure
-              ? PrivateDataStorage.diagnosticsDirectory(directory)
-              : directory,
+          appDataDirectory: directory,
           text: report.toText(),
         );
       }
@@ -196,16 +183,7 @@ class _RestoreFailureScreenState extends State<RestoreFailureScreen> {
       var copies = const <LocalCopy>[];
       if (directory != null && _blockedDirectory == null) {
         try {
-          final catalog = LocalCopyCatalog(
-            appDataDirectory: directory,
-            includeActiveDatabase: _isStorageActivationFailure,
-            additionalRoots: widget.privateStorageSource == null
-                ? const []
-                : await PrivateDataStorage.recoveryDirectories(
-                    source: widget.privateStorageSource!,
-                    target: directory,
-                  ),
-          );
+          final catalog = LocalCopyCatalog(appDataDirectory: directory);
           copies = await catalog.list();
           _copySearchFailed = catalog.hadReadErrors;
         } catch (_) {
@@ -269,9 +247,7 @@ class _RestoreFailureScreenState extends State<RestoreFailureScreen> {
       }
       if (mounted && directory != null && _copyErrors.isNotEmpty) {
         _savedReport = await StartupDiagnosticsService.writeFailureReport(
-          appDataDirectory: _isStorageActivationFailure
-              ? PrivateDataStorage.diagnosticsDirectory(directory)
-              : directory,
+          appDataDirectory: directory,
           text: _diagnosticText,
         );
       }
@@ -342,23 +318,10 @@ class _RestoreFailureScreenState extends State<RestoreFailureScreen> {
         '${Directory.systemTemp.path}/kelivo-startup-failure-$stamp.txt',
       );
       await file.writeAsString(_diagnosticText, flush: true);
-      if (_isDesktop) {
-        final destination = await FilePicker.platform.getDirectoryPath();
-        if (destination == null || destination.trim().isEmpty) {
-          if (mounted) setState(() => _recoveryBusy = false);
-          return;
-        }
-        final target = File(
-          '$destination${Platform.pathSeparator}${_basename(file.path)}',
-        );
-        await file.copy(target.path);
-        _finishRecovery(l10n.startupRecoveryReportSaved(target.path));
-      } else {
-        await SharePlus.instance.share(
-          ShareParams(files: [XFile(file.path)], subject: _basename(file.path)),
-        );
-        _finishRecovery(l10n.startupRecoveryReportShared);
-      }
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(file.path)], subject: _basename(file.path)),
+      );
+      _finishRecovery(l10n.startupRecoveryReportShared);
     } catch (error) {
       _finishRecovery(l10n.startupRecoveryReportSaveFailed, isError: true);
     }
@@ -373,34 +336,10 @@ class _RestoreFailureScreenState extends State<RestoreFailureScreen> {
       _recoveryMessage = null;
     });
     try {
-      if (_isDesktop) {
-        final destination = await FilePicker.platform.getDirectoryPath();
-        if (destination == null || destination.trim().isEmpty) {
-          if (mounted) setState(() => _recoveryBusy = false);
-          return;
-        }
-        final target = await StartupRecoveryService.exportDataCopy(
-          appDataDirectory: widget.privateStorageSource == null
-              ? directory
-              : directory.parent,
-          additionalDataDirectories: [
-            if (widget.privateStorageSource != null)
-              widget.privateStorageSource!,
-          ],
-          destinationParent: Directory(destination),
-        );
-        _finishRecovery(l10n.startupRecoveryExportSavedTo(target.path));
-        return;
-      }
-      // Mobile has no folder to hand back, so the copy leaves as one archive
-      // through the share sheet. The temporary file is removed either way.
+      // The copy leaves as one archive through the share sheet. The temporary
+      // file is removed either way.
       final archive = await StartupDiagnosticsService.createDataArchive(
-        appDataDirectory: widget.privateStorageSource == null
-            ? directory
-            : directory.parent,
-        additionalDataDirectories: [
-          if (widget.privateStorageSource != null) widget.privateStorageSource!,
-        ],
+        appDataDirectory: directory,
         workingDirectory: Directory(
           '${Directory.systemTemp.path}/kelivo-recovery',
         ),
@@ -549,19 +488,11 @@ class _RestoreFailureScreenState extends State<RestoreFailureScreen> {
           : (prepared = await DataSync.prepareRecoveryDatabaseArchive(
               selected.file,
             ));
-      if (widget.privateStorageSource != null) {
-        await PrivateDataStorage.recover(
-          source: widget.privateStorageSource!,
-          target: directory,
-          snapshot: archive,
-        );
-      } else {
-        await DataSync.prepareStartupSnapshotRestore(
-          appDataDirectory: directory,
-          snapshot: archive,
-          businessLease: widget.businessLease,
-        );
-      }
+      await DataSync.prepareStartupSnapshotRestore(
+        appDataDirectory: directory,
+        snapshot: archive,
+        businessLease: widget.businessLease,
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -621,17 +552,10 @@ class _RestoreFailureScreenState extends State<RestoreFailureScreen> {
       _restartFailed = false;
     });
     try {
-      if (widget.privateStorageSource != null) {
-        await PrivateDataStorage.recover(
-          source: widget.privateStorageSource!,
-          target: directory,
-        );
-      } else {
-        await StartupRecoveryService.reset(
-          appDataDirectory: directory,
-          businessLease: widget.businessLease,
-        );
-      }
+      await StartupRecoveryService.reset(
+        appDataDirectory: directory,
+        businessLease: widget.businessLease,
+      );
       await widget.restart();
       if (!mounted) return;
       setState(() {
@@ -700,8 +624,6 @@ class _RestoreFailureScreenState extends State<RestoreFailureScreen> {
                       ? l10n.backupRestoreDirectoryBlockedContent
                       : _isLeaseUnavailable
                       ? l10n.backupRestoreBusinessLeaseUnavailableContent
-                      : _isStorageActivationFailure
-                      ? l10n.recoveryStorageFailureBody
                       : _isMissingDatabase
                       ? l10n.recoveryMissingDataBody
                       : _isEmptyDatabase
@@ -875,7 +797,7 @@ class _RestoreFailureScreenState extends State<RestoreFailureScreen> {
                       ),
                     ],
                   ),
-                  if (!_isStorageActivationFailure && _detailsExpanded) ...[
+                  if (_detailsExpanded) ...[
                     const SizedBox(height: 16),
                     _Section(
                       icon: Lucide.Wrench,

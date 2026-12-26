@@ -142,12 +142,8 @@ void main() {
                 ],
                 child: const MaterialApp(
                   home: ChatFrostedBackdrop(
-                    backdrop: ChatAssistantBackground(
-                      desktop: true,
-                      includeSurfaceFill: true,
-                    ),
+                    backdrop: ChatAssistantBackground(includeSurfaceFill: true),
                     child: ChatAssistantBackground(
-                      desktop: true,
                       includeSurfaceFill: true,
                       pinnedToBackdrop: true,
                     ),
@@ -199,9 +195,9 @@ void main() {
     );
   }
 
-  for (final desktop in [true, false]) {
+  for (final includeSurfaceFill in [true, false]) {
     testWidgets(
-      'wallpaper overlays stay aligned while sidebars and keyboard move: desktop=$desktop',
+      'wallpaper overlays stay aligned while sidebars and keyboard move: fill=$includeSurfaceFill',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(840, 540);
@@ -253,8 +249,7 @@ void main() {
         final panelInsets = ValueNotifier(EdgeInsets.zero);
         addTearDown(panelInsets.dispose);
         final background = ChatAssistantBackground(
-          desktop: desktop,
-          includeSurfaceFill: desktop,
+          includeSurfaceFill: includeSurfaceFill,
         );
 
         await tester.pumpWidget(
@@ -284,10 +279,9 @@ void main() {
                           topInset: 56,
                           backgroundImageActive: true,
                           topBackground: ChatAssistantBackground(
-                            desktop: desktop,
-                            includeSurfaceFill: desktop,
+                            includeSurfaceFill: includeSurfaceFill,
                             pinnedToBackdrop: true,
-                            expand: desktop,
+                            expand: includeSurfaceFill,
                           ),
                           content: const SizedBox.expand(),
                           bottomOverlay: const SizedBox.shrink(),
@@ -354,17 +348,17 @@ void main() {
   }
 
   for (final config in [
-    (TargetPlatform.iOS, const Size(1024, 768), true),
-    (TargetPlatform.android, const Size(1280, 800), true),
-    (TargetPlatform.iOS, const Size(390, 844), false),
-    (TargetPlatform.windows, const Size(1440, 900), true),
+    (const Size(1024, 768), true),
+    (const Size(1280, 800), true),
+    (const Size(390, 844), false),
+    (const Size(1440, 900), true),
   ]) {
     for (final brightness in Brightness.values) {
       testWidgets(
-        '${config.$1} ${config.$2} $brightness mask updates all wallpaper layers',
+        'Android ${config.$1} $brightness mask updates all wallpaper layers',
         (tester) async {
           tester.view.devicePixelRatio = 1;
-          tester.view.physicalSize = config.$2;
+          tester.view.physicalSize = config.$1;
           addTearDown(tester.view.reset);
 
           final directory = Directory.systemTemp.createTempSync('chat-mask-');
@@ -407,10 +401,7 @@ void main() {
                 theme: ThemeData(brightness: brightness),
                 home: RepaintBoundary(
                   key: boundaryKey,
-                  child: ChatAssistantBackground(
-                    desktop: config.$3,
-                    includeSurfaceFill: config.$3,
-                  ),
+                  child: ChatAssistantBackground(includeSurfaceFill: config.$2),
                 ),
               ),
             ),
@@ -461,7 +452,7 @@ void main() {
           PaintingBinding.instance.imageCache.clear();
           PaintingBinding.instance.imageCache.clearLiveImages();
         },
-        variant: TargetPlatformVariant({config.$1}),
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
       );
     }
   }

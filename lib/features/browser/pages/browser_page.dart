@@ -1,6 +1,3 @@
-import '../../side_panel/desktop_side_panel_controller.dart';
-import '../../side_panel/widgets/side_panel_web_loading.dart';
-import '../../../shared/widgets/ios_tile_button.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -18,7 +15,6 @@ import '../../../core/services/browser/browser_service.dart';
 import '../../../core/services/browser/browser_engine.dart';
 import '../../../core/services/chat/chat_service.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../models/browser_models.dart';
 import '../widgets/browser_controls.dart';
@@ -33,14 +29,10 @@ import '../widgets/browser_surface_controls.dart';
 import '../widgets/browser_menu.dart';
 import '../widgets/browser_progressive_edge.dart';
 import '../widgets/browser_switch_lens.dart';
-import '../widgets/browser_desktop_toolbar.dart';
-import '../widgets/browser_window_chrome.dart';
-import '../widgets/browser_viewport_insets.dart';
 import '../widgets/browser_agent_status_chip.dart';
 import '../browser_ai_entry.dart';
 import '../browser_tabs_route.dart';
 import '../browser_management_route.dart';
-import 'browser_desktop_layout.dart';
 import 'browser_mobile_layout.dart';
 import 'browser_management_page.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
@@ -69,28 +61,14 @@ class BrowserPage extends StatefulWidget {
     this.conversationId,
     this.initialTabId,
     this.service,
-    this.embedded = false,
-    this.shortcutsEnabled = true,
-    this.onClose,
-    this.onExpand,
-    this.onDock,
-    this.sidePanel,
-    this.onShowAllTabs,
   });
 
-  final DesktopSidePanelController? sidePanel;
-  final VoidCallback? onShowAllTabs;
   final String? conversationId;
 
   /// Presentation handoffs preserve the selected tab without changing its owner.
   /// Normal chat entry leaves this unset and resolves the conversation's tab.
   final String? initialTabId;
   final BrowserService? service;
-  final bool embedded;
-  final bool shortcutsEnabled;
-  final VoidCallback? onClose;
-  final VoidCallback? onExpand;
-  final VoidCallback? onDock;
 
   @override
   State<BrowserPage> createState() => BrowserPageViewState();
@@ -120,7 +98,6 @@ class BrowserPageViewState extends State<BrowserPage>
       mounted &&
       _ready &&
       !_blank &&
-      !_desktop &&
       !_menuOpen &&
       !_showFind &&
       !_openingMobileTabs &&
@@ -156,7 +133,6 @@ class BrowserPageViewState extends State<BrowserPage>
   BuildContext? _surfaceContext;
   bool _ready = false;
   bool _showFind = false;
-  bool _showDesktopTabs = false;
   bool _openingMobileTabs = false;
   bool _deferNativeViews = false;
   ({int epoch, String id, Rect rect, Uint8List? bytes, ui.Image? raster})?
@@ -209,7 +185,6 @@ class BrowserPageViewState extends State<BrowserPage>
     if (defaultTargetPlatform != TargetPlatform.android ||
         !_viewportPointers.contains(event.pointer) ||
         _androidMultiTouch ||
-        _desktop ||
         _blank ||
         _editingAddress ||
         _showFind ||
@@ -267,13 +242,6 @@ class BrowserPageViewState extends State<BrowserPage>
         : title;
   }
 
-  bool get _desktop =>
-      widget.embedded ||
-      ResponsiveHelper.isDesktop(context) ||
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-
   bool get _blank {
     final url = _service.activeTab?.url;
     return _service.activeTab?.hasContent != true &&
@@ -325,7 +293,6 @@ class BrowserPageViewState extends State<BrowserPage>
   }
 
   void _prepareOpticsWhenSettled([AnimationStatus? _]) {
-    if (widget.sidePanel != null) return;
     if (_opticsScheduled ||
         !mounted ||
         !_service.isInitialized ||
@@ -339,9 +306,8 @@ class BrowserPageViewState extends State<BrowserPage>
       if (_service.settings.surfaceStyle != BrowserSurfaceStyle.solid) {
         unawaited(BrowserProgressiveEdge.prewarm());
         unawaited(BrowserSwitchLens.prewarm());
-        if (widget.sidePanel == null &&
-            _service.settings.surfaceStyle == BrowserSurfaceStyle.liquid) {
-          unawaited(BrowserGlass.prewarm(nativeBackdrop: false));
+        if (_service.settings.surfaceStyle == BrowserSurfaceStyle.liquid) {
+          unawaited(BrowserGlass.prewarm());
         }
       }
     });
@@ -349,7 +315,7 @@ class BrowserPageViewState extends State<BrowserPage>
 
   @override
   void didChangeMetrics() {
-    if (!mounted || _desktop) return;
+    if (!mounted) return;
     if ((_view?.viewInsets.bottom ?? 0) <= 0) {
       final dismissed = _keyboardWasVisible;
       _keyboardWasVisible = false;
@@ -390,22 +356,16 @@ class BrowserPageViewState extends State<BrowserPage>
     return true;
   }
 
-  bool get _panelUnloaded =>
-      widget.sidePanel != null &&
-      !_blank &&
-      !_service.hasLiveEngine(_service.activeTabId!);
-
-  bool get _canFind => !_blank && _service.isSupported && !_panelUnloaded;
+  bool get _canFind => !_blank && _service.isSupported;
 
   Future<void> _initialize() async {
     try {
       await _service.initialize();
-      if (widget.sidePanel == null &&
-          _service.settings.surfaceStyle == BrowserSurfaceStyle.liquid) {
+      if (_service.settings.surfaceStyle == BrowserSurfaceStyle.liquid) {
         await BrowserGlass.prewarm();
       }
       if (!mounted) return;
-      if (_service.isSupported && widget.sidePanel == null) {
+      if (_service.isSupported) {
         final conversationId = widget.conversationId;
         final initialTab = _service.tabs
             .where((tab) => tab.id == widget.initialTabId)
@@ -508,8 +468,7 @@ class BrowserPageViewState extends State<BrowserPage>
       _scrollTouchHasIntent = false;
     }
     if (scroll.gestureDelta != 0) _scrollTouchHasIntent = true;
-    if (_desktop ||
-        _editingAddress ||
+    if (_editingAddress ||
         _showFind ||
         _blank ||
         (_view?.viewInsets.bottom ?? 0) > 0) {
@@ -669,7 +628,6 @@ class BrowserPageViewState extends State<BrowserPage>
   void _focusAddress() {
     setState(() {
       _editingAddress = true;
-      _showDesktopTabs = false;
       _chromeMotion.value = (progress: 0, animate: false);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -682,22 +640,11 @@ class BrowserPageViewState extends State<BrowserPage>
     _addressFocus.unfocus();
     setState(() {
       _editingAddress = false;
-      _showDesktopTabs = false;
       _chromeMotion.value = (progress: 0, animate: false);
       _lastScroll = 0;
     });
     unawaited(
       _userRun(() async {
-        if (widget.sidePanel != null && !_service.isSupported) {
-          final url = BrowserService.normalizeAddress(
-            value,
-            searchEngine: _service.settings.searchEngine,
-          );
-          final tabId = _service.activeTabId;
-          if (tabId != null) await _service.setSavedAddress(tabId, url);
-          await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-          return;
-        }
         if (_service.activeTab == null) {
           await _service.createTab(
             url: value,
@@ -711,21 +658,13 @@ class BrowserPageViewState extends State<BrowserPage>
   }
 
   Future<void> _newTab() => _run(() async {
-    if (widget.sidePanel != null) {
-      await widget.sidePanel!.newWebTab();
-    } else {
-      await _service.createTab(ownerSessionId: widget.conversationId);
-    }
+    await _service.createTab(ownerSessionId: widget.conversationId);
     if (mounted) _focusAddress();
   });
 
   void _exit() {
     if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
     _addressFocus.unfocus();
-    if (widget.onClose != null) {
-      widget.onClose!();
-      return;
-    }
     final navigator = Navigator.of(context);
     if (navigator.canPop()) navigator.pop();
   }
@@ -746,9 +685,7 @@ class BrowserPageViewState extends State<BrowserPage>
     builder: (context, _) {
       return BrowserScrollConfiguration(
         child: BrowserGlassScope(
-          style: widget.sidePanel != null
-              ? BrowserSurfaceStyle.solid
-              : _service.settings.surfaceStyle,
+          style: _service.settings.surfaceStyle,
           child: Theme(
             data: Theme.of(context).copyWith(
               splashFactory: NoSplash.splashFactory,
@@ -756,10 +693,7 @@ class BrowserPageViewState extends State<BrowserPage>
               highlightColor: Colors.transparent,
               hoverColor: Colors.transparent,
             ),
-            child: BrowserGlassBackdrop(
-              native: widget.sidePanel == null && (_desktop || !_blank),
-              child: BrowserMenuHost(child: Builder(builder: _buildBrowser)),
-            ),
+            child: BrowserMenuHost(child: Builder(builder: _buildBrowser)),
           ),
         ),
       );
@@ -769,247 +703,56 @@ class BrowserPageViewState extends State<BrowserPage>
   Widget _buildBrowser(BuildContext context) {
     _surfaceContext = context;
     final l = AppLocalizations.of(context)!;
-    final mac = defaultTargetPlatform == TargetPlatform.macOS;
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     final viewPadding = MediaQuery.viewPaddingOf(context);
     final retainKeyboardBackdrop =
         _addressFocus.hasFocus ||
         (_addressKeyboardSession && keyboardInset > 0);
-    return CallbackShortcuts(
-      bindings: widget.sidePanel != null
-          ? {
-              SingleActivator(
-                LogicalKeyboardKey.keyR,
-                meta: mac,
-                control: !mac,
-              ): reloadPage,
-              SingleActivator(
-                LogicalKeyboardKey.keyF,
-                meta: mac,
-                control: !mac,
-              ): _focusFind,
-            }
-          : widget.shortcutsEnabled
-          ? {
-              SingleActivator(
-                LogicalKeyboardKey.keyL,
-                meta: mac,
-                control: !mac,
-              ): () =>
-                  _handleWindowShortcut('l'),
-              SingleActivator(
-                LogicalKeyboardKey.keyT,
-                meta: mac,
-                control: !mac,
-              ): () =>
-                  _handleWindowShortcut('t'),
-              SingleActivator(
-                LogicalKeyboardKey.keyW,
-                meta: mac,
-                control: !mac,
-              ): () =>
-                  _handleWindowShortcut('w'),
-              SingleActivator(
-                LogicalKeyboardKey.keyF,
-                meta: mac,
-                control: !mac,
-              ): () =>
-                  _handleWindowShortcut('f'),
-              SingleActivator(
-                LogicalKeyboardKey.keyR,
-                meta: mac,
-                control: !mac,
-              ): () =>
-                  _handleWindowShortcut('r'),
-              const SingleActivator(
-                LogicalKeyboardKey.arrowLeft,
-                alt: true,
-              ): () {
-                if (_service.activeTab?.canGoBack == true) {
-                  unawaited(_userRun(() => _service.back()));
-                }
-              },
-              const SingleActivator(
-                LogicalKeyboardKey.arrowRight,
-                alt: true,
-              ): () {
-                if (_service.activeTab?.canGoForward == true) {
-                  unawaited(_userRun(() => _service.forward()));
-                }
-              },
-              const SingleActivator(LogicalKeyboardKey.escape): () {
-                if (_showDesktopTabs) {
-                  setState(() => _showDesktopTabs = false);
-                } else if (_showFind) {
-                  _toggleFind();
-                } else {
-                  _addressFocus.unfocus();
-                }
-              },
-            }
-          : const {},
-      child: Focus(
-        focusNode: _pageFocus,
-        autofocus: widget.sidePanel == null,
-        child: Scaffold(
-          backgroundColor: widget.sidePanel != null
-              ? Colors.transparent
-              : Theme.of(context).colorScheme.surface,
-          // Keep the scene behind the system keyboard while editing the URL.
-          // Webpage form keyboards retain normal viewport avoidance.
-          resizeToAvoidBottomInset: _desktop || !retainKeyboardBackdrop,
-          body: !_ready
-              ? SafeArea(
-                  child: Column(
-                    children: [
-                      _mobileHeader(context),
-                      Expanded(
-                        child: _initializationError == null
-                            ? const Center(child: CircularProgressIndicator())
-                            : BrowserEmptyState(
-                                icon: LucideIcons.circleAlert,
-                                title: l.browserLoadFailed,
-                                subtitle: _initializationError,
-                                action: BrowserTextButton(
-                                  onPressed: _initialize,
-                                  child: Text(l.browserRetry),
-                                ),
-                              ),
-                      ),
-                    ],
-                  ),
-                )
-              : Builder(
-                  builder: (context) {
-                    final tab = _service.activeTab;
-                    final address = BrowserAddressBar(
-                      controller: _address,
-                      focusNode: _addressFocus,
-                      onSubmitted: _navigate,
-                      loading: tab?.isLoading ?? false,
-                      progress: tab?.progress ?? 0,
-                      secure: tab?.url.startsWith('https://') ?? false,
-                      compact: _desktop,
-                      focusOutline: widget.sidePanel != null,
-                      editing: _editingAddress || _addressFocus.hasFocus,
-                      displayText: _displayHost,
-                      onEdit: _focusAddress,
-                      onPageMenu: _openMenu,
-                      onReload: _blank
-                          ? null
-                          : () => unawaited(
-                              _userRun(
-                                () => tab?.isLoading == true
-                                    ? _service.stop()
-                                    : _service.reload(),
+    return Focus(
+      focusNode: _pageFocus,
+      autofocus: true,
+      child: Scaffold(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        // Keep the scene behind the system keyboard while editing the URL.
+        // Webpage form keyboards retain normal viewport avoidance.
+        resizeToAvoidBottomInset: !retainKeyboardBackdrop,
+        body: !_ready
+            ? SafeArea(
+                child: Column(
+                  children: [
+                    _mobileHeader(context),
+                    Expanded(
+                      child: _initializationError == null
+                          ? const Center(child: CircularProgressIndicator())
+                          : BrowserEmptyState(
+                              icon: LucideIcons.circleAlert,
+                              title: l.browserLoadFailed,
+                              subtitle: _initializationError,
+                              action: BrowserTextButton(
+                                onPressed: _initialize,
+                                child: Text(l.browserRetry),
                               ),
                             ),
-                    );
-                    final layout = _desktop
-                        ? BrowserWindowChrome(
-                            windowSpacing: !widget.embedded,
-                            shortcutsEnabled:
-                                widget.shortcutsEnabled &&
-                                widget.sidePanel == null,
-                            onShortcut: _handleWindowShortcut,
-                            child: BrowserViewportInsets(
-                              tabId: _service.activeTabId,
-                              viewIdentity: tab?.runtimeVersion,
-                              top: widget.sidePanel == null
-                                  ? BrowserDesktopLayout.headerHeight
-                                  : 0,
-                              builder: (context, underlap) =>
-                                  BrowserDesktopLayout(
-                                    embedded: widget.embedded,
-                                    showTabBar: widget.sidePanel == null,
-                                    underlapHeader:
-                                        widget.sidePanel == null && underlap,
-                                    tabBar: BrowserTabStrip(
-                                      service: _service,
-                                      tabs: _service.tabsForSession(
-                                        _visibleTabScope,
-                                      ),
-                                      activeId: _service.activeTabId,
-                                      onSelect: _selectDesktopTab,
-                                      onClose: (id) => unawaited(
-                                        _userRun(() => _service.closeTab(id)),
-                                      ),
-                                    ),
-                                    tabActions: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        BrowserActionButton(
-                                          compact: true,
-                                          iconSize: 16,
-                                          label: l.browserTabsAll,
-                                          icon: LucideIcons.panelsTopLeft,
-                                          onPressed: _openTabs,
-                                        ),
-                                        BrowserActionButton(
-                                          compact: true,
-                                          iconSize: 16,
-                                          label: l.browserNewTab,
-                                          icon: LucideIcons.plus,
-                                          onPressed: () => unawaited(_newTab()),
-                                        ),
-                                        if (widget.onExpand != null)
-                                          BrowserActionButton(
-                                            compact: true,
-                                            iconSize: 15,
-                                            label: l.browserOpenFullPage,
-                                            icon: LucideIcons.expand,
-                                            onPressed: widget.onExpand,
-                                          ),
-                                        if (widget.onDock != null)
-                                          BrowserActionButton(
-                                            compact: true,
-                                            iconSize: 15,
-                                            label: l.browserOpenInSidebar,
-                                            icon: LucideIcons.panelRightClose,
-                                            onPressed: widget.onDock,
-                                          ),
-                                        if (widget.embedded)
-                                          BrowserActionButton(
-                                            compact: true,
-                                            iconSize: 15,
-                                            label: l.browserClosePanel,
-                                            icon: LucideIcons.x,
-                                            onPressed: _exit,
-                                          ),
-                                      ],
-                                    ),
-                                    toolbar: _desktopToolbar(context, address),
-                                    agentStatus: _agentStatus(context),
-                                    findBar: _showFind
-                                        ? _findBar(context)
-                                        : null,
-                                    content: _panelFrame(
-                                      context,
-                                      _desktopContent(context, underlap),
-                                    ),
-                                  ),
-                            ),
-                          )
-                        : _mobileLayout(
-                            context,
-                            viewPadding: viewPadding,
-                            keyboardInset: keyboardInset,
-                            retainKeyboardBackdrop: retainKeyboardBackdrop,
-                          );
-                    return PopScope(
-                      canPop:
-                          _menuOpen ||
-                          (!_showFind &&
-                              !_addressFocus.hasFocus &&
-                              _service.activeTab?.canGoBack != true),
-                      onPopInvokedWithResult: (didPop, _) {
-                        if (!didPop) _handleSystemBack();
-                      },
-                      child: layout,
-                    );
-                  },
+                    ),
+                  ],
                 ),
-        ),
+              )
+            : PopScope(
+                canPop:
+                    _menuOpen ||
+                    (!_showFind &&
+                        !_addressFocus.hasFocus &&
+                        _service.activeTab?.canGoBack != true),
+                onPopInvokedWithResult: (didPop, _) {
+                  if (!didPop) _handleSystemBack();
+                },
+                child: _mobileLayout(
+                  context,
+                  viewPadding: viewPadding,
+                  keyboardInset: keyboardInset,
+                  retainKeyboardBackdrop: retainKeyboardBackdrop,
+                ),
+              ),
       ),
     );
   }
@@ -1036,60 +779,25 @@ class BrowserPageViewState extends State<BrowserPage>
                   keyboardInset: keyboardInset,
                   viewportResizesForKeyboard: !retainKeyboardBackdrop,
                   // Resizing Android's WebView during a scroll reflows the page.
-                  // Keep the expanded toolbar's space throughout its animation.
-                  collapseProgress:
-                      defaultTargetPlatform == TargetPlatform.android
-                      ? 0
-                      : progress,
+                  collapseProgress: 0,
                 );
-          return BrowserViewportInsets(
-            tabId: _blank ? null : _service.activeTabId,
-            viewIdentity: _service.activeTab?.runtimeVersion,
-            top: MediaQuery.viewPaddingOf(context).top,
-            bottom: bottomContentInset,
-            builder: (context, underlap) => ValueListenableBuilder<bool>(
-              valueListenable: BrowserViewportInsets.reduceTransparency,
-              builder: (context, reduceTransparency, _) => BrowserMobileLayout(
-                key: _mobileLayoutKey,
-                underlapStatusBar: _blank || underlap,
-                bottomContentInset: bottomContentInset,
-                underlapToolbar: underlap,
-                fadeBehindToolbar: !_blank && underlap && !reduceTransparency,
-                viewPadding: viewPadding,
-                keyboardInset: keyboardInset,
-                viewportResizesForKeyboard: !retainKeyboardBackdrop,
-                onViewportHeight: (height) => _viewportHeight = height,
-                toolbar: _mobileToolbar(
-                  context,
-                  collapseProgress: progress,
-                  bottomSafeInset: viewPadding.bottom,
-                  foregroundShadows:
-                      defaultTargetPlatform == TargetPlatform.iOS &&
-                          !_blank &&
-                          underlap &&
-                          !reduceTransparency &&
-                          !MediaQuery.highContrastOf(context) &&
-                          Theme.of(context).brightness == Brightness.dark &&
-                          _service.settings.surfaceStyle ==
-                              BrowserSurfaceStyle.liquid
-                      ? const [
-                          Shadow(
-                            color: Color(0x66000000),
-                            offset: Offset(0, .5),
-                            blurRadius: 0,
-                          ),
-                        ]
-                      : null,
-                ),
-                agentStatus: _agentStatus(context),
-                findBar: _showFind ? _findBar(context) : null,
-                content: _content(
-                  context,
-                  previewTopInset: underlap ? viewPadding.top : 0,
-                ),
-                transitionOverlay: _tabReturnOverlay(context),
-              ),
+          return BrowserMobileLayout(
+            key: _mobileLayoutKey,
+            underlapStatusBar: _blank,
+            bottomContentInset: bottomContentInset,
+            viewPadding: viewPadding,
+            keyboardInset: keyboardInset,
+            viewportResizesForKeyboard: !retainKeyboardBackdrop,
+            onViewportHeight: (height) => _viewportHeight = height,
+            toolbar: _mobileToolbar(
+              context,
+              collapseProgress: progress,
+              bottomSafeInset: viewPadding.bottom,
             ),
+            agentStatus: _agentStatus(context),
+            findBar: _showFind ? _findBar(context) : null,
+            content: _content(context),
+            transitionOverlay: _tabReturnOverlay(context),
           );
         },
       ),
@@ -1136,7 +844,6 @@ class BrowserPageViewState extends State<BrowserPage>
     BuildContext context, {
     required double collapseProgress,
     required double bottomSafeInset,
-    List<Shadow>? foregroundShadows,
   }) => TweenAnimationBuilder<double>(
     key: const ValueKey('browserTabChromeReveal'),
     tween: Tween(begin: 1, end: _tabChromeHidden || _showFind ? 0 : 1),
@@ -1158,7 +865,6 @@ class BrowserPageViewState extends State<BrowserPage>
           collapseProgress: collapseProgress,
           bottomSafeInset: bottomSafeInset,
           revealOpacity: opacity,
-          foregroundShadows: foregroundShadows,
         ),
       ),
     ),
@@ -1169,7 +875,6 @@ class BrowserPageViewState extends State<BrowserPage>
     required double collapseProgress,
     required double bottomSafeInset,
     required double revealOpacity,
-    List<Shadow>? foregroundShadows,
   }) {
     final l = AppLocalizations.of(context)!;
     final tab = _service.activeTab;
@@ -1200,15 +905,12 @@ class BrowserPageViewState extends State<BrowserPage>
     final expandedHostWidth = measureHost(16);
     final hostWidth = expandedHostWidth * 13 / 16;
     final height = BrowserMobileLayout.controlHeightFor(collapseProgress);
-    final sideHeight = defaultTargetPlatform == TargetPlatform.iOS
-        ? height
-        : 48.0;
+    const sideHeight = 48.0;
     final backControl = BrowserActionButton(
       label: l.browserBack,
       icon: LucideIcons.chevronLeft,
       iconSize: 22,
       size: sideHeight,
-      foregroundShadows: foregroundShadows,
       useParentFeedback: true,
       onPressed: tab?.canGoBack == true
           ? () => unawaited(_userRun(() => _service.back()))
@@ -1220,7 +922,6 @@ class BrowserPageViewState extends State<BrowserPage>
       icon: LucideIcons.chevronRight,
       iconSize: 22,
       size: sideHeight,
-      foregroundShadows: foregroundShadows,
       useParentFeedback: true,
       onPressed: canGoForward
           ? () => unawaited(_userRun(() => _service.forward()))
@@ -1355,7 +1056,6 @@ class BrowserPageViewState extends State<BrowserPage>
                             service: _service,
                             size: 20,
                           ),
-                          foregroundShadows: foregroundShadows,
                           opacity: toolbarOpacity * revealOpacity,
                           controller: _address,
                           focusNode: _addressFocus,
@@ -1410,7 +1110,6 @@ class BrowserPageViewState extends State<BrowserPage>
                                 ignoring: editing || t >= .995,
                                 child: BrowserActionButton(
                                   size: sideHeight,
-                                  foregroundShadows: foregroundShadows,
                                   surface: true,
                                   // The menu owns this lens until its final frame.
                                   // Only the companion controls use the fade above.
@@ -1442,64 +1141,6 @@ class BrowserPageViewState extends State<BrowserPage>
     );
   }
 
-  Widget _desktopToolbar(BuildContext context, Widget address) {
-    final l = AppLocalizations.of(context)!;
-    final tab = _service.activeTab;
-    Widget navigation({bool includeClose = false}) =>
-        BrowserDesktopControlGroup(
-          children: [
-            if (includeClose && !widget.embedded)
-              BrowserActionButton(
-                compact: true,
-                label: l.browserClose,
-                icon: LucideIcons.panelLeftClose,
-                onPressed: _exit,
-              ),
-            BrowserActionButton(
-              compact: true,
-              label: l.browserBack,
-              icon: LucideIcons.chevronLeft,
-              onPressed: tab?.canGoBack == true
-                  ? () => unawaited(_userRun(() => _service.back()))
-                  : null,
-            ),
-            BrowserActionButton(
-              compact: true,
-              label: l.browserForward,
-              icon: LucideIcons.chevronRight,
-              onPressed: tab?.canGoForward == true
-                  ? () => unawaited(_userRun(() => _service.forward()))
-                  : null,
-            ),
-          ],
-        );
-    Widget more() => BrowserActionButton(
-      compact: true,
-      anchorKey: _menuButtonKey,
-      label: l.browserMore,
-      icon: LucideIcons.ellipsis,
-      onPressed: _openMenu,
-    );
-    return BrowserDesktopToolbar(
-      navigation: navigation(includeClose: true),
-      compactNavigation: navigation(),
-      addressBar: address,
-      compactActions: more(),
-      actions: BrowserDesktopControlGroup(
-        children: [
-          if (widget.sidePanel == null)
-            BrowserActionButton(
-              compact: true,
-              label: l.browserTabs,
-              icon: LucideIcons.panelsTopLeft,
-              onPressed: _openTabs,
-            ),
-          more(),
-        ],
-      ),
-    );
-  }
-
   Widget? _agentStatus(BuildContext context) {
     final activity = _service.agentActivityFor(
       sessionId: _visibleConversationId,
@@ -1517,33 +1158,12 @@ class BrowserPageViewState extends State<BrowserPage>
     );
   }
 
-  Widget _content(BuildContext context, {double previewTopInset = 0}) {
+  Widget _content(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     if (!_service.isSupported) {
       return BrowserEmptyState(
         icon: LucideIcons.globe,
         title: l.browserUnsupported,
-        action: widget.sidePanel == null
-            ? null
-            : IosTileButton(
-                label: l.browserOpenExternal,
-                icon: LucideIcons.externalLink,
-                onTap: () {
-                  final url = _service.activeTab?.url;
-                  if (url == null || url == 'about:blank') {
-                    _focusAddress();
-                  } else {
-                    unawaited(
-                      _run(() async {
-                        await launchUrl(
-                          Uri.parse(url),
-                          mode: LaunchMode.externalApplication,
-                        );
-                      }),
-                    );
-                  }
-                },
-              ),
       );
     }
     final tab = _service.activeTab;
@@ -1576,9 +1196,8 @@ class BrowserPageViewState extends State<BrowserPage>
                   key: const ValueKey('browserObserverInputShield'),
                   absorbing: observing,
                   child: _service.buildViewport(
-                    loadMissingViews: widget.sidePanel == null,
+                    loadMissingViews: true,
                     deferNewViews: _deferNativeViews,
-                    previewTopInset: previewTopInset,
                   ),
                 ),
               ),
@@ -1597,35 +1216,7 @@ class BrowserPageViewState extends State<BrowserPage>
               ),
             ),
           ),
-        if (_panelUnloaded)
-          Positioned.fill(
-            child: ColoredBox(
-              color: Theme.of(context).colorScheme.surface,
-              child: BrowserEmptyState(
-                icon: LucideIcons.rotateCw,
-                title: l.sidePanelEvictedTitle,
-                subtitle:
-                    '${l.sidePanelEvictedBody(_service.liveViewLimit - 1)}\n\n${tab!.url}',
-                action: BrowserTextButton(
-                  icon: LucideIcons.rotateCw,
-                  backgroundColor: Theme.of(context).colorScheme.primary,
-                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                  onPressed: reloadPage,
-                  child: Text(l.browserReload),
-                ),
-              ),
-            ),
-          ),
-        if (widget.sidePanel != null &&
-            !_panelUnloaded &&
-            tab?.isLoading == true)
-          Positioned.fill(
-            child: ColoredBox(
-              color: Theme.of(context).colorScheme.surface,
-              child: const SidePanelWebLoading(),
-            ),
-          ),
-        if (tab?.error != null && !_panelUnloaded)
+        if (tab?.error != null)
           Positioned.fill(
             child: ColoredBox(
               color: Theme.of(context).colorScheme.surface,
@@ -1639,18 +1230,6 @@ class BrowserPageViewState extends State<BrowserPage>
                   onPressed: () => unawaited(_userRun(() => _service.reload())),
                 ),
               ),
-            ),
-          ),
-        if (observing && defaultTargetPlatform == TargetPlatform.macOS)
-          Positioned.fill(
-            // AppKit embeds a real NSView: an input-only Flutter render object
-            // does not occlude it. Match the menu's painted hit-test surface,
-            // without a dimming layer or a captured copy of the webpage.
-            child: Listener(
-              key: const ValueKey('browserNativeObserverSurface'),
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: (_) => _addressFocus.unfocus(),
-              child: const ColoredBox(color: Color(0x01000000)),
             ),
           ),
       ],
@@ -1760,28 +1339,6 @@ class BrowserPageViewState extends State<BrowserPage>
     }
   }
 
-  void _handleWindowShortcut(String key) {
-    switch (key) {
-      case 'l':
-        _focusAddress();
-      case 't':
-        unawaited(_newTab());
-      case 'w':
-        final id = _service.activeTabId;
-        if (id != null) {
-          if (widget.sidePanel != null) {
-            widget.sidePanel!.closeTab('web:$id');
-          } else {
-            unawaited(_userRun(() => _service.closeTab(id)));
-          }
-        }
-      case 'f':
-        _focusFind();
-      case 'r':
-        if (!_blank) unawaited(_userRun(() => _service.reload()));
-    }
-  }
-
   void _focusFind() {
     if (!_canFind) return;
     if (_showFind) {
@@ -1807,14 +1364,12 @@ class BrowserPageViewState extends State<BrowserPage>
     }
     setState(() {
       _showFind = !_showFind;
-      if (_showFind) _showDesktopTabs = false;
     });
   }
 
   Widget _findBar(BuildContext context) => BrowserFindBar(
     controller: _find,
     focusNode: _findFocus,
-    compact: _desktop,
     onChanged: (text) {
       _findDebounce?.cancel();
       final tabId = _findTabId;
@@ -1847,7 +1402,7 @@ class BrowserPageViewState extends State<BrowserPage>
     // Resolve optical programs before the transition captures its first frame.
     // The browser has already started this preload after its entry animation.
     await Future.wait([
-      BrowserGlass.prewarm(nativeBackdrop: false),
+      BrowserGlass.prewarm(),
       BrowserProgressiveEdge.prewarm(),
     ]);
   }
@@ -1874,17 +1429,12 @@ class BrowserPageViewState extends State<BrowserPage>
   Future<void> _showPanel({
     required String title,
     required Widget Function(BuildContext, ScrollController?) builder,
-    double desktopWidth = 480,
-    double preferredHeight = 560,
     bool mobileHeader = true,
     bool mobileOwnsPage = false,
   }) async {
     _addressFocus.unfocus();
-    final desktop = _desktop;
-    if (!desktop) {
-      await _prepareManagementMaterials();
-      if (!mounted) return;
-    }
+    await _prepareManagementMaterials();
+    if (!mounted) return;
     final themes = InheritedTheme.capture(
       from: _surfaceContext ?? context,
       to: Navigator.of(context, rootNavigator: true).context,
@@ -1894,96 +1444,25 @@ class BrowserPageViewState extends State<BrowserPage>
           value: _service,
           child: Selector<BrowserService, BrowserSurfaceStyle>(
             selector: (_, service) => service.settings.surfaceStyle,
-            builder: (_, style, child) => BrowserGlassBackdrop(
-              native: desktop,
-              child: BrowserGlassScope(style: style, child: child!),
-            ),
+            builder: (_, style, child) =>
+                BrowserGlassScope(style: style, child: child!),
             child: child,
           ),
         );
-    if (!desktop) {
-      await _pushManagementRoute(
-        browserManagementRoute<void>(
-          context: context,
-          builder: (pageContext) => themes.wrap(
-            withSurfaceStyle(
-              mobileOwnsPage
-                  ? builder(pageContext, null)
-                  : BrowserManagementPage(
-                      title: title,
-                      showHeader: mobileHeader,
-                      child: builder(pageContext, null),
-                    ),
-            ),
-          ),
-        ),
-      );
-      return;
-    }
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    await showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: title,
-      barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: .12),
-      transitionDuration: Duration(milliseconds: reduced ? 0 : 160),
-      pageBuilder: (panelContext, _, __) {
-        final content = builder(panelContext, null);
-        return themes.wrap(
-          BrowserScrollConfiguration(
-            child: withSurfaceStyle(
-              Builder(
-                builder: (context) => SafeArea(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      12,
-                      12,
-                      12,
-                      12 + MediaQuery.viewInsetsOf(context).bottom,
-                    ),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) => Align(
-                        alignment: Alignment.center,
-                        child: SizedBox(
-                          key: const ValueKey('browserPanel'),
-                          width: math.min(desktopWidth, constraints.maxWidth),
-                          height: math.min(
-                            preferredHeight,
-                            constraints.maxHeight * .9,
-                          ),
-                          child: BrowserGlass(
-                            radius: 20,
-                            child: DefaultTextStyle(
-                              style: Theme.of(context).textTheme.bodyMedium!
-                                  .copyWith(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
-                                    decoration: TextDecoration.none,
-                                  ),
-                              child: Column(
-                                children: [
-                                  BrowserDialogHeader(title: title),
-                                  Expanded(child: content),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+    await _pushManagementRoute(
+      browserManagementRoute<void>(
+        context: context,
+        builder: (pageContext) => themes.wrap(
+          withSurfaceStyle(
+            mobileOwnsPage
+                ? builder(pageContext, null)
+                : BrowserManagementPage(
+                    title: title,
+                    showHeader: mobileHeader,
+                    child: builder(pageContext, null),
                   ),
-                ),
-              ),
-            ),
           ),
-        );
-      },
-      transitionBuilder: (context, animation, _, child) => SlideTransition(
-        position: Tween(begin: const Offset(0, .012), end: Offset.zero).animate(
-          CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
         ),
-        child: child,
       ),
     );
   }
@@ -2000,7 +1479,7 @@ class BrowserPageViewState extends State<BrowserPage>
         mobileOwnsPage: true,
         builder: (panelContext, controller) => BrowserLibrary(
           service: _service,
-          mobileManagement: !_desktop,
+          mobileManagement: true,
           section: section,
           scrollController: controller,
           onError: (error) => _notify(error.toString(), error: true),
@@ -2011,83 +1490,7 @@ class BrowserPageViewState extends State<BrowserPage>
     );
   }
 
-  void _selectDesktopTab(String id) {
-    _pageFocus.requestFocus();
-    setState(() => _showDesktopTabs = false);
-    unawaited(_userRun(() => _service.selectTab(id)));
-  }
-
-  Widget _panelFrame(BuildContext context, Widget child) {
-    if (widget.sidePanel == null) return child;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final radius = dark ? 10.0 : 0.0;
-    final borderWidth = dark ? .5 : 0.0;
-    return Padding(
-      padding: dark ? const EdgeInsets.fromLTRB(8, 6, 8, 8) : EdgeInsets.zero,
-      // AppKit excludes foreground Flutter paint bounds from native hit tests.
-      // A foreground rounded border blocks the entire WebView rectangle, even
-      // with IgnorePointer. Paint the frame behind an inset native viewport.
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(radius),
-          border: dark
-              ? Border.all(
-                  color: Colors.white.withValues(alpha: .14),
-                  width: borderWidth,
-                )
-              : null,
-        ),
-        child: Padding(
-          padding: EdgeInsets.all(borderWidth),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(radius - borderWidth),
-            child: ColoredBox(color: Colors.white, child: child),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _desktopContent(BuildContext context, bool underlap) => IndexedStack(
-    index: _showDesktopTabs ? 1 : 0,
-    sizing: StackFit.expand,
-    children: [
-      _content(context),
-      if (_showDesktopTabs)
-        ColoredBox(
-          color: Theme.of(context).colorScheme.surface,
-          child: Padding(
-            padding: EdgeInsets.only(
-              top: underlap ? BrowserDesktopLayout.headerHeight : 0,
-            ),
-            child: BrowserTabOverview(
-              service: _service,
-              conversationId: widget.conversationId,
-              conversationTitle: _conversationTitle,
-              onDone: () => setState(() => _showDesktopTabs = false),
-              onSelect: _selectDesktopTab,
-              onClose: (id) => unawaited(_userRun(() => _service.closeTab(id))),
-              onNew: () => unawaited(_newTab()),
-            ),
-          ),
-        )
-      else
-        const SizedBox.shrink(),
-    ],
-  );
-
   void _openTabs() {
-    if (widget.onShowAllTabs != null) {
-      widget.onShowAllTabs!();
-      return;
-    }
-    if (_desktop) {
-      if (_showFind) _toggleFind();
-      _addressFocus.unfocus();
-      setState(() => _showDesktopTabs = !_showDesktopTabs);
-      _pageFocus.requestFocus();
-      return;
-    }
     unawaited(_showMobileTabs());
   }
 
@@ -2212,25 +1615,22 @@ class BrowserPageViewState extends State<BrowserPage>
       startPageSnapshot: startPageSnapshot,
       previews: previews,
       fallbackBuilder: (context, tab) => themes.wrap(
-        BrowserGlassBackdrop(
-          native: false,
-          child: BrowserGlassScope(
-            style: BrowserSurfaceStyle.solid,
-            child:
-                tab == null ||
-                    (!tab.hasContent &&
-                        (tab.url.isEmpty || tab.url == 'about:blank'))
-                ? BrowserStartPage(
-                    service: _service,
-                    bookmarks: _service.bookmarks,
-                    onNavigate: (_) {},
-                    onFocusAddress: () {},
-                  )
-                : BrowserEmptyState(
-                    icon: LucideIcons.globe,
-                    title: tab.title.isEmpty ? tab.url : tab.title,
-                  ),
-          ),
+        BrowserGlassScope(
+          style: BrowserSurfaceStyle.solid,
+          child:
+              tab == null ||
+                  (!tab.hasContent &&
+                      (tab.url.isEmpty || tab.url == 'about:blank'))
+              ? BrowserStartPage(
+                  service: _service,
+                  bookmarks: _service.bookmarks,
+                  onNavigate: (_) {},
+                  onFocusAddress: () {},
+                )
+              : BrowserEmptyState(
+                  icon: LucideIcons.globe,
+                  title: tab.title.isEmpty ? tab.url : tab.title,
+                ),
         ),
       ),
     );
@@ -2241,32 +1641,25 @@ class BrowserPageViewState extends State<BrowserPage>
         onReturnStarted: () => _holdTabReturnCover(motion),
         reduceMotion: MediaQuery.disableAnimationsOf(context),
         builder: (panelContext) => themes.wrap(
-          BrowserGlassBackdrop(
-            native: false,
-            child: BrowserManagementPage(
-              title: AppLocalizations.of(context)!.browserTabs,
-              showHeader: false,
-              child: BrowserTabOverview(
-                service: _service,
-                conversationId: widget.conversationId,
-                conversationTitle: _conversationTitle,
-                transition: motion,
-                onDone: () => Navigator.of(panelContext).pop(),
-                onSelect: (id) {
-                  motion.prepareReturn(id);
-                  unawaited(_userRun(() => _service.selectTab(id)));
-                  Navigator.of(panelContext).pop();
-                },
-                onClose: (id) =>
-                    unawaited(_userRun(() => _service.closeTab(id))),
-                onNew: () {
-                  motion.prepareReturn(null);
-                  _closeManagementThen(
-                    panelContext,
-                    () => unawaited(_newTab()),
-                  );
-                },
-              ),
+          BrowserManagementPage(
+            title: AppLocalizations.of(context)!.browserTabs,
+            showHeader: false,
+            child: BrowserTabOverview(
+              service: _service,
+              conversationId: widget.conversationId,
+              conversationTitle: _conversationTitle,
+              transition: motion,
+              onDone: () => Navigator.of(panelContext).pop(),
+              onSelect: (id) {
+                motion.prepareReturn(id);
+                unawaited(_userRun(() => _service.selectTab(id)));
+                Navigator.of(panelContext).pop();
+              },
+              onClose: (id) => unawaited(_userRun(() => _service.closeTab(id))),
+              onNew: () {
+                motion.prepareReturn(null);
+                _closeManagementThen(panelContext, () => unawaited(_newTab()));
+              },
             ),
           ),
         ),
@@ -2279,8 +1672,6 @@ class BrowserPageViewState extends State<BrowserPage>
     unawaited(
       _showPanel(
         title: l.browserSettings,
-        desktopWidth: 440,
-        preferredHeight: _desktop ? 520 : 600,
         builder: (_, controller) => BrowserSettingsPanel(
           service: _service,
           scrollController: controller,
@@ -2302,7 +1693,7 @@ class BrowserPageViewState extends State<BrowserPage>
     final media = MediaQuery.of(context);
     return Rect.fromLTWH(
       media.size.width - 64,
-      _desktop ? 44 : media.size.height - media.padding.bottom - 58,
+      media.size.height - media.padding.bottom - 58,
       48,
       48,
     );
@@ -2348,11 +1739,10 @@ class BrowserPageViewState extends State<BrowserPage>
     _previewIdleTimer?.cancel();
 
     final l = AppLocalizations.of(context)!;
-    if (!_desktop) setState(() => _menuOpen = true);
+    setState(() => _menuOpen = true);
     final action = await showBrowserMenu<_BrowserMenu>(
       _surfaceContext ?? context,
       title: l.browserMore,
-      desktop: _desktop,
       anchorRect: _menuAnchor(),
       resolveAnchor: _menuRestAnchor,
       onTransitionStart: () {
@@ -2499,16 +1889,12 @@ class BrowserPageViewState extends State<BrowserPage>
       case _BrowserMenu.reopenInConversation:
         final url = _service.activeTab?.url;
         if (url != null) {
-          await _run(() async {
-            if (widget.sidePanel != null) {
-              await widget.sidePanel!.newWebTab(url: url);
-            } else {
-              await _service.createTab(
-                url: url,
-                ownerSessionId: widget.conversationId,
-              );
-            }
-          });
+          await _run(
+            () => _service.createTab(
+              url: url,
+              ownerSessionId: widget.conversationId,
+            ),
+          );
         }
       case _BrowserMenu.tabs:
         _openTabs();

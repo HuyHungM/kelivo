@@ -9,6 +9,7 @@ class MarkdownSurfaceScope extends InheritedWidget {
     required this.kind,
     this.backgroundColor,
     this.hasCustomBackground = false,
+    this.isDefaultTint = false,
     required super.child,
   }) : assert(!hasCustomBackground || backgroundColor != null);
   final MarkdownSurfaceKind kind;
@@ -17,6 +18,9 @@ class MarkdownSurfaceScope extends InheritedWidget {
   final Color? backgroundColor;
   final bool hasCustomBackground;
 
+  /// The built-in tinted card whose backdrop can be composited over the scaffold.
+  final bool isDefaultTint;
+
   static MarkdownSurfaceScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<MarkdownSurfaceScope>();
 
@@ -24,5 +28,6 @@ class MarkdownSurfaceScope extends InheritedWidget {
   bool updateShouldNotify(MarkdownSurfaceScope oldWidget) =>
       kind != oldWidget.kind ||
       backgroundColor != oldWidget.backgroundColor ||
-      hasCustomBackground != oldWidget.hasCustomBackground;
+      hasCustomBackground != oldWidget.hasCustomBackground ||
+      isDefaultTint != oldWidget.isDefaultTint;
 }

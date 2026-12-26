@@ -33,7 +33,7 @@ void main() {
   testWidgets(
     'qq group picker uses bottom sheet on mobile and lists all groups',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
         await tester.pumpWidget(_opener());
         await tester.tap(find.text('Open'));
@@ -52,17 +52,20 @@ void main() {
     },
   );
 
-  testWidgets('qq group picker uses dialog on desktop and can be closed', (
+  testWidgets('wide Android qq group picker uses a sheet and can be closed', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     try {
       await tester.pumpWidget(_opener());
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(Dialog), findsOneWidget);
-      expect(find.byKey(CustomBottomSheet.panelKey), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.byKey(CustomBottomSheet.panelKey), findsOneWidget);
       expect(find.text('Kelivo Group 1'), findsOneWidget);
       expect(find.text('Kelivo Group 2'), findsOneWidget);
       expect(find.text('Kelivo Group 3'), findsOneWidget);
@@ -70,7 +73,7 @@ void main() {
       // Close via the X button.
       await tester.tap(find.byType(IosIconButton));
       await tester.pumpAndSettle();
-      expect(find.byType(Dialog), findsNothing);
+      expect(find.byKey(CustomBottomSheet.panelKey), findsNothing);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

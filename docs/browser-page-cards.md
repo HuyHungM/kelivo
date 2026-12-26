@@ -19,9 +19,9 @@ reuse the page-card widget; streaming updates reuse parsed unchanged results.
 Tool image visibility still controls tool screenshots independently of the
 page preview. Malformed results render a fallback without throwing.
 
-Browser navigation was removed from the mobile Tools sheet and desktop Tools
-popover. Phone More (+) retains it; tablet/desktop use the attachment action
-area and its Add (+) overflow menu. The Tools button now depends only on model
+Browser navigation was removed from the Tools sheet. Phone More (+) retains
+it; wide layouts use the attachment action area and its Add (+) overflow menu.
+The Tools button now depends only on model
 tool capability; browser navigation does not. Browser control permissions and
 the network-search globe icon are unchanged. The browser icon is AppWindow.
 
@@ -53,7 +53,7 @@ Focused coverage includes adjacency, reasoning/approval boundaries, lite-card
 selection, grouped collapse counts, operation/error labels, malformed results,
 nearest-snapshot element names, loading/failure/placeholder states, cached image
 updates without capture, explicit expansion across streaming updates, screenshot
-visibility, tab selection and closed-tab fallback, and model-independent desktop
+visibility, tab selection and closed-tab fallback, and model-independent wide-layout
 navigation both directly and in overflow. Existing non-browser timeline tests
 remain part of the full suite.
 

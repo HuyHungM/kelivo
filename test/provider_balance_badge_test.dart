@@ -57,19 +57,25 @@ void main() {
         HttpOverrides.global = overrides;
         addTearDown(() => HttpOverrides.global = previousOverrides);
 
+        const providerKey = 'BalanceProvider';
+        final config = ProviderConfig(
+          id: providerKey,
+          name: providerKey,
+          enabled: false,
+          apiKey: 'balance-key',
+          baseUrl: 'https://example.test/v1',
+          providerType: kind,
+          balanceEnabled: true,
+        );
         late SettingsProvider settings;
         await tester.runAsync(() async {
           final harness = await createBusinessTestHarness();
           settings = SettingsProvider(harness.preferences);
           await settings.loaded;
-          await settings.setProviderConfig(
-            'MaruCode',
-            settings.getProviderConfig('MaruCode').copyWith(providerType: kind),
-          );
+          await settings.setProviderConfig(providerKey, config);
         });
         addTearDown(settings.dispose);
 
-        final config = settings.getProviderConfig('MaruCode');
         expect(config.enabled, isFalse);
         expect(config.balanceEnabled, isTrue);
 
@@ -81,8 +87,8 @@ void main() {
               supportedLocales: AppLocalizations.supportedLocales,
               home: const Scaffold(
                 body: ProviderBalanceBadge(
-                  providerKey: 'MaruCode',
-                  displayName: 'MaruCode',
+                  providerKey: providerKey,
+                  displayName: providerKey,
                 ),
               ),
             ),
@@ -94,7 +100,7 @@ void main() {
 
         await tester.runAsync(
           () => settings.setProviderConfig(
-            'MaruCode',
+            providerKey,
             config.copyWith(enabled: true),
           ),
         );
@@ -104,14 +110,14 @@ void main() {
 
         await tester.runAsync(
           () => settings.setProviderConfig(
-            'MaruCode',
+            providerKey,
             config.copyWith(enabled: true, apiKey: 'changed-key'),
           ),
         );
         await tester.pump();
         await tester.runAsync(
           () => settings.setProviderConfig(
-            'MaruCode',
+            providerKey,
             config.copyWith(enabled: false, apiKey: 'changed-key'),
           ),
         );

@@ -15,14 +15,12 @@ import 'package:Kelivo/core/services/workspace/workspace_binding_actions.dart';
 import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 import 'package:Kelivo/core/services/workspace/workspace_tools_service.dart';
 import 'package:Kelivo/core/services/haptics.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/features/workspace/widgets/files/file_browser.dart';
 import 'package:Kelivo/features/workspace/widgets/files/file_browser_ops.dart';
 import 'package:Kelivo/features/workspace/widgets/workspace_picker.dart';
 import 'package:Kelivo/features/workspace/widgets/workspace_default_notice.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/shared/widgets/custom_bottom_sheet.dart';
 import 'package:Kelivo/shared/widgets/ios_tile_button.dart';
 import 'package:Kelivo/shared/widgets/segmented_tabs.dart';
@@ -40,28 +38,6 @@ Future<void> showConversationFilesPanel(
   ConversationFilesTab initialTab = ConversationFilesTab.attachments,
 }) {
   final l10n = AppLocalizations.of(context)!;
-  if (useDesktopWorkspaceLayout(context)) {
-    final height = MediaQuery.sizeOf(context).height * 0.8;
-    return showAppDialog<void>(
-      context,
-      maxWidth: 760,
-      child: SizedBox(
-        height: height,
-        child: Column(
-          children: [
-            AppDialogHeader(title: l10n.workspaceFilesPanelTitle),
-            Expanded(
-              child: ConversationFilesPanel(
-                conversationId: conversationId,
-                initialTab: initialTab,
-                embedded: true,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
   return showCustomBottomSheet<void>(
     context: context,
     title: l10n.workspaceFilesPanelTitle,
@@ -399,9 +375,10 @@ class ConversationFilesPanelState extends State<ConversationFilesPanel> {
       scrollController: widget.scrollController,
       modelPathOf: (host) => WorkspaceModelPaths.workspaceFile(host, root.path),
       onOpenFile: (file) async {
-        final html =
-            ['.html', '.htm'].contains(p.extension(file.path).toLowerCase()) &&
-            !Platform.isLinux;
+        final html = [
+          '.html',
+          '.htm',
+        ].contains(p.extension(file.path).toLowerCase());
         if (!html && widget.onOpenFile != null) {
           await widget.onOpenFile!(file.path, 'workspace', owner: owner);
           return;

@@ -147,8 +147,8 @@ void main() {
     return service;
   }
 
-  Future<void> asDesktop(Future<void> Function() body) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+  Future<void> asWideAndroid(Future<void> Function() body) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
       await body();
     } finally {
@@ -160,8 +160,6 @@ void main() {
     WidgetTester tester,
     ChatService service, {
     Size viewport = const Size(1200, 900),
-    bool desktopTopicsOnly = true,
-    bool desktopAssistantsOnly = false,
     Locale locale = const Locale('en'),
     ValueNotifier<Locale>? localeListenable,
     bool showChatListDate = false,
@@ -190,8 +188,6 @@ void main() {
             userName: 'User',
             assistantName: 'Assistant',
             embedded: embedded,
-            desktopTopicsOnly: desktopTopicsOnly,
-            desktopAssistantsOnly: desktopAssistantsOnly,
             showBottomBar: showBottomBar,
             onSelectConversation: onSelectConversation,
           ),
@@ -243,12 +239,7 @@ void main() {
   ) async {
     final service = createService();
     await tester.runAsync(service.init);
-    await pumpDrawer(
-      tester,
-      service,
-      desktopTopicsOnly: false,
-      viewport: const Size(360, 740),
-    );
+    await pumpDrawer(tester, service, viewport: const Size(360, 740));
     final context = tester.element(find.byType(SideDrawer));
     final name =
         context.read<AssistantProvider>().currentAssistant?.name ?? 'Assistant';
@@ -262,12 +253,12 @@ void main() {
     expect(midway.width, expanded.width);
     expect(midway.left, expanded.left);
     expect(midway.height, lessThan(expanded.height));
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'entering selection does not recompute sidebar rows or bump revision',
     (tester) async {
-      await asDesktop(() async {
+      await asWideAndroid(() async {
         final service = createService();
         late final String alphaId;
         await tester.runAsync(() async {
@@ -296,7 +287,7 @@ void main() {
   testWidgets(
     'deleting topics that hold a starred reply says the star goes with them',
     (tester) async {
-      await asDesktop(() async {
+      await asWideAndroid(() async {
         final service = createService();
         late final String alphaId;
         late final MessageFavoritesProvider favorites;
@@ -369,7 +360,7 @@ void main() {
   testWidgets(
     'multi-select delete removes conversations with one ChatService notify',
     (tester) async {
-      await asDesktop(() async {
+      await asWideAndroid(() async {
         final service = createService();
         late final String alphaId;
         await tester.runAsync(() async {
@@ -456,7 +447,7 @@ void main() {
   testWidgets(
     'external delete updates selection header count and disables empty actions',
     (tester) async {
-      await asDesktop(() async {
+      await asWideAndroid(() async {
         final service = createService();
         late final String alphaId;
         late final String betaId;

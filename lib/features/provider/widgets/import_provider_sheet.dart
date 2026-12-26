@@ -151,7 +151,9 @@ _ImportResult _decodeSingle(BuildContext context, String s) {
     final config = ProviderConfig.fromJson(
       (obj['config'] as Map).cast<String, dynamic>(),
     );
-    if (!config.isOAuth) throw const FormatException('Missing OAuth provider');
+    if (!config.isOAuth || config.hasAuthConflict) {
+      throw const FormatException('Invalid OAuth provider');
+    }
     final key = 'oauth_${config.oauthProvider!.name}_${const Uuid().v4()}';
     return _ImportResult(key, config.copyWith(id: key));
   }

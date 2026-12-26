@@ -1,13 +1,22 @@
 import 'package:flutter/material.dart';
 
-import '../../../desktop/widgets/desktop_form_dialog.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/section_card.dart';
 import '../../../theme/app_font_weights.dart';
 import '../../../theme/app_semantic_colors.dart';
 
-/// The existing compression dialog surface, shared by context actions.
+Future<T?> showContextDialog<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+}) => showModalBottomSheet<T>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  builder: builder,
+);
+
+/// The shared context-action sheet surface.
 class ContextDialog extends StatelessWidget {
   const ContextDialog({super.key, required this.child, this.maxWidth = 420});
   final Widget child;
@@ -20,9 +29,14 @@ class ContextDialog extends StatelessWidget {
         ? Duration.zero
         : const Duration(milliseconds: 160),
     child: SafeArea(
-      child: DesktopFormDialog(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Padding(
+      child: Center(
+        child: Container(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          margin: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: context.overlaySurface,
+            borderRadius: BorderRadius.circular(20),
+          ),
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
           child: child,
         ),

@@ -598,9 +598,9 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 12)));
 
   test(
-    'authorization stays generation-scoped and desktop retries the first connect',
+    'authorization stays generation-scoped after a failed reconnect',
     () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       const issuer = 'https://auth.example.test';
       const resourceMetadata = 'https://metadata.example.test/resource';
@@ -713,8 +713,8 @@ void main() {
             },
           ),
         );
-        expect(await secondAuthorization, isTrue);
-        expect(server.count('initialize'), 2);
+        expect(await secondAuthorization, isFalse);
+        expect(server.count('initialize'), 1);
 
         callbacks[0].complete(
           callbacks[0].redirectUri.replace(
@@ -726,7 +726,7 @@ void main() {
         );
         expect(await firstAuthorization, isFalse);
         expect(provider.getById(id)?.oauth?.accessToken, 'access-2');
-        expect(provider.statusFor(id), McpStatus.connected);
+        expect(provider.statusFor(id), McpStatus.error);
       } finally {
         for (var index = 0; index < callbacks.length; index++) {
           if (!callbacks[index].isCompleted && index < launched.length) {
@@ -993,6 +993,7 @@ void main() {
         );
         await _waitUntil(() => server.count('initialize') == 1);
         final reconnect = provider.reconnect(id);
+        server.disconnecting = true;
         final disconnect = provider.disconnect(id);
         gate.complete();
         await disconnect;
@@ -1786,6 +1787,8 @@ class _MockMcpServer {
     await _serving.timeout(const Duration(seconds: 1), onTimeout: () {});
   }
 
+  bool disconnecting = false;
+
   Future<void> _serve() async {
     await for (final request in _server) {
       if (expectedAuthorization != null &&
@@ -1824,7 +1827,16 @@ class _MockMcpServer {
         continue;
       }
 
-      final body = await utf8.decoder.bind(request).join();
+      late final String body;
+      try {
+        body = await utf8.decoder.bind(request).join();
+      } on HttpException catch (e) {
+        if (!disconnecting ||
+            e.message != 'Connection closed while receiving data') {
+          rethrow;
+        }
+        continue;
+      }
       final message = jsonDecode(body) as Map<String, dynamic>;
       final method = message['method']?.toString();
       if (method != null) _counts[method] = count(method) + 1;

@@ -186,20 +186,33 @@ class WorkspaceStdioTransport implements ClientTransport {
     if (_closing) return;
     _closing = true;
     _failStartup(StateError('STDIO transport closed'));
-    unawaited(
-      () async {
-        try {
-          await _runtime.cancel(_runId);
-        } finally {
-          await _events?.cancel();
-          await _lines?.cancel();
-          if (!_stdout.isClosed) unawaited(_stdout.close());
-          unawaited(_messages.close());
-          if (!_closed.isCompleted) _closed.complete();
-        }
-      }().catchError((Object _) {
-        if (!_closed.isCompleted) _closed.complete();
-      }),
-    );
+    unawaited(() async {
+      try {
+        await _runtime.cancel(_runId);
+      } catch (error) {
+        _failure ??= error;
+      }
+      try {
+        await _events?.cancel();
+      } catch (error) {
+        _failure ??= error;
+      }
+      try {
+        await _lines?.cancel();
+      } catch (error) {
+        _failure ??= error;
+      }
+      try {
+        if (!_stdout.isClosed) await _stdout.close();
+      } catch (error) {
+        _failure ??= error;
+      }
+      try {
+        await _messages.close();
+      } catch (error) {
+        _failure ??= error;
+      }
+      if (!_closed.isCompleted) _closed.complete();
+    }());
   }
 }

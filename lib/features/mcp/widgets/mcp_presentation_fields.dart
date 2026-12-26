@@ -18,14 +18,12 @@ class McpPresentationFields extends StatelessWidget {
     this.server,
     this.icon,
     this.groupId,
-    this.desktop = false,
     required this.onIconChanged,
     required this.onGroupChanged,
   });
   final McpServerConfig? server;
   final McpServerIcon? icon;
   final String? groupId;
-  final bool desktop;
   final ValueChanged<McpServerIcon?> onIconChanged;
   final ValueChanged<String?> onGroupChanged;
 
@@ -103,7 +101,6 @@ class McpPresentationFields extends StatelessWidget {
           label: l10n.mcpIconTitle,
           onTap: (ctx) => showMcpIconPicker(
             ctx,
-            desktop: desktop,
             currentIcon: icon,
             onSelected: onIconChanged,
           ),
@@ -121,7 +118,6 @@ class McpPresentationFields extends StatelessWidget {
             final result = await showMcpGroupPicker(
               ctx,
               selectedGroupId: groupId,
-              desktop: desktop,
             );
             if (ctx.mounted && result != null) onGroupChanged(result.groupId);
           },

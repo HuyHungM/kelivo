@@ -84,8 +84,8 @@ class WorkspaceFileCoordinator {
 
   static String _key(String path) {
     final key = p.normalize(path);
-    // Case-insensitive volumes must not get independent locks for aliases.
-    if (Platform.isWindows || Platform.isMacOS || Platform.isIOS) {
+    // Windows volumes are case-insensitive, so aliases must share one lock.
+    if (Platform.isWindows) {
       return key.toLowerCase();
     }
     return key;

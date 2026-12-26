@@ -277,19 +277,6 @@ class ChatActions {
     send: _sendSubtask,
     canReportBack: _canResumeAndReport,
     deliver: _deliverSubagentReport,
-    onBackgroundCompleted: (parent) async {
-      if (!contextProvider.mounted) return;
-      final settings = contextProvider
-          .read<SettingsProvider>()
-          .mobileBackground;
-      if (!settings.notificationsEnabled) return;
-      await _background.notifyDesktopSubagentReport(
-        conversationId: parent.id,
-        title: parent.title,
-        settings: settings,
-        l10n: AppLocalizations.of(contextProvider)!,
-      );
-    },
   );
 
   final MobileBackgroundCoordinator _background;

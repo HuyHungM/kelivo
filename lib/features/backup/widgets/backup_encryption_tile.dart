@@ -8,7 +8,6 @@ import '../../../core/services/backup/backup_encryption.dart';
 import '../../../core/services/backup/backup_secure_password_store.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../../shared/widgets/ios_form_text_field.dart';
@@ -16,7 +15,6 @@ import '../../../shared/widgets/ios_checkbox.dart';
 import '../../../shared/widgets/ios_settings_rows.dart';
 import '../../../shared/widgets/option_sheet.dart';
 import '../../../shared/widgets/ios_tactile.dart';
-import '../../settings/widgets/custom_theme_widgets.dart';
 import '../../../shared/widgets/ios_switch.dart';
 import '../backup_restore_error_message.dart';
 
@@ -222,26 +220,14 @@ Future<_PasswordChoice?> _showBackupPasswordDialog(
   bool offerRemember = false,
   bool retry = false,
 }) {
-  final platform = Theme.of(context).platform;
-  final desktop =
-      ResponsiveHelper.isDesktop(context) ||
-      platform == TargetPlatform.macOS ||
-      platform == TargetPlatform.windows ||
-      platform == TargetPlatform.linux;
-  final editor = _BackupPasswordEditor(
-    purpose: purpose,
-    offerRemember: offerRemember,
-    retry: retry,
-    desktop: desktop,
+  return showFormSheet<_PasswordChoice>(
+    context,
+    builder: (_) => _BackupPasswordEditor(
+      purpose: purpose,
+      offerRemember: offerRemember,
+      retry: retry,
+    ),
   );
-  if (desktop) {
-    return showAppDialog<_PasswordChoice>(
-      context,
-      maxWidth: 400,
-      child: editor,
-    );
-  }
-  return showFormSheet<_PasswordChoice>(context, builder: (_) => editor);
 }
 
 class _BackupPasswordEditor extends StatefulWidget {
@@ -249,14 +235,12 @@ class _BackupPasswordEditor extends StatefulWidget {
     required this.purpose,
     required this.offerRemember,
     required this.retry,
-    required this.desktop,
   });
 
   final _PasswordPurpose purpose;
   bool get creating => purpose == _PasswordPurpose.create;
   final bool offerRemember;
   final bool retry;
-  final bool desktop;
 
   @override
   State<_BackupPasswordEditor> createState() => _BackupPasswordEditorState();
@@ -394,27 +378,11 @@ class _BackupPasswordEditorState extends State<_BackupPasswordEditor> {
       onCancel: () => Navigator.of(context).pop(),
       onConfirm: _valid ? _submit : null,
     );
-    if (!widget.desktop) {
-      return FormSheet(
-        title: title,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        actions: actions,
-        children: children,
-      );
-    }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AppDialogHeader(title: title),
-        Flexible(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(mainAxisSize: MainAxisSize.min, children: children),
-          ),
-        ),
-        Padding(padding: const EdgeInsets.all(16), child: actions),
-      ],
+    return FormSheet(
+      title: title,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      actions: actions,
+      children: children,
     );
   }
 }

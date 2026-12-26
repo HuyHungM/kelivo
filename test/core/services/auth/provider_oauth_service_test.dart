@@ -1721,6 +1721,15 @@ void main() {
 
   test('OAuth catalog rows map onto ReasoningSpecOverride', () {
     expect(
+      oauthDiscoveredReasoning(OAuthProvider.nous, {
+        'supported_reasoning_levels': ['low', 'high'],
+      }),
+      const ReasoningSpecOverride(
+        dialect: ReasoningDialect.openaiReasoningEffort,
+        levels: [ReasoningLevel.low, ReasoningLevel.high],
+      ),
+    );
+    expect(
       oauthDiscoveredReasoning(OAuthProvider.kimi, {
         'protocol': 'anthropic',
         'supports_thinking_type': 'only',

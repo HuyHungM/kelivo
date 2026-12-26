@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -36,7 +35,7 @@ void main() {
     final service = BrowserService(store: BrowserStore(directory: directory));
     await service.initialize();
     await Future.wait([
-      BrowserGlass.prewarm(nativeBackdrop: false),
+      BrowserGlass.prewarm(),
       BrowserProgressiveEdge.prewarm(),
     ]);
     final results = <Map<String, Object>>[];
@@ -203,28 +202,25 @@ Widget _app({required Widget home, GlobalKey<NavigatorState>? navigatorKey}) =>
     );
 
 Widget _page(BrowserService service, BrowserSurfaceStyle style) =>
-    BrowserGlassBackdrop(
-      native: false,
-      child: BrowserGlassScope(
-        style: style,
-        child: BrowserManagementPage(
-          title: 'Glass capture comparison',
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              CustomPaint(painter: _Pattern()),
-              BrowserSettingsPanel(
-                service: service,
-                onError: (_) {},
-                onDataCleared: () {},
-              ),
-            ],
-          ),
+    BrowserGlassScope(
+      style: style,
+      child: BrowserManagementPage(
+        title: 'Glass capture comparison',
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CustomPaint(painter: _Pattern()),
+            BrowserSettingsPanel(
+              service: service,
+              onError: (_) {},
+              onDataCleared: () {},
+            ),
+          ],
         ),
       ),
     );
 
-class _LiveStationaryRoute extends CupertinoPageRoute<void> {
+class _LiveStationaryRoute extends BrowserManagementRoute<void> {
   _LiveStationaryRoute({required super.builder});
   @override
   bool canTransitionFrom(TransitionRoute<dynamic> previousRoute) => false;

@@ -26,7 +26,7 @@ ProviderConfig _config({
   bool responses = false,
   bool search = true,
   List<Map<String, String>> customBody = const [],
-}) => ProviderConfig.defaultsFor('Vercel').copyWith(
+}) => ProviderConfig.defaultsFor('Vercel Custom').copyWith(
   enabled: true,
   apiKey: 'test-key',
   baseUrl: 'http://ai-gateway.vercel.sh/v1',

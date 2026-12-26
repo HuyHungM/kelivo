@@ -1,5 +1,4 @@
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/desktop/setting/default_model_pane.dart';
 import 'package:Kelivo/features/model/pages/default_model_page.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/ios_switch.dart';
@@ -10,14 +9,12 @@ import 'package:provider/provider.dart';
 import '../../support/business_test_harness.dart';
 
 void main() {
-  for (final desktop in [false, true]) {
-    testWidgets('compression thinking remains editable desktop=$desktop', (
+  for (final width in [393.0, 1200.0]) {
+    testWidgets('compression thinking remains editable at width $width', (
       tester,
     ) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = desktop
-          ? const Size(1200, 900)
-          : const Size(393, 852);
+      tester.view.physicalSize = Size(width, width < 1200 ? 852 : 900);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       late SettingsProvider settings;
@@ -33,9 +30,7 @@ void main() {
           child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: desktop
-                ? const Scaffold(body: DesktopDefaultModelPane())
-                : const DefaultModelPage(),
+            home: const DefaultModelPage(),
           ),
         ),
       );

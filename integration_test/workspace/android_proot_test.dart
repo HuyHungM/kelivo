@@ -1,11 +1,12 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:mcp_client/mcp_client.dart' as mcp;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 import 'package:Kelivo/core/database/app_database.dart';
 import 'package:Kelivo/core/database/business_preferences.dart';
@@ -14,7 +15,11 @@ import 'package:Kelivo/core/models/environment_state.dart';
 import 'package:Kelivo/core/models/workspace.dart';
 import 'package:Kelivo/core/models/workspace_binding.dart';
 import 'package:Kelivo/core/providers/environment_provider.dart';
+import 'package:Kelivo/core/services/conversation_tool_permissions.dart';
+import 'package:Kelivo/core/services/mcp/workspace_stdio_command.dart';
+import 'package:Kelivo/core/services/mcp/workspace_stdio_transport.dart';
 import 'package:Kelivo/core/services/sandbox/android_proot_runtime.dart';
+import 'package:Kelivo/core/services/sandbox/channel_pty_session.dart';
 import 'package:Kelivo/core/services/sandbox/environment_installer.dart';
 import 'package:Kelivo/core/services/sandbox/mirror_service.dart';
 import 'package:Kelivo/core/services/sandbox/mirror_speed_test.dart';
@@ -27,7 +32,10 @@ import 'package:Kelivo/features/workspace/terminal/terminal_session_manager.dart
 import 'package:Kelivo/utils/app_directories.dart';
 import 'package:Kelivo/utils/mcp_structured_image.dart';
 
+import '../../test/support/workspace_test_access.dart';
+
 const _suiteTimeout = Timeout(Duration(minutes: 20));
+const _cleanupTimeout = Duration(seconds: 10);
 const _replacementChar = '\uFFFD';
 
 void main() {
@@ -46,10 +54,6 @@ void main() {
 
   setUpAll(() async {
     h = await _Harness.open();
-  });
-
-  tearDownAll(() async {
-    await h.dispose();
   });
 
   testWidgets('1 probe reports supported ABI and proot', (tester) async {
@@ -97,16 +101,17 @@ void main() {
     );
   }, timeout: _suiteTimeout);
 
-  testWidgets('4 runtime.status is ready and sandboxed', (tester) async {
+  testWidgets('4 runtime.status is ready for the Android guest', (
+    tester,
+  ) async {
     await tester.pump();
     expect(h.env.state.phase, EnvironmentPhase.ready);
     final status = await h.runtime.status();
     _log(
-      'STATUS ready=${status.ready} sandboxed=${status.sandboxed} '
+      'STATUS ready=${status.ready} '
       'engine=${status.engine} reason=${status.reason}',
     );
     expect(status.ready, isTrue);
-    expect(status.sandboxed, isTrue);
     expect(status.engine, 'proot');
   }, timeout: _suiteTimeout);
 
@@ -208,7 +213,7 @@ void main() {
     await tester.pump();
     const runId = 'cancel-40-5';
     final sw = Stopwatch()..start();
-    final done = Completer<CommandExited>();
+    late final CommandExited exit;
     final sub = h.runtime
         .run(
           CommandRequest(
@@ -221,15 +226,20 @@ void main() {
           ),
         )
         .listen((event) {
-          if (event is CommandExited && !done.isCompleted) {
-            done.complete(event);
-          }
+          if (event is CommandExited) exit = event;
         });
-    await Future<void>.delayed(const Duration(seconds: 1));
-    await h.runtime.cancel(runId);
-    final exit = await done.future.timeout(const Duration(seconds: 5));
-    sw.stop();
-    await sub.cancel();
+    try {
+      await Future.wait<void>([
+        sub.asFuture<void>(),
+        Future<void>.delayed(
+          const Duration(seconds: 1),
+          () => h.runtime.cancel(runId),
+        ),
+      ]).timeout(const Duration(seconds: 5));
+      sw.stop();
+    } finally {
+      await sub.cancel();
+    }
     _log(
       'CANCEL durationMs=${sw.elapsedMilliseconds} cancelled=${exit.cancelled} '
       'exit=${exit.exitCode}',
@@ -246,21 +256,8 @@ void main() {
 
   testWidgets('11 PTY echo, resize, stty size, exit', (tester) async {
     await tester.pump();
-    final session = await h.runtime.openPty(
-      mounts: h.paths.mounts,
-      cwd: WorkspacePaths.guestWorkspace,
-      env: kTerminalGuestEnv,
-      cols: 80,
-      rows: 24,
-    );
-    final buffer = StringBuffer();
-    final sub = session.output.listen((chunk) {
-      buffer.write(utf8.decode(chunk, allowMalformed: true));
-    });
-
-    await session.write(
-      Uint8List.fromList(utf8.encode('echo PTY_OK_\$((6*7))\r')),
-    );
+    final (session, buffer) = await h.openPty(h.paths);
+    await session.write(utf8.encode('echo PTY_OK_\$((6*7))\r'));
     await _waitUntil(
       () => buffer.toString().contains('PTY_OK_42'),
       timeout: const Duration(seconds: 20),
@@ -271,7 +268,7 @@ void main() {
 
     await session.resize(100, 40);
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    await session.write(Uint8List.fromList(utf8.encode('stty size\r')));
+    await session.write(utf8.encode('stty size\r'));
     await _waitUntil(
       () => RegExp(r'\b40\s+100\b').hasMatch(_stripAnsi(buffer.toString())),
       timeout: const Duration(seconds: 15),
@@ -279,11 +276,194 @@ void main() {
       dump: buffer,
     );
     _log('PTY_STTY ${_stripAnsi(buffer.toString())}');
+  }, timeout: _suiteTimeout);
 
-    await session.close();
-    final code = await session.exitCode.timeout(const Duration(seconds: 10));
-    await sub.cancel();
-    _log('PTY_EXIT $code');
+  testWidgets(
+    '11a overlapping children and PTYs keep workspace, chat and tmp isolated',
+    (tester) async {
+      await tester.pump();
+      final root = await h.root.createTemp('sessions_');
+      addTearDown(() => root.delete(recursive: true));
+      final skills = await Directory(p.join(root.path, 'skills')).create();
+      final sessions = {
+        for (final tag in ['a', 'b'])
+          tag: WorkspacePaths.sandboxed(
+            workspaceHostRoot: p.join(root.path, tag, 'workspace'),
+            sessionHostDir: p.join(root.path, tag, 'chat'),
+            skillsHostDir: skills.path,
+          ),
+      };
+      await File(
+        p.join(skills.path, 'host-skill.txt'),
+      ).writeAsString('shared-skill');
+      const tmp = '/tmp/shared.txt';
+      for (final MapEntry(key: tag, value: paths) in sessions.entries) {
+        await Directory(paths.workspaceHostRoot).create(recursive: true);
+        await Directory(paths.tmpHostRoot).create(recursive: true);
+        await File(
+          p.join(paths.workspaceHostRoot, 'identity'),
+        ).writeAsString('workspace-$tag');
+        await File(
+          p.join(paths.sessionHostDir, 'host-chat.txt'),
+        ).writeAsString('chat-$tag');
+        await authorizedHostFileTools(paths).writeFile(tmp, 'from-tool-$tag');
+      }
+      final ptys = {
+        for (final entry in sessions.entries)
+          entry.key: await h.openPty(entry.value),
+      };
+
+      Future<void> runChild(String tag, WorkspacePaths paths) async {
+        final result = await h.run(
+          '''
+sh -ec '
+  : > /chat/child-ready
+  while [ ! -e /skills/release ]; do sleep 0.1; done
+  pwd
+  cat identity; echo
+  cat /chat/host-chat.txt; echo
+  cat /skills/host-skill.txt; echo
+  cat $tmp; echo
+  printf from-shell-$tag > $tmp
+  cat /workspace/identity > /chat/child.txt
+' & wait \$!
+''',
+          workspace: paths,
+          timeout: const Duration(seconds: 90),
+        );
+        expect(result.exit.exitCode, 0, reason: result.stderr);
+        expect(
+          result.stdout,
+          '/workspace\nworkspace-$tag\nchat-$tag\nshared-skill\nfrom-tool-$tag\n',
+        );
+      }
+
+      Future<void> exercisePtys() async {
+        // Both children must remain alive throughout both terminal writes.
+        final ready = [
+          for (final paths in sessions.values)
+            File(p.join(paths.sessionHostDir, 'child-ready')),
+        ];
+        try {
+          await _waitUntil(
+            () => ready.every((file) => file.existsSync()),
+            timeout: const Duration(seconds: 20),
+            label: 'both child processes',
+            dump: StringBuffer(ready),
+          );
+          for (final (session, _) in ptys.values) {
+            await session
+                .write(
+                  utf8.encode(
+                    'cat identity > /chat/pty.txt && printf "PTY:%s\\n" "\$(cat /chat/pty.txt)"\r',
+                  ),
+                )
+                .timeout(_cleanupTimeout);
+          }
+          for (final MapEntry(key: tag, value: (_, buffer)) in ptys.entries) {
+            final marker = 'PTY:workspace-$tag';
+            await _waitUntil(
+              () => buffer.toString().contains(marker),
+              timeout: const Duration(seconds: 15),
+              label: marker,
+              dump: buffer,
+            );
+          }
+        } finally {
+          await File(p.join(skills.path, 'release')).create();
+        }
+      }
+
+      await Future.wait<void>([
+        for (final entry in sessions.entries) runChild(entry.key, entry.value),
+        exercisePtys(),
+      ]);
+      expect(ptys['a']!.$2.toString(), isNot(contains('PTY:workspace-b')));
+      expect(ptys['b']!.$2.toString(), isNot(contains('PTY:workspace-a')));
+      for (final MapEntry(key: tag, value: paths) in sessions.entries) {
+        for (final file in ['child.txt', 'pty.txt']) {
+          expect(
+            await File(p.join(paths.sessionHostDir, file)).readAsString(),
+            'workspace-$tag',
+          );
+        }
+        expect(
+          await File(p.join(paths.tmpHostRoot, 'shared.txt')).readAsString(),
+          'from-shell-$tag',
+        );
+        expect(
+          (await authorizedHostFileTools(paths).readFile(tmp)).text,
+          '     1|from-shell-$tag\n',
+        );
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  testWidgets('11b file tools enforce a read-only external mount', (
+    tester,
+  ) async {
+    await tester.pump();
+    final external = await h.root.createTemp('external_');
+    addTearDown(() => external.delete(recursive: true));
+    final marker = await File(
+      p.join(external.path, 'identity'),
+    ).writeAsString('original');
+    const guest = '/mounts/notes';
+    final files = authorizedHostFileTools(
+      WorkspacePaths.sandboxed(
+        workspaceHostRoot: h.paths.workspaceHostRoot,
+        sessionHostDir: h.paths.sessionHostDir,
+        skillsHostDir: h.paths.skillsHostDir,
+        externalMounts: [
+          Mount(host: external.path, guest: guest, readOnly: true),
+        ],
+      ),
+    );
+    expect((await files.readFile('$guest/identity')).text, '     1|original\n');
+    await expectLater(
+      files.writeFile('$guest/identity', 'changed'),
+      throwsA(
+        isA<ToolPermissionException>().having(
+          (e) => e.code,
+          'code',
+          'mount_readonly',
+        ),
+      ),
+    );
+    expect(await marker.readAsString(), 'original');
+  });
+
+  testWidgets('11c GNU cp copies and overwrites in tmp and workspace', (
+    tester,
+  ) async {
+    await tester.pump();
+    final result = await h.run(r'''
+set -e
+cp --version
+for base in /tmp /workspace; do
+  dir=$(mktemp -d "$base/kelivo-cp-XXXXXX")
+  printf 'old contents' > "$dir/src"
+  cp "$dir/src" "$dir/dst"
+  test "$(cat "$dir/dst")" = 'old contents'
+  printf 'new contents' > "$dir/src"
+  cp "$dir/src" "$dir/dst"
+  test "$(cat "$dir/dst")" = 'new contents'
+done
+printf 'COPY_OK\n'
+''');
+    expect(result.exit.exitCode, 0, reason: result.stderr);
+    expect(result.stdout, contains('GNU coreutils'));
+    expect(result.stdout, endsWith('COPY_OK\n'));
+  }, timeout: _suiteTimeout);
+
+  testWidgets('11d 20 sequential execs succeed', (tester) async {
+    await tester.pump();
+    for (var i = 0; i < 20; i++) {
+      final result = await h.run('echo seq-$i && true');
+      expect(result.exit.exitCode, 0, reason: 'seq $i: ${result.stderr}');
+      expect(result.stdout, 'seq-$i\n');
+    }
   }, timeout: _suiteTimeout);
 
   testWidgets('12 WorkspaceToolsService sandboxed file + shell + escape', (
@@ -291,7 +471,9 @@ void main() {
   ) async {
     await tester.pump();
     final runtimeProvider = WorkspaceRuntimeProvider()..register(h.runtime);
+    addTearDown(runtimeProvider.dispose);
     final tools = WorkspaceToolsService(runtimeProvider: runtimeProvider);
+    addTearDown(tools.registry.dispose);
     final now = DateTime.now().toUtc();
     final ctx = WorkspaceToolContext(
       workspace: Workspace(
@@ -424,20 +606,91 @@ void main() {
           probesByCategory[MirrorCategory.apt]!,
         );
       } finally {
-        await h.mirrors.restoreOfficial(MirrorCategory.pip);
-        await h.mirrors.restoreOfficial(MirrorCategory.apt);
+        try {
+          await h.mirrors.restoreOfficial(MirrorCategory.pip);
+        } finally {
+          await h.mirrors.restoreOfficial(MirrorCategory.apt);
+        }
       }
     }, timeout: _suiteTimeout);
   });
 
-  testWidgets('14 cleanup verify-android workspace dir', (tester) async {
+  testWidgets(
+    '14 Android guest checks commands and exchanges MCP over raw pipes',
+    (tester) async {
+      await tester.pump();
+      await h.ensureReady();
+      expect((await h.runtime.status()).ready, isTrue);
+      await expectLater(
+        requireWorkspaceStdioCommand(
+          runtime: h.runtime,
+          command: 'kelivo-nonexistent-mcp-command',
+          cwd: '/root',
+          environment: const {},
+          timeout: const Duration(seconds: 10),
+          isCancelled: () => false,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('kelivo-nonexistent-mcp-command'),
+          ),
+        ),
+      );
+      final transport = await WorkspaceStdioTransport.start(
+        runtime: h.runtime,
+        command: '/bin/sh',
+        startupTimeout: const Duration(seconds: 15),
+        arguments: [
+          '-c',
+          r'''
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  [ -n "$id" ] || continue
+  case "$line" in
+    *'"method":"initialize"'*) result='{"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"guest-test","version":"1"}}';;
+    *'"method":"tools/list"'*) result='{"tools":[{"name":"echo","description":"Echo","inputSchema":{"type":"object"}}]}';;
+    *'"method":"tools/call"'*) result='{"content":[{"type":"text","text":"guest pipe works"}]}';;
+    *) result='{}';;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done
+''',
+        ],
+      );
+      addTearDown(transport.close);
+      final client = mcp.McpClient.createClient(
+        mcp.McpClient.simpleConfig(
+          name: 'stdio-test',
+          version: '1',
+          requestTimeout: const Duration(seconds: 15),
+        ),
+      );
+      try {
+        await client.connect(transport);
+        expect(client.serverInfo?['name'], 'guest-test');
+        expect((await client.listTools()).single.name, 'echo');
+        expect(
+          (await client.callTool('echo', {})).content.single.toJson()['text'],
+          'guest pipe works',
+        );
+      } finally {
+        client.dispose();
+        await transport.onClose.timeout(const Duration(seconds: 15));
+      }
+    },
+    timeout: _suiteTimeout,
+  );
+
+  testWidgets('15 cleanup owned workspace and session directories', (
+    tester,
+  ) async {
     await tester.pump();
-    await h.cleanupWorkspace();
+    await h.workspaceDir.delete(recursive: true);
+    await h.sessionDir.delete(recursive: true);
     expect(await h.workspaceDir.exists(), isFalse);
-    _log(
-      'CLEANUP removed ${h.workspaceDir.path}; environment left installed '
-      'phase=${h.env.state.phase}',
-    );
+    expect(await h.sessionDir.exists(), isFalse);
   }, timeout: _suiteTimeout);
 }
 
@@ -461,8 +714,23 @@ class _RunResult {
   final CommandExited exit;
 }
 
+class _TestPaths extends PathProviderPlatform {
+  _TestPaths(this.root);
+  final Directory root;
+
+  @override
+  Future<String> getApplicationDocumentsPath() async => root.path;
+  @override
+  Future<String> getApplicationSupportPath() async => root.path;
+  @override
+  Future<String> getApplicationCachePath() async => p.join(root.path, 'cache');
+  @override
+  Future<String> getTemporaryPath() async => p.join(root.path, 'tmp');
+}
+
 class _Harness {
   _Harness({
+    required this.root,
     required this.channel,
     required this.env,
     required this.installer,
@@ -473,6 +741,7 @@ class _Harness {
     required this.paths,
   });
 
+  final Directory root;
   final WorkspaceChannel channel;
   final EnvironmentProvider env;
   final EnvironmentInstaller installer;
@@ -488,32 +757,73 @@ class _Harness {
   int _runSeq = 0;
 
   static Future<_Harness> open() async {
-    final env = EnvironmentProvider(preferences: await _openPreferences());
+    // Environment replacement stops every guest in the package. Use a fresh,
+    // isolated application id even though the files below are test-owned.
+    final package = (await PackageInfo.fromPlatform()).packageName;
+    if (package.isEmpty ||
+        package == 'com.psyche.kelivo' ||
+        package == 'com.psyche.kelivo.test') {
+      throw StateError(
+        'PRoot integration requires an isolated test application id',
+      );
+    }
+    final root = await Directory.systemTemp.createTemp('kelivo_proot_it_');
+    addTearDown(() => root.delete(recursive: true));
+    final previousPaths = PathProviderPlatform.instance;
+    addTearDown(() => PathProviderPlatform.instance = previousPaths);
+    PathProviderPlatform.instance = _TestPaths(root);
+    // Recovery can rename an old rootfs. Check ownership before bootstrap.
+    expect((await AppDirectories.getAppDataDirectory()).path, root.path);
+    expect((await AppDirectories.getContentDirectory()).path, root.path);
+    final environment = await AppDirectories.getEnvironmentDirectory();
+    expect(environment.path, p.join(root.path, 'environment'));
+    expect(await environment.list().isEmpty, isTrue);
+    final db = AppDatabase.open(
+      file: File(p.join(root.path, AppDatabase.databaseFileName)),
+    );
+    addTearDown(db.close);
+    final preferences = BusinessPreferences(BusinessRepository(db));
+    addTearDown(preferences.close);
+    final env = EnvironmentProvider(preferences: preferences);
+    addTearDown(env.dispose);
     await env.loaded;
     final stack = await createMobileWorkspaceStack(env: env);
     if (stack == null) {
       throw StateError('createMobileWorkspaceStack returned null on Android');
     }
-    try {
-      await stack.channel.keepScreenOn(true);
-    } catch (_) {}
+    addTearDown(stack.dependencies.dispose);
     final installer = stack.manager as EnvironmentInstaller;
+    expect(installer.rootfsDir.path, p.join(environment.path, 'rootfs'));
+    addTearDown(installer.reset);
+    addTearDown(() => stack.channel.keepScreenOn(false));
+    await stack.channel.keepScreenOn(true);
     final runtime = stack.runtime as AndroidProotRuntime;
     final workspaceDir = await AppDirectories.workspaceFilesDir(
       'verify-android',
     );
     final sessionDir = await AppDirectories.sessionDir('verify-android-conv');
     final skillsDir = await AppDirectories.getSkillsDirectory();
+    expect(
+      workspaceDir.path,
+      p.join(root.path, 'workspaces', 'verify-android', 'files'),
+    );
+    expect(
+      sessionDir.path,
+      p.join(root.path, 'sessions', 'verify-android-conv'),
+    );
+    expect(skillsDir.path, p.join(root.path, 'skills'));
     final paths = WorkspacePaths.sandboxed(
       workspaceHostRoot: workspaceDir.path,
       sessionHostDir: sessionDir.path,
       skillsHostDir: skillsDir.path,
     );
+    await Directory(paths.tmpHostRoot).create(recursive: true);
     _log(
       'HARNESS workspace=${workspaceDir.path} session=${sessionDir.path} '
       'rootfs=${installer.rootfsDir.path} phase=${env.state.phase}',
     );
     return _Harness(
+      root: root,
       channel: stack.channel,
       env: env,
       installer: installer,
@@ -531,22 +841,8 @@ class _Harness {
     );
     if (await versionFile.exists()) {
       alreadyInstalled = true;
-      if (env.state.phase != EnvironmentPhase.ready) {
-        final parsed = (await versionFile.readAsString()).trim().split(
-          RegExp(r'\s+'),
-        );
-        await env.setState(
-          EnvironmentState(
-            phase: EnvironmentPhase.ready,
-            distro: parsed.isNotEmpty ? parsed[0] : env.rootfsImage.distro,
-            version: parsed.length > 1 ? parsed[1] : env.rootfsImage.version,
-            arch: parsed.length > 2 ? parsed[2] : 'arm64',
-            installedAt: DateTime.now().toUtc(),
-            rootfsDir: installer.rootfsDir.path,
-            lastMirrorBase: env.state.lastMirrorBase,
-          ),
-        );
-      }
+      await installer.ensureInstalled();
+      expect(env.state.phase, EnvironmentPhase.ready);
       await _recordTarballSize();
       _log(
         'INSTALL skipped; already on disk version=${env.state.version} '
@@ -609,93 +905,82 @@ class _Harness {
     }
   }
 
+  Future<(PtySession, StringBuffer)> openPty(WorkspacePaths workspace) async {
+    final session = await runtime.openPty(
+      mounts: workspace.mounts,
+      cwd: WorkspacePaths.guestWorkspace,
+      env: kTerminalGuestEnv,
+      cols: 80,
+      rows: 24,
+    );
+    addTearDown(() async {
+      try {
+        await session.close().timeout(_cleanupTimeout);
+      } finally {
+        try {
+          final code = await session.exitCode.timeout(_cleanupTimeout);
+          _log('PTY_EXIT $code');
+        } catch (_) {
+          if (session is ChannelPtySession) {
+            await session.detach().timeout(_cleanupTimeout);
+          }
+          rethrow;
+        }
+      }
+    });
+    final buffer = StringBuffer();
+    final sub = const Utf8Decoder(
+      allowMalformed: true,
+    ).bind(session.output).listen(buffer.write);
+    addTearDown(() => sub.cancel().timeout(_cleanupTimeout));
+    return (session, buffer);
+  }
+
   Future<_RunResult> run(
     String command, {
     Duration timeout = const Duration(seconds: 60),
     String? cwd,
+    WorkspacePaths? workspace,
   }) async {
-    final stdout = StringBuffer();
-    final stderr = StringBuffer();
+    final stdout = <int>[];
+    final stderr = <int>[];
     CommandExited? exit;
-    await for (final event in runtime.run(
-      CommandRequest(
-        runId: 'it-${++_runSeq}',
-        command: command,
-        cwd: cwd ?? WorkspacePaths.guestWorkspace,
-        timeout: timeout,
-        env: _guestEnv,
-        mounts: paths.mounts,
-      ),
-    )) {
-      switch (event) {
-        case CommandStarted():
-          break;
-        case CommandOutput(:final kind, :final bytes):
-          final text = utf8.decode(bytes, allowMalformed: true);
-          if (kind == OutputStreamKind.stdout) {
-            stdout.write(text);
-          } else {
-            stderr.write(text);
+    final sub = runtime
+        .run(
+          CommandRequest(
+            runId: 'it-${++_runSeq}',
+            command: command,
+            cwd: cwd ?? WorkspacePaths.guestWorkspace,
+            timeout: timeout,
+            env: _guestEnv,
+            mounts: (workspace ?? paths).mounts,
+          ),
+        )
+        .listen((event) {
+          switch (event) {
+            case CommandStarted():
+              break;
+            case CommandOutput(:final kind, :final bytes):
+              (kind == OutputStreamKind.stdout ? stdout : stderr).addAll(bytes);
+            case CommandExited():
+              exit = event;
           }
-        case CommandExited():
-          exit = event;
-      }
+        });
+    try {
+      await sub.asFuture<void>().timeout(timeout + _cleanupTimeout);
+    } finally {
+      await sub.cancel().timeout(_cleanupTimeout);
     }
-    if (exit == null) {
+    final completed = exit;
+    if (completed == null) {
       throw TestFailure('command produced no exit: $command');
     }
     return _RunResult(
-      stdout: stdout.toString(),
-      stderr: stderr.toString(),
-      exit: exit,
+      stdout: utf8.decode(stdout, allowMalformed: true),
+      stderr: utf8.decode(stderr, allowMalformed: true),
+      exit: completed,
     );
   }
-
-  Future<void> cleanupWorkspace() async {
-    final parent = workspaceDir.parent;
-    if (await parent.exists()) {
-      await parent.delete(recursive: true);
-    }
-    if (await sessionDir.exists()) {
-      await sessionDir.delete(recursive: true);
-    }
-  }
-
-  Future<void> dispose() async {
-    try {
-      await channel.keepScreenOn(false);
-    } catch (_) {}
-  }
-}
-
-Future<BusinessPreferences> _openPreferences() async {
-  final appData = await AppDirectories.getAppDataDirectory();
-  final appDb = File(p.join(appData.path, AppDatabase.databaseFileName));
-  if (await appDb.exists()) {
-    try {
-      final prefs = BusinessPreferences(
-        BusinessRepository(AppDatabase.open(file: appDb)),
-      );
-      await prefs.load();
-      _log('PREFS opened existing ${appDb.path}');
-      return prefs;
-    } catch (error, stack) {
-      _log('PREFS existing kelivo.db failed: $error\n$stack');
-    }
-  } else {
-    _log('PREFS no ${appDb.path}; using isolated temp DB');
-  }
-  final isolated = File(
-    p.join(
-      Directory.systemTemp.path,
-      'kelivo-android-proot-it-${DateTime.now().millisecondsSinceEpoch}.db',
-    ),
-  );
-  final prefs = BusinessPreferences(
-    BusinessRepository(AppDatabase.open(file: isolated)),
-  );
-  await prefs.load();
-  return prefs;
 }
 
 Future<void> _waitUntil(
@@ -741,41 +1026,41 @@ Uri _fastestMirror(
 
 Future<String> _guestCat(_Harness h, String path) async {
   final result = await h.run('cat $path');
-  _log('CAT $path exit=${result.exit.exitCode} stdout:\n${result.stdout}');
+  expect(result.exit.exitCode, 0, reason: 'could not read $path');
   return result.stdout;
 }
 
 Future<bool> _guestExists(_Harness h, String path) async {
   final result = await h.run('test -f $path && echo PRESENT || echo ABSENT');
-  _log('TEST -f $path ${result.stdout.trim()}');
-  return result.stdout.contains('PRESENT');
+  expect(result.exit.exitCode, 0, reason: 'could not check $path');
+  expect(result.stdout.trim(), anyOf('PRESENT', 'ABSENT'));
+  return result.stdout.trim() == 'PRESENT';
 }
 
 Future<void> _assertPipMirrorRoundTrip(
   _Harness h,
   List<MirrorProbe> probes,
 ) async {
-  await h.mirrors.restoreOfficial(MirrorCategory.pip);
-  if (await _guestExists(h, '/etc/pip.conf')) {
-    final leftover = await _guestCat(h, '/etc/pip.conf');
-    _log('PIP leftover without bak/sentinel; removing:\n$leftover');
-    await h.run(
-      'rm -f /etc/pip.conf /etc/pip.conf.bak /etc/pip.conf.kelivo-created',
-    );
-  }
   expect(
     await _guestExists(h, '/etc/pip.conf'),
     isFalse,
     reason: 'fresh rootfs should have no /etc/pip.conf before apply',
   );
 
+  // restoreOfficial writes the official source in place, just like apply.
+  await h.mirrors.restoreOfficial(MirrorCategory.pip);
+  final original = await _guestCat(h, '/etc/pip.conf');
+  expect(
+    original,
+    '[global]\nindex-url = https://pypi.org/simple\ntrusted-host = pypi.org\n',
+  );
   final pick = _fastestMirror(probes, label: 'pip');
   _log('PIP_APPLY $pick');
   await h.mirrors.apply(MirrorCategory.pip, pick);
 
   final applied = await _guestCat(h, '/etc/pip.conf');
-  expect(applied, contains(pick.host), reason: 'applied pip.conf:\n$applied');
-  expect(await _guestExists(h, '/etc/pip.conf.kelivo-created'), isTrue);
+  expect(applied, '[global]\nindex-url = $pick\ntrusted-host = ${pick.host}\n');
+  expect(await _guestExists(h, '/etc/pip.conf.kelivo-created'), isFalse);
   expect(await _guestExists(h, '/etc/pip.conf.bak'), isFalse);
   expect(await _guestExists(h, '/root/.config/pip/pip.conf'), isFalse);
   expect(RegExp(r'index-url\s*=').allMatches(applied).length, 1);
@@ -783,8 +1068,8 @@ Future<void> _assertPipMirrorRoundTrip(
   _log('PIP_APPLY_AGAIN $pick');
   await h.mirrors.apply(MirrorCategory.pip, pick);
   final again = await _guestCat(h, '/etc/pip.conf');
-  expect(again, contains(pick.host), reason: 're-applied pip.conf:\n$again');
-  expect(await _guestExists(h, '/etc/pip.conf.kelivo-created'), isTrue);
+  expect(again, applied);
+  expect(await _guestExists(h, '/etc/pip.conf.kelivo-created'), isFalse);
   expect(
     await _guestExists(h, '/etc/pip.conf.bak'),
     isFalse,
@@ -794,7 +1079,8 @@ Future<void> _assertPipMirrorRoundTrip(
   expect(RegExp(r'index-url\s*=').allMatches(again).length, 1);
 
   await h.mirrors.restoreOfficial(MirrorCategory.pip);
-  expect(await _guestExists(h, '/etc/pip.conf'), isFalse);
+  expect(await _guestCat(h, '/etc/pip.conf'), original);
+  expect(h.env.mirrors[MirrorCategory.pip]?.useMirror, isFalse);
   expect(await _guestExists(h, '/etc/pip.conf.kelivo-created'), isFalse);
   expect(await _guestExists(h, '/etc/pip.conf.bak'), isFalse);
 }
@@ -807,6 +1093,11 @@ Future<void> _assertAptMirrorRoundTrip(
   const sources = '/etc/apt/sources.list.d/ubuntu.sources';
   final original = await _guestCat(h, sources);
   expect(original.trim(), isNotEmpty, reason: '$sources missing before apply');
+  final official = MirrorService.officialEntry(
+    MirrorCategory.apt,
+    arch: h.env.state.arch!,
+  ).baseUri;
+  expect(original, contains('URIs: $official\n'));
 
   final pick = _fastestMirror(
     probes,
@@ -817,11 +1108,12 @@ Future<void> _assertAptMirrorRoundTrip(
   await h.mirrors.apply(MirrorCategory.apt, pick);
 
   final applied = await _guestCat(h, sources);
-  expect(applied, contains(pick.host), reason: 'applied sources:\n$applied');
-  expect(await _guestExists(h, '$sources.bak'), isTrue);
+  expect(applied, original.replaceFirst('URIs: $official\n', 'URIs: $pick\n'));
+  expect(await _guestExists(h, '$sources.bak'), isFalse);
   expect(await _guestExists(h, '$sources.kelivo-created'), isFalse);
 
   await h.mirrors.restoreOfficial(MirrorCategory.apt);
+  expect(h.env.mirrors[MirrorCategory.apt]?.useMirror, isFalse);
   expect(await _guestExists(h, '$sources.bak'), isFalse);
   expect(await _guestExists(h, '$sources.kelivo-created'), isFalse);
   final restored = await _guestCat(h, sources);

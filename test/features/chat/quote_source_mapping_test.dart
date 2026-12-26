@@ -1,4 +1,3 @@
-import 'dart:ui' as ui;
 import 'package:Kelivo/core/models/assistant.dart';
 import 'package:Kelivo/core/database/generation_run.dart';
 import 'package:Kelivo/core/models/assistant_regex.dart';
@@ -22,8 +21,6 @@ import 'package:Kelivo/features/home/services/tool_approval_service.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/app_selection_area.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -78,7 +75,12 @@ Widget _app(Widget child) => MultiProvider(
 );
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  late AndroidSelectionMenuMock nativeMenu;
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    nativeMenu = AndroidSelectionMenuMock();
+  });
+  tearDown(() => nativeMenu.dispose());
   for (final markdown in [false, true]) {
     for (final mode in ['parts', 'inline', 'preview']) {
       testWidgets(
@@ -169,28 +171,9 @@ void main() {
             );
           }
 
-          if (defaultTargetPlatform == TargetPlatform.android) {
-            await tester.longPressAt(point(start));
-            await pumpSelectionFrames();
-            await menu.press('Quote');
-          } else {
-            final gesture = await tester.startGesture(
-              point(start),
-              kind: ui.PointerDeviceKind.mouse,
-            );
-            await gesture.moveTo(point(start + 5, trailing: true));
-            await gesture.up();
-            await gesture.removePointer();
-            await pumpSelectionFrames();
-            expect(find.text('Quote'), findsOneWidget);
-            if (mode == 'inline') {
-              await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-              await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
-              await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-            } else {
-              await tester.tap(find.text('Quote'));
-            }
-          }
+          await tester.longPressAt(point(start));
+          await pumpSelectionFrames();
+          await menu.press('Quote');
           await pumpSelectionFrames();
           expect(input.text, quotePlaceholder);
           expect(input.quotes.single.text, 'chosen');
@@ -202,10 +185,7 @@ void main() {
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());
         },
-        variant: const TargetPlatformVariant({
-          TargetPlatform.android,
-          TargetPlatform.linux,
-        }),
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
       );
     }
   }
@@ -263,9 +243,9 @@ void main() {
                 matching: find.byType(SelectableRegion),
               ),
             )
-            .selectAll(SelectionChangedCause.keyboard);
+            .selectAll(SelectionChangedCause.toolbar);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Quote'));
+        await nativeMenu.press('Quote');
         await tester.pumpAndSettle();
         expect(received.single.text, 'Answer only');
         expect(
@@ -274,7 +254,7 @@ void main() {
         );
         await tester.pumpWidget(const SizedBox());
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
   testWidgets(
@@ -325,14 +305,14 @@ void main() {
       await tester.pumpAndSettle();
       tester
           .state<SelectableRegionState>(find.byType(SelectableRegion))
-          .selectAll(SelectionChangedCause.keyboard);
+          .selectAll(SelectionChangedCause.toolbar);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Quote'));
+      await nativeMenu.press('Quote');
       await tester.pumpAndSettle();
       expect(received.single.text, 'Normal source0 then code source1');
       await tester.pumpWidget(const SizedBox());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   for (final source in [
@@ -391,15 +371,9 @@ void main() {
           );
         }
 
-        final gesture = await tester.startGesture(
-          point(offset, false),
-          kind: ui.PointerDeviceKind.mouse,
-        );
-        await gesture.moveTo(point(offset + 5, true));
-        await gesture.up();
-        await gesture.removePointer();
+        await tester.longPressAt(point(offset, false));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Quote'));
+        await nativeMenu.press('Quote');
         await tester.pumpAndSettle();
         expect(
           received.single.text,
@@ -411,15 +385,13 @@ void main() {
         );
         await tester.pumpWidget(const SizedBox());
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
   testWidgets(
     'copy sheet selection after a semantic card maps back to Markdown source',
     (tester) async {
-      final nativeMenu = AndroidSelectionMenuMock();
-      addTearDown(nativeMenu.dispose);
       const source =
           '**Before**\n\n```kelivo-ui\nui 1 catalog "kelivo.native/1"\nroot = Text(text="card")\n```\n\nAfter';
       final message = ChatMessage(
@@ -515,15 +487,15 @@ void main() {
             .descendant(of: areas.last, matching: find.byType(SelectableRegion))
             .first,
       );
-      second.selectAll(SelectionChangedCause.keyboard);
+      second.selectAll(SelectionChangedCause.toolbar);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Quote'));
+      await nativeMenu.press('Quote');
       await tester.pumpAndSettle();
       expect((received.single.start, received.single.end), (9, 18));
       expect(received.single.text, 'same text');
       await tester.pumpWidget(const SizedBox());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(
@@ -566,20 +538,14 @@ void main() {
         );
       }
 
-      final gesture = await tester.startGesture(
-        point(5, false),
-        kind: ui.PointerDeviceKind.mouse,
-      );
-      await gesture.moveTo(point(10, true));
-      await gesture.up();
-      await gesture.removePointer();
+      await tester.longPressAt(point(5, false));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Quote'));
+      await nativeMenu.press('Quote');
       await tester.pumpAndSettle();
       expect(received.single.text, 'target');
       expect((received.single.start, received.single.end), (19, 25));
       await tester.pumpWidget(const SizedBox());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 }

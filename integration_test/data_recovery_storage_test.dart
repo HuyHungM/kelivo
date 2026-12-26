@@ -8,9 +8,9 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
+import 'package:Kelivo/core/database/chat_database_repository.dart';
 import 'package:Kelivo/core/database/database_installation_gate.dart';
 import 'package:Kelivo/core/database/empty_database_recovery_guard.dart';
-import 'package:Kelivo/core/database/private_data_storage.dart';
 import 'package:Kelivo/core/services/backup/local_snapshot_schedule.dart';
 import 'package:Kelivo/core/services/backup/restore_startup_gate.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
@@ -22,34 +22,19 @@ import '../test/support/recovery_snapshot_fixture.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'iOS preserves originals and WAL, discovers renamed snapshots and restores with user notice',
+    'Android preserves originals and WAL, discovers renamed snapshots and restores with user notice',
     (tester) async {
       final documents = await getApplicationDocumentsDirectory();
-      final support = await getApplicationSupportDirectory();
+      expect((await AppDirectories.getAppDataDirectory()).path, documents.path);
       expect(
-        (await AppDirectories.getAppDataDirectory()).path,
-        p.join(support.path, AppDirectories.privateDataDirectoryName),
-      );
-      expect(
-        (await AppDirectories.documentsDirectoryFor(
-          await AppDirectories.getAppDataDirectory(),
-        ))!.path,
+        (await AppDirectories.contentDirectoryFor(documents)).path,
         documents.path,
       );
-      // Only task-owned subdirectories are touched, even if this is rerun on a device.
-      final source = await documents.createTemp('recovery-test-');
-      final destinationParent = await (await support.create(
-        recursive: true,
-      )).createTemp('recovery-test-');
-      final destination = Directory(
-        p.join(destinationParent.path, 'kelivo-data'),
-      );
-      addTearDown(() async {
-        await source.delete(recursive: true);
-        await destinationParent.delete(recursive: true);
-      });
-      await DatabaseInstallationGate.ensureReady(appDataDirectory: source);
-      final sourceDatabase = File(p.join(source.path, 'kelivo.db'));
+      // Only a task-owned subdirectory is touched, even when rerun on a device.
+      final root = await documents.createTemp('recovery-test-');
+      addTearDown(() => root.delete(recursive: true));
+      await DatabaseInstallationGate.ensureReady(appDataDirectory: root);
+      final sourceDatabase = File(p.join(root.path, 'kelivo.db'));
       final writer = sqlite.sqlite3.open(sourceDatabase.path);
       writer.execute('PRAGMA journal_mode=WAL');
       writer.execute('PRAGMA wal_autocheckpoint=0');
@@ -59,17 +44,14 @@ void main() {
       final wal = File('${sourceDatabase.path}-wal');
       final originalWal = await wal.readAsBytes();
       expect(originalWal, isNotEmpty);
-      final name = LocalSnapshotPaths.fileNameFor(DateTime.utc(2026, 10, 19));
-      final snapshot = await writeRecoverySnapshot(
-        File(p.join(source.path, 'snapshots 2', name)),
-      );
-      final originalArchive = await snapshot.readAsBytes();
+      final retainedCopy = File(p.join(root.path, 'verified.sqlite'));
       try {
-        await PrivateDataStorage.prepare(source: source, target: destination);
-        expect(await wal.readAsBytes(), originalWal);
-        final copied = sqlite.sqlite3.open(
-          p.join(destination.path, 'kelivo.db'),
+        await ChatDatabaseRepository.createConsistentSnapshot(
+          sourceFile: sourceDatabase,
+          destinationFile: retainedCopy,
         );
+        expect(await wal.readAsBytes(), originalWal);
+        final copied = sqlite.sqlite3.open(retainedCopy.path);
         try {
           expect(
             copied
@@ -85,11 +67,19 @@ void main() {
       } finally {
         writer.close();
       }
-      final sourceBeforeRestore = await sourceDatabase.readAsBytes();
-      final active = File(p.join(destination.path, 'kelivo.db'));
-      await active.rename('${active.path}.retained-by-test');
+      final retainedCopyBytes = await retainedCopy.readAsBytes();
+      final name = LocalSnapshotPaths.fileNameFor(DateTime.utc(2026, 10, 19));
+      final snapshot = await writeRecoverySnapshot(
+        File(p.join(root.path, 'snapshots 2', name)),
+      );
+      final originalArchive = await snapshot.readAsBytes();
+      final priorDatabase = await sourceDatabase.rename(
+        '${sourceDatabase.path}.retained-by-test',
+      );
+      final sourceBeforeRestore = await priorDatabase.readAsBytes();
+      final active = File(p.join(root.path, 'kelivo.db'));
       await expectLater(
-        DatabaseInstallationGate.ensureReady(appDataDirectory: destination),
+        DatabaseInstallationGate.ensureReady(appDataDirectory: root),
         throwsA(
           isA<StateError>().having(
             (e) => e.message,
@@ -111,8 +101,7 @@ void main() {
               stage: StartupFailureStage.databaseAdmission,
               error: StateError('database_missing_with_prior_data'),
             ),
-            appDataDirectory: destination,
-            privateStorageSource: source,
+            appDataDirectory: root,
             restart: () async {
               restarted = true;
             },
@@ -145,15 +134,15 @@ void main() {
       expect(restarted, isTrue);
       await tester.pumpWidget(const SizedBox());
       final restored = await RestoreStartupGate.recoverAndRequireBusinessReady(
-        appDataDirectory: destination,
+        appDataDirectory: root,
       );
       expect(restored, isNotNull);
       final receipt = await DatabaseInstallationGate.ensureReady(
-        appDataDirectory: destination,
+        appDataDirectory: root,
         allowDatabaseIdentityChange: true,
       );
       await EmptyDatabaseRecoveryGuard.check(
-        appDataDirectory: destination,
+        appDataDirectory: root,
         databaseId: receipt.databaseId,
       );
       final database = sqlite.sqlite3.open(active.path);
@@ -171,21 +160,18 @@ void main() {
       } finally {
         database.close();
       }
-      expect(await sourceDatabase.readAsBytes(), sourceBeforeRestore);
+      expect(await priorDatabase.readAsBytes(), sourceBeforeRestore);
+      expect(await retainedCopy.readAsBytes(), retainedCopyBytes);
       expect(await snapshot.readAsBytes(), originalArchive);
       expect(
-        await File(p.join(source.path, 'snapshots 2', name)).readAsBytes(),
+        await File(p.join(root.path, 'snapshots 2', name)).readAsBytes(),
         originalArchive,
-      );
-      expect(
-        await Directory(p.join(destination.path, 'snapshots 2')).exists(),
-        isFalse,
       );
       // ignore: avoid_print
       print(
         'DATA_RECOVERY_RESULT:${jsonEncode({'platform': Platform.operatingSystem, 'originalsPreserved': true, 'walPreserved': true, 'missingDatabaseBlocked': true, 'renamedSnapshotVerified': true, 'noticeAndConfirmation': true, 'restoredConversations': 2, 'restoredMessages': 42})}',
       );
     },
-    skip: !Platform.isIOS,
+    skip: !Platform.isAndroid,
   );
 }

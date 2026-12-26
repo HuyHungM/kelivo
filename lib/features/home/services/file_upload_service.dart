@@ -142,34 +142,6 @@ class FileUploadService {
     if (mediaController.restoringDraft) return;
     final target = mediaController.capture();
     try {
-      // On desktop, fall back to FilePicker as image_picker is not supported.
-      if (PlatformUtils.isDesktopTarget) {
-        final res = await FilePicker.platform.pickFiles(
-          allowMultiple: true,
-          withData: false,
-          type: FileType.custom,
-          allowedExtensions: const [
-            'png',
-            'jpg',
-            'jpeg',
-            'gif',
-            'webp',
-            'bmp',
-            'heic',
-            'heif',
-          ],
-        );
-        if (res == null || res.files.isEmpty) return;
-        final toCopy = <XFile>[];
-        for (final f in res.files) {
-          if (f.path != null && f.path!.isNotEmpty) {
-            toCopy.add(XFile(f.path!));
-          }
-        }
-        _enqueuePickedImages(toCopy, target);
-        return;
-      }
-
       final picker = ImagePicker();
       final files = await picker.pickMultiImage();
       await _addCameraOrGalleryImages(files, target);
@@ -183,8 +155,7 @@ class FileUploadService {
     if (mediaController.restoringDraft) return;
     final target = mediaController.capture();
     try {
-      // Proactive permission check on mobile
-      if (PlatformUtils.isMobile) {
+      if (PlatformUtils.isAndroid) {
         var status = await Permission.camera.status;
         // Request if not determined; otherwise guide user
         if (status.isDenied || status.isRestricted) {
@@ -231,7 +202,7 @@ class FileUploadService {
     ChatInputBarController target,
   ) async {
     if (files.isEmpty || !target.isValid) return;
-    if (!PlatformUtils.isMobileTarget || !isImageCropperEnabled()) {
+    if (!isImageCropperEnabled()) {
       _enqueuePickedImages(files, target);
       return;
     }

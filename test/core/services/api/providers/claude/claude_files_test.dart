@@ -228,7 +228,7 @@ void main() {
       expect(second!.uri, first!.uri);
       final stored = Directory(
         '${tempDir.path}/upload',
-      ).listSync().map((entity) => entity.path.split('/').last).toList();
+      ).listSync().map((entity) => entity.uri.pathSegments.last).toList();
       // The streamed copy took a numbered name while it was being written and
       // must not survive next to the original.
       expect(stored, ['chart.png']);
@@ -259,7 +259,7 @@ void main() {
         );
         List<String> stored() => Directory(
           '${tempDir.path}/upload',
-        ).listSync().map((entity) => entity.path.split('/').last).toList();
+        ).listSync().map((entity) => entity.uri.pathSegments.last).toList();
 
         // A file nobody else has goes with the cancelled turn.
         final own = await download();

@@ -1,0 +1,3 @@
+/tool/fetch_proot.sh text eol=lf
+/tool/proot_checksums.txt text eol=lf
+/assets/skills/visualize/**/*.md text eol=lf

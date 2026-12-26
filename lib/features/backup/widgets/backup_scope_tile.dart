@@ -10,7 +10,6 @@ import '../../../shared/widgets/ios_text_button.dart';
 import '../../../shared/widgets/section_card.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../../theme/app_font_weights.dart';
-import '../../../theme/app_semantic_colors.dart';
 import 'backup_category_labels.dart';
 
 class BackupScopeTile extends StatelessWidget {
@@ -18,12 +17,10 @@ class BackupScopeTile extends StatelessWidget {
     super.key,
     required this.scope,
     required this.onChanged,
-    this.desktop = false,
   });
 
   final BackupScope scope;
   final Future<void> Function(BackupScope)? onChanged;
-  final bool desktop;
 
   @override
   Widget build(BuildContext context) {
@@ -34,19 +31,11 @@ class BackupScopeTile extends StatelessWidget {
       onTap: onChanged == null
           ? null
           : () async {
-              final editor = _BackupScopeEditor(
-                scope: scope,
-                desktop: desktop,
-                onSave: onChanged!,
+              await showFormSheet<void>(
+                context,
+                builder: (_) =>
+                    _BackupScopeEditor(scope: scope, onSave: onChanged!),
               );
-              if (desktop) {
-                await showDialog<void>(
-                  context: context,
-                  builder: (_) => editor,
-                );
-              } else {
-                await showFormSheet<void>(context, builder: (_) => editor);
-              }
             },
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       child: ConstrainedBox(
@@ -94,14 +83,9 @@ class BackupScopeTile extends StatelessWidget {
 }
 
 class _BackupScopeEditor extends StatefulWidget {
-  const _BackupScopeEditor({
-    required this.scope,
-    required this.desktop,
-    required this.onSave,
-  });
+  const _BackupScopeEditor({required this.scope, required this.onSave});
 
   final BackupScope scope;
-  final bool desktop;
   final Future<void> Function(BackupScope) onSave;
 
   @override
@@ -147,20 +131,19 @@ class _BackupScopeEditorState extends State<_BackupScopeEditor> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!widget.desktop)
-            Padding(
-              padding: const EdgeInsets.only(top: 10, bottom: 4),
-              child: Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: cs.onSurface.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+          Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 4),
+            child: Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: cs.onSurface.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
             ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
             child: Row(
@@ -281,25 +264,10 @@ class _BackupScopeEditorState extends State<_BackupScopeEditor> {
         child: AbsorbPointer(absorbing: _saving, child: body),
       ),
     );
-    if (!widget.desktop) {
-      // The bottom sheet's drag recognizer sits outside the editor and pops
-      // its route directly. Claim the drag here only while Save is pending.
-      return GestureDetector(
-        onVerticalDragUpdate: _saving ? (_) {} : null,
-        child: content,
-      );
-    }
-    return Dialog(
-      backgroundColor: context.overlaySurface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 480,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-        ),
-        child: content,
-      ),
+    // Claim the sheet drag only while Save is pending.
+    return GestureDetector(
+      onVerticalDragUpdate: _saving ? (_) {} : null,
+      child: content,
     );
   }
 

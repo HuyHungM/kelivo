@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:isolate';
 
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
-
 /// An explicit single-file application. Storage is never served as a resource.
 class BrowserWorkspaceApp {
   BrowserWorkspaceApp(this.entry);
@@ -44,16 +42,11 @@ class BrowserWorkspaceApp {
 
   bool acceptsResource(Uri uri) => uri.pathSegments.join('/') == entry;
 
-  bool acceptsCaller(
-    String? origin,
-    bool mainFrame,
-    String host, {
-    required bool android,
-  }) {
+  bool acceptsCaller(String? origin, bool mainFrame, String host) {
     final uri = origin == null ? null : Uri.tryParse(origin);
     return mainFrame &&
         uri != null &&
-        uri.scheme == (android ? 'https' : 'kelivo') &&
+        uri.scheme == 'https' &&
         uri.host == host &&
         !uri.hasPort &&
         uri.userInfo.isEmpty &&
@@ -61,18 +54,6 @@ class BrowserWorkspaceApp {
         !uri.hasQuery &&
         !uri.hasFragment;
   }
-}
-
-/// The fork forwards these response headers to each native custom-scheme API.
-class BrowserWorkspaceAppResponse extends CustomSchemeResponse {
-  BrowserWorkspaceAppResponse({required super.data, required super.contentType})
-    : super(contentEncoding: 'utf-8');
-
-  @override
-  Map<String, dynamic> toMap() => {
-    ...super.toMap(),
-    'headers': BrowserWorkspaceApp.headers,
-  };
 }
 
 const browserStorageHandler = 'kelivoWorkspaceStorage';
@@ -91,11 +72,7 @@ String browserStorageReplyScript(String document, String encoded) =>
     'window.__kelivoStorageReply?.($encoded); }';
 
 /// Installed only for application entries, before any page script executes.
-String browserStorageScript(
-  String host,
-  String entry, {
-  required bool windows,
-}) =>
+String browserStorageScript(String host, String entry) =>
     '''
 (() => {
   // Initial about:blank frames can exist even with frame-src 'none'. Harden
@@ -108,29 +85,6 @@ String browserStorageScript(
   }
   if (window !== window.top ||
       decodeURIComponent(location.pathname) !== ${jsonEncode('/$entry')}) return;
-  // WebView2 can replace blocked network navigations with an error document.
-  // Keep this workaround off Android, whose local application origin is HTTPS.
-  if ($windows) {
-    addEventListener('click', event => {
-      const link = event.composedPath().find(node => node instanceof HTMLAnchorElement);
-      if (link && (link.protocol === 'http:' || link.protocol === 'https:')) {
-        event.preventDefault();
-      }
-    }, true);
-    // Detached download anchors do not dispatch through the window listener.
-    const click = HTMLAnchorElement.prototype.click;
-    HTMLAnchorElement.prototype.click = function() {
-      if (this.protocol !== 'http:' && this.protocol !== 'https:') {
-        return Reflect.apply(click, this, []);
-      }
-    };
-    window.navigation?.addEventListener('navigate', event => {
-      const url = new URL(event.destination.url);
-      if (url.protocol === 'http:' || url.protocol === 'https:') {
-        event.preventDefault();
-      }
-    });
-  }
   const newDocumentId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)),
       n => n.toString(16)).join('-');
   let documentId = newDocumentId();
@@ -160,7 +114,7 @@ String browserStorageScript(
     }, 30000);
     pending.set(id, {resolve, reject, timer});
     try {
-      ${windows ? "window.flutter_inappwebview.callHandler('$browserStorageHandler', message).then(reply, error => reply({id, document: documentId, error: String(error)}));" : "window.$browserStorageTransport.postMessage(JSON.stringify(message));"}
+      window.$browserStorageTransport.postMessage(JSON.stringify(message));
     } catch (error) { reply({id, document: documentId, error: String(error)}); }
   });
   let ready = call('ready', {});

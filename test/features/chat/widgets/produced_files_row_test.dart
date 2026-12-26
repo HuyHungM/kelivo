@@ -289,7 +289,7 @@ void main() {
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.iOS,
-      TargetPlatform.macOS,
+      TargetPlatform.android,
     }),
   );
 }

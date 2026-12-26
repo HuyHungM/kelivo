@@ -115,8 +115,8 @@ void main() {
     }
   });
 
-  testWidgets('desktop time picker uses wheel selection', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+  testWidgets('Android time picker uses wheel selection', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
       int? selectedMinutes;
 

@@ -5,9 +5,8 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/shared/responsive/screen_type_helper.dart';
+import 'package:Kelivo/shared/widgets/form_sheet.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'package:Kelivo/shared/widgets/ios_text_button.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
@@ -44,29 +43,15 @@ Future<void> showUiWebPreview(
   }
   final lease = _UiWebPreviewLease(document);
   _active = lease;
-  final desktop = ResponsiveHelper.isDesktop(context);
   try {
-    if (desktop) {
-      final displayed = showAppDialog<void>(
-        context,
-        maxWidth: 960,
-        waitForExit: true,
-        onRoute: (route) {
-          lease.route = route;
-        },
-        child: _UiWebPreviewWindow(lease: lease, desktop: true),
-      );
-      await Future.any([displayed, lease.route!.completed]);
-    } else {
-      final route = _UiWebPageRoute(
-        reduceMotion: MediaQuery.disableAnimationsOf(context),
-        builder: (_) => _UiWebPreviewWindow(lease: lease, desktop: false),
-      );
-      lease.route = route;
-      final displayed = Navigator.of(context, rootNavigator: true).push(route);
-      await Future.any([displayed, route.completed]);
-      await route.completed;
-    }
+    final route = _UiWebPageRoute(
+      reduceMotion: MediaQuery.disableAnimationsOf(context),
+      builder: (_) => _UiWebPreviewWindow(lease: lease),
+    );
+    lease.route = route;
+    final displayed = Navigator.of(context, rootNavigator: true).push(route);
+    await Future.any([displayed, route.completed]);
+    await route.completed;
   } finally {
     await lease.release();
   }
@@ -77,7 +62,7 @@ final class _UiWebPreviewLease {
   final UiWebDocument document;
   final UiWebController controller = UiWebController();
   TransitionRoute<void>? route;
-  RawDialogRoute<void>? infoRoute;
+  PopupRoute<void>? infoRoute;
   Future<void>? _closing;
   Future<void>? _releasing;
   Future<void> release() => _releasing ??= _release();
@@ -126,9 +111,8 @@ class _UiWebPageRoute extends CupertinoPageRoute<void> {
 }
 
 class _UiWebPreviewWindow extends StatefulWidget {
-  const _UiWebPreviewWindow({required this.lease, required this.desktop});
+  const _UiWebPreviewWindow({required this.lease});
   final _UiWebPreviewLease lease;
-  final bool desktop;
   @override
   State<_UiWebPreviewWindow> createState() => _UiWebPreviewWindowState();
 }
@@ -165,48 +149,25 @@ class _UiWebPreviewWindowState extends State<_UiWebPreviewWindow> {
   Future<void> _showInfo() async {
     if (widget.lease.infoRoute != null) return;
     final l10n = AppLocalizations.of(context)!;
-    await showAppDialog<void>(
+    await showFormSheet<void>(
       context,
-      maxWidth: 420,
-      waitForExit: true,
-      onRoute: (route) => widget.lease.infoRoute = route,
-      child: GenUiThemeScope(
-        child: Builder(
-          builder: (context) {
-            final theme = GenUiTheme.of(context);
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppDialogHeader(title: l10n.genuiWebInfo),
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      theme.md,
-                      0,
-                      theme.md,
-                      theme.md,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          widget.lease.document.title,
-                          style: theme.sectionTitle,
-                        ),
-                        SizedBox(height: theme.xs),
-                        Text(l10n.genuiWebSandboxNote, style: theme.body),
-                        SizedBox(height: theme.xs),
-                        Text(l10n.genuiWebCspNote, style: theme.caption),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
+      builder: (context) {
+        widget.lease.infoRoute =
+            ModalRoute.of<void>(context) as PopupRoute<void>?;
+        final theme = GenUiTheme.of(context);
+        return GenUiThemeScope(
+          child: FormSheet(
+            title: l10n.genuiWebInfo,
+            children: [
+              Text(widget.lease.document.title, style: theme.sectionTitle),
+              SizedBox(height: theme.xs),
+              Text(l10n.genuiWebSandboxNote, style: theme.body),
+              SizedBox(height: theme.xs),
+              Text(l10n.genuiWebCspNote, style: theme.caption),
+            ],
+          ),
+        );
+      },
     );
     widget.lease.infoRoute = null;
     if (mounted) _infoFocus.requestFocus();
@@ -219,20 +180,18 @@ class _UiWebPreviewWindowState extends State<_UiWebPreviewWindow> {
         final theme = GenUiTheme.of(context);
         final l10n = AppLocalizations.of(context)!;
         final document = widget.lease.document;
-        final headerColor = widget.desktop ? theme.card : theme.previewHeader;
-        final headerInk = widget.desktop ? theme.ink : theme.previewHeaderInk;
-        Widget shell = Material(
-          color: widget.desktop ? theme.card : theme.previewHeader,
+        final headerColor = theme.previewHeader;
+        final headerInk = theme.previewHeaderInk;
+        final shell = Material(
+          color: theme.previewHeader,
           child: SafeArea(
             top: false,
-            bottom: !widget.desktop,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ColoredBox(
                   color: headerColor,
                   child: SafeArea(
-                    top: !widget.desktop,
                     bottom: false,
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: theme.xs),
@@ -327,15 +286,6 @@ class _UiWebPreviewWindowState extends State<_UiWebPreviewWindow> {
             ),
           ),
         );
-        if (!widget.desktop) {
-          shell = AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle.light.copyWith(
-              statusBarColor: theme.previewHeader,
-              statusBarBrightness: Brightness.dark,
-            ),
-            child: Scaffold(backgroundColor: headerColor, body: shell),
-          );
-        }
         return PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
@@ -351,7 +301,13 @@ class _UiWebPreviewWindowState extends State<_UiWebPreviewWindow> {
               }
               return KeyEventResult.ignored;
             },
-            child: shell,
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: SystemUiOverlayStyle.light.copyWith(
+                statusBarColor: theme.previewHeader,
+                statusBarBrightness: Brightness.dark,
+              ),
+              child: Scaffold(backgroundColor: headerColor, body: shell),
+            ),
           ),
         );
       },

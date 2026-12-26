@@ -166,15 +166,6 @@ class FilePreviewFrame extends StatelessWidget {
         onTap: () => unawaited(openPreviewFileExternally(context, file)),
       ),
     ];
-    if (canRevealPreviewFileInFileManager) {
-      items.add(
-        action(
-          label: revealInFileManagerLabel(l10n),
-          icon: Lucide.FolderOpen,
-          onTap: () => unawaited(revealPreviewFileInFileManager(context, file)),
-        ),
-      );
-    }
     if (kind == FilePreviewKind.html) {
       items.add(
         action(

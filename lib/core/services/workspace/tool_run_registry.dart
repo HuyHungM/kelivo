@@ -109,7 +109,7 @@ class ToolRun extends ChangeNotifier {
     _stderr = null;
     this.status = status;
     this.exitCode = exitCode;
-    notifyListeners();
+    if (hasListeners) notifyListeners();
     onSettled?.call();
   }
 

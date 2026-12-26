@@ -1,10 +1,9 @@
+import 'package:Kelivo/shared/widgets/form_sheet.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:Kelivo/desktop/widgets/desktop_form_dialog.dart';
-import 'package:Kelivo/desktop/setting/mcp_pane.dart';
 import 'package:Kelivo/features/mcp/pages/mcp_page.dart';
 import 'package:Kelivo/features/mcp/widgets/mcp_icon_picker.dart';
 import 'package:Kelivo/shared/widgets/text_input_dialog.dart';
@@ -182,50 +181,6 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  for (final moving in [false, true]) {
-    testWidgets(
-      'fast desktop group drag restores children without mounting a proxy moving=$moving',
-      (tester) async {
-        tester.view.physicalSize = const Size(1280, 900);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final harness = (await tester.runAsync(McpPresentationHarness.create))!;
-        final first = (await tester.runAsync(
-          () => harness.mcp.createGroup('First'),
-        ))!;
-        await tester.runAsync(() => harness.mcp.createGroup('Second'));
-        await tester.runAsync(
-          () => harness.mcp.moveServersToGroup({'server-0'}, first),
-        );
-        await tester.pumpWidget(
-          harness.app(const Scaffold(body: DesktopMcpPane())),
-        );
-        await tester.pumpAndSettle();
-        final handle = find.descendant(
-          of: find.byKey(ValueKey('mcp-group-$first')),
-          matching: find.byType(ReorderableDragStartListener),
-        );
-        final start = tester.getCenter(handle);
-        final gesture = await tester.startGesture(start);
-        // Deliberately no pump: this is what a quick native mouse drag does.
-        await gesture.moveBy(const Offset(0, 12));
-        if (moving) await gesture.moveTo(start + const Offset(0, 180));
-        await gesture.up();
-        await settleWrites(tester);
-        expect(find.text('GitHub'), findsOneWidget);
-        expect(find.text('Brave Search'), findsOneWidget);
-        await tester.tap(find.text('First'));
-        await settleWrites(tester);
-        expect(find.text('GitHub'), findsNothing);
-        await tester.tap(find.text('First'));
-        await settleWrites(tester);
-        expect(find.text('GitHub'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-    );
-  }
-
   for (final scale in [1.0, 1.3]) {
     testWidgets('selection title is centered at scale $scale', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
@@ -267,8 +222,8 @@ void main() {
             builder: (ctx) => IosTextButton(
               label: 'Rename',
               onPressed: () async {
-                result = await showDialog<String>(
-                  context: ctx,
+                result = await showFormSheet<String>(
+                  ctx,
                   builder: (_) => TextInputDialog(
                     title: 'Rename group',
                     hint: 'Name',
@@ -285,15 +240,15 @@ void main() {
     );
     await tester.tap(find.text('Rename'));
     await tester.pumpAndSettle();
-    final surface = find.descendant(
-      of: find.byType(DesktopFormDialog),
-      matching: find.byType(Material),
-    );
+    final surface = find.byType(FormSheet);
     expect(tester.getSize(surface).height, lessThan(220));
-    expect(tester.getSize(surface).width, lessThan(350));
+    expect(tester.getSize(surface).width, 390);
     tester.view.viewInsets = const FakeViewPadding(bottom: 310);
     await tester.pumpAndSettle();
-    expect(tester.getRect(surface).bottom, lessThan(844 - 310));
+    expect(
+      tester.getRect(find.byType(TextField)).bottom,
+      lessThanOrEqualTo(844 - 310),
+    );
     await tester.enterText(find.byType(TextField), 'New name');
     await tester.pump();
     await tester.tap(find.text('Save'));
@@ -315,8 +270,7 @@ void main() {
             body: Builder(
               builder: (ctx) => IosTextButton(
                 label: 'Icon',
-                onPressed: () =>
-                    showMcpIconPicker(ctx, desktop: false, onSelected: (_) {}),
+                onPressed: () => showMcpIconPicker(ctx, onSelected: (_) {}),
               ),
             ),
           ),

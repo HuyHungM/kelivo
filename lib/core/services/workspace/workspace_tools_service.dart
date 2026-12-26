@@ -22,6 +22,7 @@ import 'environment_output_redactor.dart';
 import 'file_link_resolver.dart';
 import 'host_file_tools.dart';
 import 'workspace_file_access.dart';
+import 'workspace_file_coordinator.dart';
 import 'workspace_image_download.dart';
 import '../conversation_tool_permissions.dart';
 import '../../models/tool_permission_mode.dart';
@@ -29,7 +30,6 @@ import 'output_buffer.dart';
 import 'tool_run_registry.dart';
 import 'workspace_paths.dart';
 import 'workspace_runtime.dart';
-import 'desktop_shell.dart';
 import 'workspace_tool_context.dart';
 import 'workspace_tool_metadata.dart';
 
@@ -77,18 +77,10 @@ class WorkspaceToolsService {
       'when unset, prefers /bin/bash if available, otherwise /bin/sh. '
       'This is not an interactive shell; do not assume ~/.bashrc is loaded.';
 
-  static String _shellInvocation(DesktopShell? shell) {
-    if (shell != null) return shell.invocation;
-    return switch (defaultTargetPlatform) {
-      TargetPlatform.android => 'configured shell -lc',
-      TargetPlatform.iOS => 'sh -lc',
-      _ => 'native shell selected in Environment settings',
-    };
-  }
-
-  static String _shellInstructions(DesktopShell? shell) =>
-      'Fresh non-interactive ${_shellInvocation(shell)} per call; no cwd/env persists. '
-      '${shell?.syntaxHint ?? 'Use the syntax of the selected shell.'}';
+  static const String _shellInvocation = 'configured shell -lc';
+  static const String _shellInstructions =
+      'Fresh non-interactive $_shellInvocation per call; no cwd/env persists. '
+      'Use the syntax of the selected shell.';
 
   final ToolRunRegistry registry;
   final WorkspaceRuntimeProvider runtimeProvider;
@@ -142,29 +134,27 @@ class WorkspaceToolsService {
         debugPrint('Workspace runtime status failed: $e');
       }
     }
-    final sandboxed = runtime != null
-        ? (status?.sandboxed ?? false)
-        : (Platform.isAndroid || Platform.isIOS);
-
-    final sessionDir = await AppDirectories.sessionDir(
-      conversation.fileSessionId,
-    );
     final skillsDir = await AppDirectories.getSkillsDirectory();
-    final paths = sandboxed
-        ? WorkspacePaths.sandboxed(
-            workspaceHostRoot: hostRoot,
-            sessionHostDir: sessionDir.path,
-            skillsHostDir: skillsDir.path,
-            externalMounts: await externalMounts?.resolveMounts() ?? const [],
-            loadExternalMounts: externalMounts?.resolveMounts,
-          )
-        : WorkspacePaths.native(
-            workspaceHostRoot: hostRoot,
-            sessionHostDir: sessionDir.path,
-            skillsHostDir: skillsDir.path,
-          );
-
-    await Directory(paths.tmpHostRoot).create(recursive: true);
+    final sessionsDir = await AppDirectories.getSessionsDirectory();
+    final mounts = await externalMounts?.resolveMounts() ?? const <Mount>[];
+    // Post-startup session cleanup may delete empty session directories.
+    final (sessionDir, paths) = await WorkspaceFileCoordinator.run(
+      p.join(sessionsDir.path, conversation.fileSessionId),
+      () async {
+        final sessionDir = await AppDirectories.sessionDir(
+          conversation.fileSessionId,
+        );
+        final paths = WorkspacePaths.sandboxed(
+          workspaceHostRoot: hostRoot,
+          sessionHostDir: sessionDir.path,
+          skillsHostDir: skillsDir.path,
+          externalMounts: mounts,
+          loadExternalMounts: externalMounts?.resolveMounts,
+        );
+        await Directory(paths.tmpHostRoot).create(recursive: true);
+        return (sessionDir, paths);
+      },
+    );
 
     return WorkspaceToolContext(
       workspace: workspace,
@@ -206,13 +196,7 @@ class WorkspaceToolsService {
         ),
       ];
     }
-    return definitions(
-          shell: ctx.runtimeStatus?.shell,
-          vocab: _pathVocab(ctx.paths),
-          outputHint: ctx.paths.sandboxed
-              ? '${WorkspacePaths.guestChat}/outputs/<id>.txt'
-              : '${ctx.paths.sessionHostDir}/outputs/<id>.txt',
-        )
+    return definitions(vocab: _pathVocab(ctx.paths))
         .where(
           (definition) =>
               _enabled(ctx, (definition['function'] as Map)['name'] as String),
@@ -224,15 +208,13 @@ class WorkspaceToolsService {
   static List<Map<String, dynamic>> definitions({
     List<String> vocab = const ['/workspace', '/chat', '/skills', '/tmp'],
     String outputHint = '/chat/outputs/<id>.txt',
-    DesktopShell? shell,
   }) {
     return [
       _fn(
         'shell',
         [
-          _shellInstructions(shell),
-          if (defaultTargetPlatform == TargetPlatform.android)
-            _androidShellHint,
+          _shellInstructions,
+          _androidShellHint,
           'Use non-interactive flags (e.g. -y). Output is capped; long output is saved',
           'to $outputHint. Network is available on mobile sandboxes.',
           'Write description before command: the user sees it as the title of this step.',
@@ -247,8 +229,7 @@ class WorkspaceToolsService {
           },
           'command': {
             'type': 'string',
-            'description':
-                'Shell command to run with ${_shellInvocation(shell)}.',
+            'description': 'Shell command to run with $_shellInvocation.',
           },
           'cwd': {
             'type': 'string',
@@ -403,15 +384,10 @@ class WorkspaceToolsService {
   }) {
     if (ctx.skillsOnly) return '';
     final paths = ctx.paths;
-    final shell = ctx.runtimeStatus?.shell;
-    final workspace = paths.sandboxed
-        ? WorkspacePaths.guestWorkspace
-        : paths.workspaceHostRoot;
-    final chat = paths.sandboxed
-        ? WorkspacePaths.guestChat
-        : paths.sessionHostDir;
+    const workspace = WorkspacePaths.guestWorkspace;
+    const chat = WorkspacePaths.guestChat;
     final skills = paths.modelSkillsDir;
-    final tmp = paths.sandboxed ? WorkspacePaths.guestTmp : paths.tmpHostRoot;
+    const tmp = WorkspacePaths.guestTmp;
     // Expose session facts and file link formatting here. Per-tool
     // instructions (including the shell output path) belong in definitions().
     final buf = StringBuffer()
@@ -424,22 +400,17 @@ class WorkspaceToolsService {
         'skills and edit_file to update them when those tools are enabled. '
         'Save supporting files first, then write <name>/SKILL.md.',
       );
-    if (paths.sandboxed) {
-      final source = defaultTargetPlatform == TargetPlatform.iOS
-          ? 'from iOS Files (e.g. Downloads or iCloud Drive)'
-          : 'from Environment settings (on-device folders)';
-      final readOnly = paths.externalMounts
-          .where((mount) => mount.readOnly)
-          .map((mount) => mount.guest)
-          .join(', ');
-      buf.writeln(
-        '- ${ExternalMount.root}/<name>/ — user-mounted external folders '
-        '$source, shared across workspaces. '
-        'Names and availability vary: list ${ExternalMount.root}/ first for external/user files. '
-        'File tools reject writes to read-only mounts; respect this in Shell too.'
-        '${readOnly.isEmpty ? '' : ' Read-only: $readOnly.'}',
-      );
-    }
+    final readOnly = paths.externalMounts
+        .where((mount) => mount.readOnly)
+        .map((mount) => mount.guest)
+        .join(', ');
+    buf.writeln(
+      '- ${ExternalMount.root}/<name>/ — user-mounted external folders '
+      'from Environment settings (on-device folders), shared across workspaces. '
+      'Names and availability vary: list ${ExternalMount.root}/ first for external/user files. '
+      'File tools reject writes to read-only mounts; respect this in Shell too.'
+      '${readOnly.isEmpty ? '' : ' Read-only: $readOnly.'}',
+    );
     buf
       ..writeln('- $tmp — scratch (writable, ephemeral)')
       ..writeln('cwd: ${ctx.cwd}')
@@ -455,7 +426,7 @@ class WorkspaceToolsService {
         ..writeln(
           'User-configured environment variables are already injected: '
           '${environmentVariableNames.join(', ')}. '
-          'Use ${shell?.environmentReference ?? (defaultTargetPlatform == TargetPlatform.windows ? 'the selected shell’s environment variable syntax' : r'$NAME')} references; '
+          'Use ${r'$NAME'} references; '
           'do not print or attempt to discover their values.',
         );
     }
@@ -742,9 +713,8 @@ class WorkspaceToolsService {
         tool: tool,
         error: 'environment_not_ready',
         message: status?.reason ?? 'Sandbox environment is not ready',
-        instruction: status?.engine == 'process'
-            ? 'tell the user to check Environment → Default shell'
-            : 'tell the user to install/enable the sandbox environment in Settings → Workspace',
+        instruction:
+            'tell the user to install/enable the sandbox environment in Settings → Workspace',
         meta: const WorkspaceToolMetadata(
           tool: tool,
           status: 'error',
@@ -753,9 +723,11 @@ class WorkspaceToolsService {
       );
     }
 
-    final sandboxed = status.sandboxed;
-    final needsApproval = ctx.workspace.shellNeedsApproval || !sandboxed;
-    await Directory(ctx.paths.tmpHostRoot).create(recursive: true);
+    final needsApproval = ctx.workspace.shellNeedsApproval;
+    await WorkspaceFileCoordinator.run(
+      ctx.paths.tmpHostRoot,
+      () => Directory(ctx.paths.tmpHostRoot).create(recursive: true),
+    );
     // Nothing asynchronous may come between this and the dispatch below: a
     // grant revoked in such a gap would still start the command.
     await access.permission.authorize(needed: needsApproval, arguments: args);
@@ -768,15 +740,13 @@ class WorkspaceToolsService {
       _stringArg(args, 'cwd', fallback: ctx.cwd),
     );
     final env = <String, String>{
-      if (!sandboxed) ...Platform.environment,
       'NO_COLOR': '1',
       'CI': 'true',
       'PAGER': 'cat',
       'TERM': 'dumb',
       'LANG': 'C.UTF-8',
-      'HOME': sandboxed ? '/root' : (Platform.environment['HOME'] ?? ''),
-      for (final name in ['TMPDIR', 'TMP', 'TEMP'])
-        name: sandboxed ? '/tmp' : ctx.paths.tmpHostRoot,
+      'HOME': '/root',
+      for (final name in ['TMPDIR', 'TMP', 'TEMP']) name: '/tmp',
       ...environment,
     };
 
@@ -794,19 +764,24 @@ class WorkspaceToolsService {
     void Function()? unregisterCancellation;
     try {
       cancellation?.throwIfCancelled();
-      unregisterCancellation = cancellation?.onCancel(() {
-        unawaited(runtime.cancel(runtimeRunId));
+      unregisterCancellation = cancellation?.onCancel(() async {
+        try {
+          await runtime.cancel(runtimeRunId);
+        } catch (_) {
+          // The real exit event still determines this run's final state.
+          debugPrint('Failed to stop workspace command');
+        }
       });
       await for (final event in runtime.run(
         CommandRequest(
           runId: runtimeRunId,
           isCancelled: cancellation?.isCancelled,
           command: command,
-          shell: ctx.runtimeStatus?.shell,
           cwd: cwd,
           timeout: Duration(seconds: timeoutSeconds),
           env: env,
           mounts: ctx.paths.mounts,
+          waitForExitOnCancelFailure: true,
         ),
       )) {
         switch (event) {
@@ -964,7 +939,7 @@ class WorkspaceToolsService {
       } else {
         resolved = await access.resolve(path, ctx.cwd);
         ToolCallCancellation.current?.throwIfCancelled();
-        if (ctx.paths.sandboxed && resolved.zone == WorkspaceZone.outside) {
+        if (resolved.zone == WorkspaceZone.outside) {
           throw const PathResolutionException('Path is outside sandbox zones');
         }
         image = await ToolImage.read(resolved.hostPath);
@@ -1513,42 +1488,24 @@ class WorkspaceToolsService {
   }
 
   static List<String> _pathVocab(WorkspacePaths paths) {
-    if (paths.sandboxed) {
-      return [
-        WorkspacePaths.guestWorkspace,
-        WorkspacePaths.guestChat,
-        WorkspacePaths.guestSkills,
-        WorkspacePaths.guestTmp,
-        ExternalMount.root,
-      ];
-    }
     return [
-      paths.workspaceHostRoot,
-      paths.sessionHostDir,
-      paths.skillsHostDir,
-      paths.tmpHostRoot,
+      WorkspacePaths.guestWorkspace,
+      WorkspacePaths.guestChat,
+      WorkspacePaths.guestSkills,
+      WorkspacePaths.guestTmp,
+      ExternalMount.root,
     ];
   }
 
   static String _engineLine(WorkspaceToolContext ctx) {
     final status = ctx.runtimeStatus;
     if (!ctx.runtimeRegistered || status == null || !status.ready) {
-      if (status?.engine == 'process') {
-        return 'Native shell unavailable — ask the user to check Environment > Default shell.';
-      }
       return 'Sandbox environment not installed — `shell` will fail until the user installs it';
     }
-    switch (status.engine) {
-      case 'proot':
-        return 'Engine: Linux (PRoot); check /etc/os-release for distro';
-      case 'ish':
-        return 'Engine: Alpine (iSH)';
-      case 'process':
-      case 'fake':
-        return 'Engine: native shell';
-      default:
-        return 'Engine: ${status.engine}';
+    if (status.engine == 'proot') {
+      return 'Engine: Linux (PRoot); check /etc/os-release for distro';
     }
+    return 'Engine: ${status.engine}';
   }
 
   static Map<String, dynamic> _shellPayload(String modelText) {

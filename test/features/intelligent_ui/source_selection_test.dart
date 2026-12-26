@@ -104,9 +104,9 @@ void main() {
         await tester.pumpAndSettle();
         area.focusNode!.requestFocus();
         await tester.pump();
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pumpAndSettle();
         expect(copied, isEmpty);
         expect(
@@ -119,7 +119,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.pumpWidget(const SizedBox.shrink());
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
   testWidgets('explicit budget permits an inclusive 64 KiB plain selection', (
@@ -164,5 +164,5 @@ void main() {
         .onPressed!();
     await tester.pumpAndSettle();
     expect(copied, value);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

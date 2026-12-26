@@ -88,11 +88,7 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  for (final platform in [
-    TargetPlatform.android,
-    TargetPlatform.iOS,
-    TargetPlatform.macOS,
-  ]) {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     testWidgets('agent changes refresh visible skill lists on $platform', (
       tester,
     ) async {
@@ -160,7 +156,6 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final sandboxed = platform != TargetPlatform.macOS;
       final handler = ToolHandlerService(contextProvider: context)
           .buildToolCallHandler(
             settings,
@@ -169,31 +164,19 @@ void main() {
               permissionMode: ToolPermissionMode.fullAccess,
               workspace: workspace,
               binding: WorkspaceBinding(workspaceId: workspace.id),
-              paths: sandboxed
-                  ? WorkspacePaths.sandboxed(
-                      workspaceHostRoot: workspaceDir.path,
-                      sessionHostDir: sessionDir.path,
-                      skillsHostDir: skills.skillsDirectory.path,
-                    )
-                  : WorkspacePaths.native(
-                      workspaceHostRoot: workspaceDir.path,
-                      sessionHostDir: sessionDir.path,
-                      skillsHostDir: skills.skillsDirectory.path,
-                    ),
+              paths: WorkspacePaths.sandboxed(
+                workspaceHostRoot: workspaceDir.path,
+                sessionHostDir: sessionDir.path,
+                skillsHostDir: skills.skillsDirectory.path,
+              ),
               sessionDir: sessionDir,
               outputsDir: Directory(p.join(sessionDir.path, 'outputs')),
-              runtimeStatus: RuntimeStatus(
-                ready: true,
-                engine: 'test',
-                sandboxed: sandboxed,
-              ),
+              runtimeStatus: const RuntimeStatus(ready: true, engine: 'test'),
             ),
           )!;
       const skillId = 'agent-installed';
       final installed = Directory(p.join(skills.skillsDirectory.path, skillId));
-      final skillPath = sandboxed
-          ? '/skills/$skillId/SKILL.md'
-          : p.join(installed.path, 'SKILL.md');
+      final skillPath = '/skills/$skillId/SKILL.md';
       Future<void> run(String name, Map<String, dynamic> arguments) async {
         await tester.runAsync(() async {
           final result = await handler(name, arguments, toolCallId: name);
@@ -247,7 +230,7 @@ void main() {
       };
       await run('shell', {'command': 'link the test skill entrypoint'});
       await run('edit_file', {
-        'path': sandboxed ? '/skills/$skillId/body.md' : bodyFile,
+        'path': '/skills/$skillId/body.md',
         'old_string': 'name: Renamed skill',
         'new_string': 'name: Linked skill',
       });

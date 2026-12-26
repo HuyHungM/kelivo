@@ -388,6 +388,8 @@ class ChatService extends ChangeNotifier {
   ComposerDraftStore? get composerDrafts =>
       _initialized ? _repo.composerDrafts : null;
   Future<void>? _initFuture;
+  Future<void>? _closeFuture;
+  bool _disposed = false;
   bool get initialized => _initialized;
 
   /// Underlying typed repository when ready (after [init], or the injected
@@ -540,11 +542,19 @@ class ChatService extends ChangeNotifier {
   }
 
   Future<void> init() {
-    if (_initialized) return Future<void>.value();
+    if (_disposed) {
+      return Future<void>.error(StateError('chat_service_disposed'));
+    }
     final inFlight = _initFuture;
     if (inFlight != null) return inFlight;
-    _assetCleanupClosing = false;
-    final initialization = _initialize();
+    if (_initialized && _closeFuture == null) return Future<void>.value();
+    final closing = _closeFuture;
+    final initialization = () async {
+      if (closing != null) await closing;
+      if (_disposed) throw StateError('chat_service_disposed');
+      _assetCleanupClosing = false;
+      await _initialize();
+    }();
     _initFuture = initialization;
     return initialization.whenComplete(() {
       if (identical(_initFuture, initialization)) _initFuture = null;
@@ -552,6 +562,7 @@ class ChatService extends ChangeNotifier {
   }
 
   Future<void> _initialize() async {
+    if (_disposed) throw StateError('chat_service_disposed');
     final appDataDir = await AppDirectories.getAppDataDirectory();
     if (!await appDataDir.exists()) {
       await appDataDir.create(recursive: true);
@@ -568,6 +579,7 @@ class ChatService extends ChangeNotifier {
       _repo = existingRepository;
     }
     try {
+      if (_disposed) throw StateError('chat_service_disposed');
       // Versioned and transactional: normal launches return before scanning rows.
       await _migrateSandboxPaths();
       await _loadConversationsCache();
@@ -577,9 +589,11 @@ class ChatService extends ChangeNotifier {
       await _resetStaleStreamingFlags();
 
       await _repo.composerDrafts.initialize();
+      if (_disposed) throw StateError('chat_service_disposed');
       _repo.composerDrafts.addListener(notifyListeners);
       _initialized = true;
       await contextCompression.restore();
+      if (_disposed) throw StateError('chat_service_disposed');
       AttachmentFileLock.registerTransientOwner(
         this,
         capture: _captureTemporaryReferences,
@@ -608,13 +622,37 @@ class ChatService extends ChangeNotifier {
       _postStartupAssetMaintenanceFuture = postStartupMaintenance;
       unawaited(postStartupMaintenance);
     } catch (_) {
+      _repo.composerDrafts.removeListener(notifyListeners);
+      _initialized = false;
+      AttachmentFileLock.unregisterTransientOwner(this);
       _databaseLease = null;
       await lease?.release();
       rethrow;
     }
   }
 
-  Future<void> close() async {
+  Future<void> close() {
+    final inFlight = _closeFuture;
+    if (inFlight != null) return inFlight;
+    final completer = Completer<void>();
+    final closing = completer.future;
+    _closeFuture = closing;
+    unawaited(
+      _close().then(
+        (_) {
+          if (identical(_closeFuture, closing)) _closeFuture = null;
+          completer.complete();
+        },
+        onError: (Object error, StackTrace stack) {
+          if (identical(_closeFuture, closing)) _closeFuture = null;
+          completer.completeError(error, stack);
+        },
+      ),
+    );
+    return closing;
+  }
+
+  Future<void> _close() async {
     _assetCleanupClosing = true;
     // A backup may hold the file lock through exit. Startup retries queued GC.
     _queuedAssetMaintenance = null;
@@ -627,24 +665,43 @@ class ChatService extends ChangeNotifier {
       }
     }
     if (!_initialized) return;
+    final lease = _databaseLease;
+    Object? error;
+    StackTrace? stack;
+    Future<void> capture(Future<void> Function() action) async {
+      try {
+        await action();
+      } catch (caught, caughtStack) {
+        error ??= caught;
+        stack ??= caughtStack;
+      }
+    }
+
     final postStartupMaintenance = _postStartupAssetMaintenanceFuture;
-    await _contextCompression?.cancelAll(interrupted: true);
+    await capture(
+      () =>
+          _contextCompression?.cancelAll(interrupted: true) ??
+          Future<void>.value(),
+    );
     if (postStartupMaintenance != null) {
       try {
         await postStartupMaintenance;
       } catch (_) {}
     }
-    await _dueAssetCheck;
-    await _activeAssetMaintenance;
+    await capture(() => _dueAssetCheck ?? Future<void>.value());
+    await capture(() => _activeAssetMaintenance ?? Future<void>.value());
     final assetMaintenance = _assetReferenceMaintenanceFuture;
     if (assetMaintenance != null) {
       try {
         await assetMaintenance;
       } catch (_) {}
     }
-    await _repo.composerDrafts.flush();
-    await _repo.genUiStates.flush();
+    await capture(_repo.composerDrafts.flush);
+    await capture(_repo.genUiStates.flush);
     _repo.composerDrafts.removeListener(notifyListeners);
+    await capture(
+      () => _contextCompression?.finishWrites() ?? Future<void>.value(),
+    );
     _initialized = false;
     AttachmentFileLock.unregisterTransientOwner(this);
     for (final id in {
@@ -656,26 +713,38 @@ class ChatService extends ChangeNotifier {
     _contextRevisions.clear();
     _compressionHistoryRevisions.clear();
     _resetContextPreviewCaches();
-    final lease = _databaseLease;
     _databaseLease = null;
-    await lease?.release();
+    try {
+      await lease?.release();
+    } catch (caught, caughtStack) {
+      if (error == null) {
+        error = caught;
+        stack = caughtStack;
+      }
+    }
+    if (error != null) Error.throwWithStackTrace(error!, stack!);
   }
 
   @override
   void dispose() {
+    _disposed = true;
     compressionSettingsRevision.dispose();
     _removedImageRevisions.close();
-    _contextCompression?.removeListener(notifyListeners);
-    _contextCompression?.dispose();
+    final compression = _contextCompression;
+    compression?.removeListener(notifyListeners);
     // A final save can still finish (or report a storage error) after this
     // notifier has been disposed. Detach before the asynchronous close.
     if (_initialized) _repo.composerDrafts.removeListener(notifyListeners);
-    if (_initialized || _initFuture != null) {
+    if (_initialized || _initFuture != null || _closeFuture != null) {
       unawaited(
-        close().catchError((Object error) {
+        close().whenComplete(() => compression?.dispose()).catchError((
+          Object error,
+        ) {
           debugPrint('Chat service close failed: ${error.runtimeType}');
         }),
       );
+    } else {
+      compression?.dispose();
     }
     super.dispose();
   }

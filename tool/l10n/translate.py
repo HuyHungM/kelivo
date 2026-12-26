@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import plistlib
 import re
 import shutil
 import subprocess
@@ -26,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ARB = ROOT / 'lib/l10n'
 STATE = Path(__file__).resolve().parent / 'state'
 LANGUAGES = {'ru': 'Russian', 'ko': 'Korean', 'tr': 'Turkish',
-             'zh_Hant': 'Traditional Chinese'}
+             'vi': 'Vietnamese', 'zh_Hant': 'Traditional Chinese'}
 PROMPT_VERSION = 1
 GLOSSARY = {
     'ru': 'assistant=ассистент; provider=провайдер; model=модель; conversation=чат; '
@@ -38,6 +37,10 @@ GLOSSARY = {
     'tr': 'assistant=asistan; provider=sağlayıcı; model=model; conversation=sohbet; '
           'workspace=çalışma alanı; backup=yedek; tool=araç; context=bağlam; '
           'reasoning=akıl yürütme; token=token',
+    'vi': 'assistant=trợ lý; provider=nhà cung cấp; model=mô hình; '
+          'conversation=cuộc trò chuyện; workspace=không gian làm việc; '
+          'backup=bản sao lưu; tool=công cụ; context window=cửa sổ ngữ cảnh; '
+          'reasoning=suy luận; token=token',
     'zh_Hant': 'Use natural Traditional Chinese UI terminology. Keep API, MCP, '
                'WebDAV, TTS, ASR and product names unchanged.',
 }
@@ -53,7 +56,7 @@ Use concise, idiomatic, consistent UI wording. Preserve every condition, negatio
 number, and destructive-action warning. Do not invent functionality.
 Flutter ICU: use {name}, NOT ${name}, and use {count}, NOT # inside plurals.
 Keep all plural arguments and the other branch. Russian needs one/few/many/other;
-Korean can use other. In Flutter =1 and one share a branch, as do =0/zero and
+Korean and Vietnamese can use other. In Flutter =1 and one share a branch, as do =0/zero and
 =2/two: NEVER include both aliases in one plural. Translate an English =1 branch
 into Russian one with the numeric variable, not a hardcoded 1 (21 must stay 21).
 Keep meaningful zero/no-items text. Preserve select selectors. Avoid ICU apostrophe
@@ -148,7 +151,7 @@ def validate(en, translated, locale=None):
         raise RuntimeError('Flutter message validation failed: ' + result.stderr[-1500:])
     errors = loads(result.stdout)
     for key, value in translated.items():
-        if locale in ('ru', 'ko', 'tr'):
+        if locale in ('ru', 'ko', 'tr', 'vi'):
             unexpected = set(re.findall(r'[\u3400-\u9fff]', value)) - set(
                 re.findall(r'[\u3400-\u9fff]', en[key]))
             if unexpected:
@@ -230,35 +233,15 @@ def require_values(result, requested):
             raise ValueError(f'{key}: expected a non-empty string')
 
 
-def read_strings(path):
-    return unique_object([(loads(key), loads(value)) for key, value in re.findall(
-        r'("(?:\\.|[^"\\])*")\s*=\s*("(?:\\.|[^"\\])*")\s*;', path.read_text(encoding='utf-8'))])
-
-
 def native_messages():
-    """Read the shipping English/Chinese platform resources as the sources."""
-    result = []
-    plist = plistlib.loads((ROOT/'ios/Runner/Info.plist').read_bytes())
-    for key, text in plist.items():
-        if not key.endswith('UsageDescription'):
-            continue
-        pieces = re.split(r'\s*/\s+(?=[A-Z])', text, maxsplit=1)
-        zh, en = pieces if len(pieces) == 2 else ('', text)
-        result.append({'key': 'ios.'+key, 'en': en, 'zh': zh,
-                       'description': f'iOS system permission prompt {key}; preserve the purpose, user choice, and data-disclosure details.'})
-    en = read_strings(ROOT/'ios/ShareExtension/en.lproj/Localizable.strings')
-    zh = read_strings(ROOT/'ios/ShareExtension/zh-Hans.lproj/Localizable.strings')
-    for key, text in en.items():
-        result.append({'key': 'share.'+key, 'en': text, 'zh': zh.get(key, ''),
-                       'description': f'iOS share extension {key}: status, button, or error while saving content as a draft for Kelivo; saving does not send the draft.'})
+    """Read the shipping English/Chinese Android resources as the sources."""
     def android(folder):
         return {item.attrib['name']: item.text for item in ET.parse(
             ROOT/f'android/app/src/main/res/{folder}/phone_control.xml').getroot()}
     en, zh = android('values'), android('values-zh-rCN')
-    for key, text in en.items():
-        result.append({'key': 'android.'+key, 'en': text, 'zh': zh[key],
-                       'description': 'Android Accessibility settings: phone-control service name or explanation. Preserve screen-reading capabilities, data sent to the selected model provider, and how to disable it.'})
-    return result
+    return [{'key': 'android.'+key, 'en': text, 'zh': zh[key],
+             'description': 'Android Accessibility settings: phone-control service name or explanation. Preserve screen-reading capabilities, data sent to the selected model provider, and how to disable it.'}
+            for key, text in en.items()]
 
 
 def sync_shortcut_title(locale, title, check):
@@ -276,18 +259,6 @@ def sync_shortcut_title(locale, title, check):
         android_path.parent.mkdir(parents=True, exist_ok=True)
         android_path.write_text(content, encoding='utf-8')
 
-    folder = {'zh_Hans': 'zh-Hans', 'zh_Hant': 'zh-Hant'}.get(locale, locale)
-    path = ROOT/f'ios/Runner/{folder}.lproj/InfoPlist.strings'
-    key = 'Safe Launch'  # Static shortcut title in Runner/Info.plist.
-    existing = path.read_text(encoding='utf-8') if path.exists() else ''
-    if path.exists() and read_strings(path).get(key) == title:
-        return
-    if check:
-        raise RuntimeError(f'{locale}: iOS shortcut title is stale; run sync')
-    existing = re.sub(r'^"Safe Launch" = .*?;\n?', '', existing, flags=re.MULTILINE)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(existing + f'"{key}" = {json.dumps(title, ensure_ascii=False)};\n', encoding='utf-8')
-
 
 def native_sync(locale, client, interval, check=False):
     if locale == 'zh_Hant':
@@ -297,17 +268,11 @@ def native_sync(locale, client, interval, check=False):
                            ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     state_path = STATE/f'native_{locale}.json'
     state = read(state_path)
-    paths = [ROOT/f'ios/Runner/{locale}.lproj/InfoPlist.strings',
-             ROOT/f'ios/ShareExtension/{locale}.lproj/Localizable.strings',
-             ROOT/f'android/app/src/main/res/values-{locale}/phone_control.xml']
-    if state.get('source') == digest and all(path.exists() for path in paths):
+    path = ROOT/f'android/app/src/main/res/values-{locale}/phone_control.xml'
+    if state.get('source') == digest and path.exists():
         if check:
-            actual = {}
-            for prefix, path in zip(['ios.', 'share.'], paths):
-                actual.update({prefix+key: value for key, value in read_strings(path).items()})
-            actual.pop('ios.Safe Launch', None)  # Checked against the app translation separately.
-            actual.update({'android.'+item.attrib['name']: (item.text or '').replace("\\'", "'").replace('\\"', '"')
-                           for item in ET.parse(paths[2]).getroot()})
+            actual = {'android.'+item.attrib['name']: (item.text or '').replace("\\'", "'").replace('\\"', '"')
+                      for item in ET.parse(path).getroot()}
             require_values(actual, [item['key'] for item in items])
             errors = validate({item['key']: item['en'] for item in items}, actual, locale)
             if errors:
@@ -322,20 +287,14 @@ def native_sync(locale, client, interval, check=False):
     errors = validate({item['key']: item['en'] for item in items}, result, locale)
     if errors:
         raise RuntimeError(f'{locale}: invalid native translations: {errors}')
-    for prefix, path in zip(['ios.', 'share.'], paths):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        lines = [json.dumps(key.removeprefix(prefix), ensure_ascii=False)+' = '+
-                 json.dumps(value, ensure_ascii=False)+';'
-                 for key, value in result.items() if key.startswith(prefix)]
-        path.write_text('\n'.join(lines)+'\n', encoding='utf-8')
     resources = ET.Element('resources')
     for key, value in result.items():
         if key.startswith('android.'):
             item = ET.SubElement(resources, 'string', name=key.removeprefix('android.'))
             item.text = value.replace("'", "\\'").replace('"', '\\"')
     ET.indent(resources, space='    ')
-    paths[2].parent.mkdir(parents=True, exist_ok=True)
-    ET.ElementTree(resources).write(paths[2], encoding='utf-8', xml_declaration=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ET.ElementTree(resources).write(path, encoding='utf-8', xml_declaration=True)
     write(state_path, {'source': digest})
     print(f'{locale}: native resources translated; tokens={client.tokens}', flush=True)
     return client

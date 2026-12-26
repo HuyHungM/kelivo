@@ -1282,4 +1282,177 @@ void main() {
     expect(second.usage!.completionTokens, 20);
     expect(second.usage!.totalTokens, 120);
   });
+
+  test('restores complete fragmented aliases with interleaved indexes', () {
+    final decoder = ChatCompletionsStreamDecoder(
+      sourceId: 'round-0',
+      toolAliases: const {
+        'run_command': 'run_terminal_cmd',
+        'read_client': 'read',
+      },
+    );
+    final pending = decoder.accept(
+      _event(
+        _choice(
+          delta: <String, dynamic>{
+            'content': 'working',
+            'tool_calls': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'index': 0,
+                'extra_content': <String, dynamic>{'signature': 'sig'},
+                'function': <String, dynamic>{
+                  'name': 'run_',
+                  'arguments': '{"command":"',
+                },
+              },
+              <String, dynamic>{
+                'index': 1,
+                'id': 'call_read',
+                'function': <String, dynamic>{
+                  'name': 'read_',
+                  'arguments': '{"path":"',
+                },
+              },
+            ],
+          },
+        ),
+      ),
+    );
+
+    expect(pending.chunks.whereType<TextDelta>().single.text, 'working');
+    expect(pending.chunks.whereType<ToolCallStart>(), isEmpty);
+    expect(pending.chunks.whereType<ToolCallDelta>(), isEmpty);
+    expect(decoder.toolCalls[0]!['name'], isEmpty);
+    expect(decoder.toolCalls[1]!['name'], isEmpty);
+
+    final completed = decoder.accept(
+      _event(
+        _choice(
+          delta: <String, dynamic>{
+            'tool_calls': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'index': 0,
+                'id': 'call_terminal',
+                'function': <String, dynamic>{
+                  'name': 'command',
+                  'arguments': 'pwd"}',
+                },
+              },
+              <String, dynamic>{
+                'index': 1,
+                'function': <String, dynamic>{
+                  'name': 'client',
+                  'arguments': 'a.txt"}',
+                },
+              },
+            ],
+          },
+          finishReason: 'tool_calls',
+        ),
+      ),
+    );
+
+    expect(completed.chunks.whereType<ToolCallStart>().map((c) => c.toolName), [
+      'run_terminal_cmd',
+      'read',
+    ]);
+    expect(completed.chunks.whereType<ToolCallStart>(), hasLength(2));
+    expect(completed.chunks.whereType<ToolCallEnd>(), hasLength(2));
+    expect(
+      completed.chunks.whereType<ToolCallDelta>().map(
+        (chunk) => chunk.inputDelta,
+      ),
+      ['{"command":"pwd"}', '{"path":"a.txt"}'],
+    );
+    expect(decoder.toolCalls[0], <String, dynamic>{
+      'id': 'call_terminal',
+      'series_id': 'round-0:tool-1',
+      'name': 'run_terminal_cmd',
+      'args': '{"command":"pwd"}',
+      'extra_content': <String, dynamic>{'signature': 'sig'},
+    });
+    expect(decoder.toolCalls[1], <String, dynamic>{
+      'id': 'call_read',
+      'series_id': 'call_read',
+      'name': 'read',
+      'args': '{"path":"a.txt"}',
+    });
+    expect(
+      completed.chunks
+          .whereType<ToolCallStart>()
+          .first
+          .metadata?['google']['extra_content'],
+      <String, dynamic>{'signature': 'sig'},
+    );
+    expect(decoder.onClosed(), isEmpty);
+  });
+
+  for (final closeByDone in <bool>[true, false]) {
+    test('restores split aliases at ${closeByDone ? '[DONE]' : 'EOF'}', () {
+      final decoder = ChatCompletionsStreamDecoder(
+        toolAliases: const {'run_command': 'run_terminal_cmd'},
+      );
+      final chunks = <StreamChunk>[];
+      chunks.addAll(
+        decoder
+            .accept(
+              _event(
+                _choice(
+                  delta: <String, dynamic>{
+                    'content': 'still streaming',
+                    'tool_calls': <Map<String, dynamic>>[
+                      <String, dynamic>{
+                        'index': 0,
+                        'id': 'call_late',
+                        'function': <String, dynamic>{
+                          'name': 'run_',
+                          'arguments': '{',
+                        },
+                      },
+                    ],
+                  },
+                ),
+              ),
+            )
+            .chunks,
+      );
+      expect(chunks.whereType<TextDelta>(), hasLength(1));
+      expect(chunks.whereType<ToolCallStart>(), isEmpty);
+      chunks.addAll(
+        decoder
+            .accept(
+              _event(
+                _choice(
+                  delta: <String, dynamic>{
+                    'tool_calls': <Map<String, dynamic>>[
+                      <String, dynamic>{
+                        'index': 0,
+                        'function': <String, dynamic>{
+                          'name': 'command',
+                          'arguments': '}',
+                        },
+                      },
+                    ],
+                  },
+                ),
+              ),
+            )
+            .chunks,
+      );
+      chunks.addAll(
+        closeByDone
+            ? decoder.accept(const SseEvent(data: '[DONE]')).chunks
+            : decoder.onClosed(),
+      );
+
+      expect(
+        chunks.whereType<ToolCallStart>().single.toolName,
+        'run_terminal_cmd',
+      );
+      expect(chunks.whereType<ToolCallEnd>(), hasLength(1));
+      expect(decoder.toolCalls[0]!['name'], 'run_terminal_cmd');
+      expect(decoder.toolCalls[0]!['id'], 'call_late');
+      expect(decoder.onClosed(), isEmpty);
+    });
+  }
 }

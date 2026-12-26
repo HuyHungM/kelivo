@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'form_sheet.dart';
 import 'ios_form_text_field.dart';
-import 'ios_text_button.dart';
-import '../../desktop/widgets/desktop_form_dialog.dart';
-import '../../theme/app_font_weights.dart';
 
 /// Owns the controller until the dialog's closing animation is finished.
 class TextInputDialog extends StatefulWidget {
@@ -47,69 +45,36 @@ class _TextInputDialogState extends State<TextInputDialog> {
   @override
   Widget build(BuildContext context) {
     final valid = widget.valid(controller.text.trim());
-    return AnimatedPadding(
-      duration: const Duration(milliseconds: 150),
-      curve: Curves.easeOutCubic,
-      padding: MediaQuery.viewInsetsOf(context) + const EdgeInsets.all(24),
-      child: DesktopFormDialog(
-        constraints: const BoxConstraints(maxWidth: 360),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                widget.title,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: AppFontWeights.emphasis,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: IosFormTextField(
-                  label: '',
-                  controller: controller,
-                  hintText: widget.hint,
-                  autofocus: true,
-                  keyboardType: widget.keyboardType,
-                  inlineLabel: false,
-                  outerPadding: EdgeInsets.zero,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _submit(),
-                ),
-              ),
-              if (!valid &&
-                  controller.text.isNotEmpty &&
-                  widget.invalidMessage != null)
-                Text(
-                  widget.invalidMessage!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              const SizedBox(height: 8),
-              OverflowBar(
-                alignment: MainAxisAlignment.end,
-                overflowAlignment: OverflowBarAlignment.end,
-                spacing: 8,
-                children: [
-                  IosTextButton(
-                    label:
-                        widget.cancelLabel ??
-                        MaterialLocalizations.of(context).cancelButtonLabel,
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                  IosTextButton(
-                    label: widget.submitLabel,
-                    onPressed: valid ? _submit : null,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+    return FormSheet(
+      title: widget.title,
+      actions: FormSheetActions(
+        cancelLabel:
+            widget.cancelLabel ??
+            MaterialLocalizations.of(context).cancelButtonLabel,
+        confirmLabel: widget.submitLabel,
+        onCancel: () => Navigator.of(context).pop(),
+        onConfirm: valid ? _submit : null,
       ),
+      children: [
+        IosFormTextField(
+          label: '',
+          controller: controller,
+          hintText: widget.hint,
+          autofocus: true,
+          keyboardType: widget.keyboardType,
+          inlineLabel: false,
+          outerPadding: EdgeInsets.zero,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) => _submit(),
+        ),
+        if (!valid &&
+            controller.text.isNotEmpty &&
+            widget.invalidMessage != null)
+          Text(
+            widget.invalidMessage!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+      ],
     );
   }
 }

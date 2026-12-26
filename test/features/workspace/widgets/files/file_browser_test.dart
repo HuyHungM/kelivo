@@ -225,6 +225,51 @@ void main() {
     }
   });
 
+  testWidgets('browses an internal directory link but hides a nested escape', (
+    tester,
+  ) async {
+    final root = Directory(p.join(tempDir.path, 'root'))..createSync();
+    final docs = Directory(p.join(root.path, 'docs'))..createSync();
+    final outside = Directory(p.join(tempDir.path, 'outside'))..createSync();
+    File(p.join(docs.path, 'note.txt')).createSync();
+    Link(p.join(root.path, 'alias')).createSync(docs.path);
+    Link(p.join(docs.path, 'escape')).createSync(outside.path);
+
+    await pumpHarness(tester, child: _browser(root));
+    await _reload(tester);
+    await tester.tap(find.byKey(FileBrowser.itemKey('alias')));
+    await _reload(tester);
+    expect(find.byKey(FileBrowser.itemKey('note.txt')), findsOneWidget);
+    expect(find.byKey(FileBrowser.itemKey('escape')), findsNothing);
+  });
+
+  testWidgets(
+    'initial path through an outside-root symlink stays at the root',
+    (tester) async {
+      final root = Directory(p.join(tempDir.path, 'root'))..createSync();
+      final outside = Directory(p.join(tempDir.path, 'outside'))..createSync();
+      File(p.join(outside.path, 'private.txt')).writeAsStringSync('secret');
+      Link(p.join(root.path, 'escape')).createSync(outside.path);
+      final key = GlobalKey<FileBrowserState>();
+
+      await pumpHarness(
+        tester,
+        child: FileBrowser(
+          key: key,
+          root: root,
+          rootLabel: 'Root',
+          initialRelativePath: 'escape',
+          modelPathOf: (host) => host,
+        ),
+      );
+      await _reload(tester);
+
+      expect(key.currentState!.currentRelPath, isEmpty);
+      expect(find.byKey(FileBrowser.itemKey('escape')), findsNothing);
+      expect(find.byKey(FileBrowser.itemKey('private.txt')), findsNothing);
+    },
+  );
+
   testWidgets('file changes coalesce while a directory read is in flight', (
     tester,
   ) async {
@@ -386,7 +431,6 @@ void main() {
     variant: TargetPlatformVariant({
       TargetPlatform.iOS,
       TargetPlatform.android,
-      TargetPlatform.macOS,
     }),
   );
 
@@ -637,6 +681,7 @@ void main() {
     );
     await tester.tap(find.text('open-picker'));
     await tester.pump();
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
     final browser = find.byType(FileBrowser);
@@ -647,16 +692,14 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byKey(FileBrowser.itemKey('src')));
-    await tester.pump();
+    await _tapVisible(tester, find.byKey(FileBrowser.itemKey('src')));
     await waitForFileBrowserOperation(
       tester,
       tester.state<FileBrowserState>(find.byType(FileBrowser)).refreshEntries(),
     );
     await tester.pump();
 
-    await tester.tap(find.byKey(FileBrowser.pickDirectoryKey));
-    await tester.pump();
+    await _tapVisible(tester, find.byKey(FileBrowser.pickDirectoryKey));
     expect(picked, 'src');
   });
 
@@ -830,14 +873,14 @@ void main() {
     expect(find.byKey(FileBrowser.itemMoreKey('docs')), findsOneWidget);
   });
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     testWidgets(
-      'image rows use thumbnails in ${desktop ? 'desktop' : 'mobile'} lists',
+      'image rows use thumbnails in ${wide ? 'wide mobile' : 'phone'} lists',
       (tester) async {
         File(p.join(tempDir.path, 'photo.PNG')).createSync();
         File(p.join(tempDir.path, 'notes.txt')).writeAsStringSync('notes');
         Directory(p.join(tempDir.path, 'folder.png')).createSync();
-        tester.view.physicalSize = desktop
+        tester.view.physicalSize = wide
             ? const Size(1400, 900)
             : const Size(390, 844);
         tester.view.devicePixelRatio = 1;
@@ -860,7 +903,7 @@ void main() {
                 find.byType(WorkspaceFileThumbnail),
               )
               .size,
-          desktop ? 24 : 32,
+          32,
         );
         expect(find.byKey(FileBrowser.itemKey('notes.txt')), findsOneWidget);
         expect(find.byKey(FileBrowser.itemKey('folder.png')), findsOneWidget);

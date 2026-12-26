@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -40,7 +41,19 @@ void main() {
     messenger.setMockStreamHandler(eventChannel, null);
   });
 
-  test('probe parses result including optional uid', () async {
+  test('only Android enables the native Workspace channel', () {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    for (final platform in TargetPlatform.values) {
+      debugDefaultTargetPlatformOverride = platform;
+      expect(
+        WorkspaceChannel.isSupportedPlatform,
+        platform == TargetPlatform.android,
+        reason: platform.name,
+      );
+    }
+  });
+
+  test('probe parses Android ABI and PRoot library paths', () async {
     messenger.setMockMethodCallHandler(methodChannel, (call) async {
       expect(call.method, 'probe');
       return <String, Object?>{
@@ -50,7 +63,6 @@ void main() {
         'loaderPath': '/lib/loader.so',
         'nativeLibDir': '/lib',
         'reason': null,
-        'uid': 10123,
       };
     });
 
@@ -60,7 +72,6 @@ void main() {
     expect(result.prootPath, '/lib/libproot.so');
     expect(result.loaderPath, '/lib/loader.so');
     expect(result.nativeLibDir, '/lib');
-    expect(result.uid, 10123);
     expect(result.reason, isNull);
   });
 
@@ -79,6 +90,8 @@ void main() {
       final args = Map<String, Object?>.from(call.arguments as Map);
       expect(args['runId'], 'run-a');
       expect(args['command'], 'uname');
+      expect(args['rootfsDir'], '/env/rootfs');
+      expect(args['tmpDir'], '/env/tmp');
       eventSink?.success(<String, Object?>{
         'type': 'stdout',
         'runId': 'run-a',
@@ -195,43 +208,6 @@ void main() {
     expect(await channel.sha256File('/data/a'), 'abcDEF');
   });
 
-  test('probe parses iOS fields', () async {
-    messenger.setMockMethodCallHandler(methodChannel, (call) async {
-      return <String, Object?>{
-        'supported': true,
-        'engine': 'ish',
-        'installed': true,
-        'booted': false,
-        'needsRestart': true,
-        'rootfsVersion': '1',
-        'bundledVersion': '2',
-        'reason': 'restart',
-      };
-    });
-    final result = await channel.probe();
-    expect(result.supported, isTrue);
-    expect(result.engine, 'ish');
-    expect(result.installed, isTrue);
-    expect(result.booted, isFalse);
-    expect(result.needsRestart, isTrue);
-    expect(result.rootfsVersion, '1');
-    expect(result.bundledVersion, '2');
-    expect(result.reason, 'restart');
-  });
-
-  test('exec omits null rootfsDir and tmpDir', () async {
-    Map<String, Object?>? args;
-    messenger.setMockMethodCallHandler(methodChannel, (call) async {
-      args = Map<String, Object?>.from(call.arguments as Map);
-      return <String, Object?>{'started': true};
-    });
-    await channel.exec(const ExecArgs(runId: 'ios', cwd: '/', command: 'true'));
-    expect(args!.containsKey('rootfsDir'), isFalse);
-    expect(args!.containsKey('tmpDir'), isFalse);
-    expect(args!['runId'], 'ios');
-    expect(args!['command'], 'true');
-  });
-
   test('patchRootfs sends aptMirrorBaseUrl only', () async {
     Map<String, Object?>? args;
     messenger.setMockMethodCallHandler(methodChannel, (call) async {
@@ -262,14 +238,22 @@ void main() {
       return null;
     });
     expect(
-      await channel.ptyOpen(sessionId: 's1', cwd: '/', cols: 80, rows: 24),
+      await channel.ptyOpen(
+        sessionId: 's1',
+        rootfsDir: '/env/rootfs',
+        tmpDir: '/env/tmp',
+        cwd: '/',
+        cols: 80,
+        rows: 24,
+      ),
       9,
     );
     await channel.ptyWrite(sessionId: 's1', data: Uint8List.fromList(<int>[1]));
     await channel.ptyResize(sessionId: 's1', cols: 81, rows: 25);
     await channel.ptyClose('s1');
     expect(seen['ptyOpen']!['sessionId'], 's1');
-    expect(seen['ptyOpen']!.containsKey('rootfsDir'), isFalse);
+    expect(seen['ptyOpen']!['rootfsDir'], '/env/rootfs');
+    expect(seen['ptyOpen']!['tmpDir'], '/env/tmp');
     expect(seen['ptyWrite']!['data'], Uint8List.fromList(<int>[1]));
     expect(seen['ptyResize']!['cols'], 81);
     expect(seen['ptyClose']!['sessionId'], 's1');

@@ -1,3 +1,4 @@
+import 'package:Kelivo/shared/widgets/select_option.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
@@ -16,12 +17,12 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_form_text_field.dart';
 import 'compression_controls.dart';
 import 'context_dialog.dart';
-import '../../../desktop/widgets/desktop_select_dropdown.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/ios_text_button.dart';
 import '../../../shared/widgets/section_card.dart';
+import '../../../shared/utils/save_file_picker.dart';
 import '../../../theme/app_font_weights.dart';
 import '../../../theme/app_semantic_colors.dart';
 
@@ -126,8 +127,8 @@ class _CompressionTemplateLibraryState
     if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
     var replacement = 'general';
-    final confirmed = await showDialog<bool>(
-      context: context,
+    final confirmed = await showCompressionSheetOrDialog<bool>(
+      context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) => ContextDialog(
           child: Column(
@@ -145,15 +146,14 @@ class _CompressionTemplateLibraryState
               CompressionSectionTitle(
                 title: l10n.compressionReplacementTemplate,
               ),
-              DesktopSelectDropdown<String>(
+              CompressionSelectRow<String>(
+                label: l10n.compressionReplacementTemplate,
                 value: replacement,
-                minHeight: 44,
-                semanticLabel: l10n.compressionReplacementTemplate,
                 options: [
                   for (final item in _templates.where(
                     (t) => t.id != template.id,
                   ))
-                    DesktopSelectOption(
+                    SelectOption(
                       value: item.id,
                       label: compressionTemplateName(l10n, item),
                     ),
@@ -218,27 +218,19 @@ class _CompressionTemplateLibraryState
 
   Future<void> _export(String json) async {
     try {
-      final path = await FilePicker.platform.saveFile(
+      await saveBytesWithPicker(
+        bytes: utf8.encode(json),
         fileName: 'kelivo-compression.json',
-        type: FileType.custom,
-        allowedExtensions: ['json'],
-        bytes: Uint8List.fromList(utf8.encode(json)),
       );
-      if (path != null &&
-          (Platform.isMacOS || Platform.isLinux || Platform.isWindows)) {
-        await File(path).writeAsString(json);
-      }
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     }
   }
 
-  void _templateMenu(BuildContext anchorContext, CompressionTemplate template) {
+  void _templateMenu(CompressionTemplate template) {
     final l10n = AppLocalizations.of(context)!;
-    final box = anchorContext.findRenderObject()! as RenderBox;
-    showAdaptiveActionMenu(
+    showMobileActionSheet(
       context,
-      anchor: box.localToGlobal(Offset(box.size.width, box.size.height)),
       title: compressionTemplateName(l10n, template),
       items: [
         ActionSheetItem(
@@ -405,7 +397,7 @@ class _CompressionTemplateLibraryState
                 minSize: 40,
                 size: 18,
                 tooltip: l10n.compressionMore,
-                onTap: () => _templateMenu(anchorContext, template),
+                onTap: () => _templateMenu(template),
               ),
             ),
           ],
@@ -654,42 +646,31 @@ class _TemplateEditorState extends State<_TemplateEditor> {
                   inlineLabel: false,
                   onChanged: (_) => setState(() {}),
                 ),
-                CompressionSettingRow(
+                CompressionSelectRow<String>(
                   label: l10n.compressionLanguage,
-                  trailing: DesktopSelectDropdown<String>(
-                    value: _customLanguage ? 'custom' : _language.text,
-                    minHeight: 40,
-                    maxLabelWidth: 170,
-                    semanticLabel: l10n.compressionLanguage,
-                    options: [
-                      DesktopSelectOption(
-                        value: 'conversation',
-                        label: l10n.compressionLanguageConversation,
+                  value: _customLanguage ? 'custom' : _language.text,
+                  options: [
+                    SelectOption(
+                      value: 'conversation',
+                      label: l10n.compressionLanguageConversation,
+                    ),
+                    if (_language.text == 'legacy')
+                      SelectOption(
+                        value: 'legacy',
+                        label: l10n.compressionLanguageLegacy,
                       ),
-                      if (_language.text == 'legacy')
-                        DesktopSelectOption(
-                          value: 'legacy',
-                          label: l10n.compressionLanguageLegacy,
-                        ),
-                      const DesktopSelectOption(value: 'en', label: 'English'),
-                      const DesktopSelectOption(
-                        value: 'zh-Hans',
-                        label: '简体中文',
-                      ),
-                      const DesktopSelectOption(
-                        value: 'zh-Hant',
-                        label: '繁體中文',
-                      ),
-                      DesktopSelectOption(
-                        value: 'custom',
-                        label: l10n.compressionCustomLanguage,
-                      ),
-                    ],
-                    onSelected: (value) => setState(() {
-                      _customLanguage = value == 'custom';
-                      _language.text = _customLanguage ? '' : value;
-                    }),
-                  ),
+                    const SelectOption(value: 'en', label: 'English'),
+                    const SelectOption(value: 'zh-Hans', label: '简体中文'),
+                    const SelectOption(value: 'zh-Hant', label: '繁體中文'),
+                    SelectOption(
+                      value: 'custom',
+                      label: l10n.compressionCustomLanguage,
+                    ),
+                  ],
+                  onSelected: (value) => setState(() {
+                    _customLanguage = value == 'custom';
+                    _language.text = _customLanguage ? '' : value;
+                  }),
                 ),
                 if (_customLanguage)
                   IosFormTextField(

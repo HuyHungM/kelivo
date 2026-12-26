@@ -98,7 +98,7 @@ Future<void> _tap(
 }
 
 void main() {
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets('inline memory navigation keeps the copy scope unchanged', (
       tester,
     ) async {
@@ -218,13 +218,7 @@ void main() {
     expect(loads, 1);
   });
 
-  for (final platform in [
-    TargetPlatform.android,
-    TargetPlatform.iOS,
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-    TargetPlatform.linux,
-  ]) {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     testWidgets(
       '$platform uses the shared chooser and preserves the default copy scope',
       (tester) async {
@@ -236,14 +230,8 @@ void main() {
             return 'copy';
           },
         );
-        final mobile =
-            platform == TargetPlatform.android ||
-            platform == TargetPlatform.iOS;
-        expect(
-          find.byType(BottomSheet),
-          mobile ? findsOneWidget : findsNothing,
-        );
-        expect(find.byType(Dialog), mobile ? findsNothing : findsOneWidget);
+        expect(find.byType(BottomSheet), findsOneWidget);
+        expect(find.byType(Dialog), findsNothing);
         final configuration = tester.widget<IosCheckbox>(
           find.byKey(const ValueKey('assistant-copy-config')),
         );

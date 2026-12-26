@@ -267,17 +267,6 @@ void main() {
     }
   }
 
-  /// Runs [body] with the platform overridden to macOS so the desktop
-  /// (prepare/commit, no fade) switching pipeline is exercised.
-  Future<void> runAsDesktop(Future<void> Function() body) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    try {
-      await body();
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  }
-
   Future<HomePageController> pumpHarness(
     WidgetTester tester,
     _ControlledChatService service, {
@@ -864,7 +853,7 @@ void main() {
     }, platform: TargetPlatform.iOS);
   });
 
-  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+  for (final platform in [TargetPlatform.android]) {
     for (final temporary in [false, true]) {
       testWidgets(
         '$platform new conversation (temporary=$temporary) preserves ongoing reasoning',
@@ -945,7 +934,7 @@ void main() {
     testWidgets(
       'new chat releases completed reasoning (temporary=$temporary)',
       (tester) async {
-        await runAsDesktop(() async {
+        await runAsMobile(() async {
           final service = _ControlledChatService({
             'empty': [],
             for (var i = 0; i < 5; i++)
@@ -982,7 +971,7 @@ void main() {
     testWidgets('browser task leaves an existing message edit untouched', (
       tester,
     ) async {
-      await runAsDesktop(() async {
+      await runAsMobile(() async {
         final message = _message('conv-a', 0);
         final service = _ControlledChatService({
           'conv-a': [message],
@@ -1009,7 +998,7 @@ void main() {
     testWidgets(
       'browser task stays with its owner when a chat switch wins the draft await',
       (tester) async {
-        await runAsDesktop(() async {
+        await runAsMobile(() async {
           final service = _ControlledChatService({
             'conv-a': [_message('conv-a', 0)],
             'conv-b': [_message('conv-b', 0)],
@@ -1049,7 +1038,7 @@ void main() {
     testWidgets(
       'browser entry appends a draft without sending or replacing existing text',
       (tester) async {
-        await runAsDesktop(() async {
+        await runAsMobile(() async {
           final service = _ControlledChatService({
             'conv-a': [_message('conv-a', 0)],
           });
@@ -1107,9 +1096,9 @@ void main() {
       },
     );
     testWidgets(
-      'desktop task history opens the saved conversation through the bus',
+      'Android task history opens the saved conversation through the bus',
       (tester) async {
-        await runAsDesktop(() async {
+        await runAsMobile(() async {
           final service = _ControlledChatService({
             'conv-a': [_message('conv-a', 0)],
             'conv-b': [_message('conv-b', 0)],
@@ -1209,6 +1198,7 @@ void main() {
           controller.debugSetChatInitialized();
 
           controller.onDidPushNext();
+          controller.onHomeVisibilityChanged(false);
           controller.debugHandleNotificationConversationTap('conv-b');
           await tester.pump();
 
@@ -1216,6 +1206,9 @@ void main() {
           expect(service.pageRequests, hasLength(1));
 
           controller.onDidPopNext();
+          // The route observer runs before Home's next ticker update.
+          expect(service.pageRequests, hasLength(1));
+          controller.onHomeVisibilityChanged(true);
           for (var i = 0; i < 40 && service.pageRequests.length < 2; i++) {
             await tester.pump(const Duration(milliseconds: 10));
           }
@@ -1273,7 +1266,7 @@ void main() {
       });
     });
 
-    for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    for (final platform in [TargetPlatform.android]) {
       testWidgets('$platform opens the target while the old reply is saving', (
         tester,
       ) async {
@@ -1304,6 +1297,245 @@ void main() {
           debugDefaultTargetPlatformOverride = null;
         }
       });
+    }
+
+    testWidgets('same-chat notification reveal yields to a newer selection', (
+      tester,
+    ) async {
+      await runAsMobile(() async {
+        final service = _ControlledChatService({
+          'conv-a': [_message('conv-a', 0)],
+          'conv-b': [_message('conv-b', 0)],
+        });
+        final controller = await pumpHarness(tester, service);
+        await switchAndSettle(tester, controller, service, 'conv-a');
+        controller.debugSetChatInitialized();
+        controller.onHomeVisibilityChanged(false);
+        var revealed = false;
+        controller.onRevealConversation = () {
+          revealed = true;
+          controller.onHomeVisibilityChanged(true);
+        };
+        addTearDown(() {
+          NotificationService.takePendingMessageId('conv-a');
+          NotificationService.takePendingComposerText('conv-a');
+        });
+        NotificationService.openConversation(
+          'conv-a',
+          messageId: 'conv-a-message-0',
+          composerText: 'for A',
+        );
+        await tester.idle();
+        expect(revealed, isTrue);
+        final switchB = controller.switchConversationAnimated('conv-b');
+        expect(service.pageRequests.last.conversationId, 'conv-b');
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(controller.currentConversation?.id, 'conv-a');
+        service.completePage(
+          service.pageRequests.last,
+          service.messagesOf('conv-b'),
+          startIndex: 0,
+        );
+        await pumpUntilDone(tester, [switchB]);
+        expect(controller.currentConversation?.id, 'conv-b');
+        expect(controller.messages.single.conversationId, 'conv-b');
+        expect(controller.convoFadeController.value, 1);
+        expect(controller.inputController.text, isEmpty);
+        expect(
+          NotificationService.takePendingMessageId('conv-a'),
+          'conv-a-message-0',
+        );
+        expect(NotificationService.takePendingComposerText('conv-a'), 'for A');
+        expect(tester.takeException(), isNull);
+      });
+    });
+
+    for (final interruption in ['none', 'route', 'Safe Launch']) {
+      testWidgets(
+        'same-chat notification supersedes an older fetch: $interruption',
+        (tester) async {
+          await runAsMobile(() async {
+            final service = _ControlledChatService({
+              'conv-a': [_message('conv-a', 0)],
+              'conv-b': [_message('conv-b', 0)],
+            });
+            final controller = await pumpHarness(tester, service);
+            await switchAndSettle(tester, controller, service, 'conv-a');
+            controller.debugSetChatInitialized();
+            final switchB = controller.switchConversationAnimated('conv-b');
+            final request = service.pageRequests.last;
+            expect(request.conversationId, 'conv-b');
+            await tester.pumpAndSettle();
+            expect(controller.convoFadeController.value, 0);
+            controller.onHomeVisibilityChanged(false);
+            var revealed = false;
+            controller.onRevealConversation = () {
+              revealed = true;
+              controller.onHomeVisibilityChanged(true);
+            };
+            final cancelled = interruption != 'none';
+            addTearDown(() {
+              NotificationService.takePendingMessageId('conv-a');
+              NotificationService.takePendingComposerText('conv-a');
+            });
+            NotificationService.openConversation(
+              'conv-a',
+              messageId: cancelled ? 'conv-a-message-0' : null,
+              composerText: cancelled ? 'for A' : null,
+            );
+            await tester.idle();
+            expect(revealed, isTrue);
+            if (interruption == 'route') controller.onDidPushNext();
+            if (interruption == 'Safe Launch') {
+              controller.setSafeLaunchMenuOpen(true);
+            }
+            service.completePage(
+              request,
+              service.messagesOf('conv-b'),
+              startIndex: 0,
+            );
+            // Resolve the older fetch before the frame that remounts A's list.
+            await tester.idle();
+            await tester.pumpAndSettle();
+            await switchB;
+            if (interruption == 'route') controller.onDidPopNext();
+            if (interruption == 'Safe Launch') {
+              controller.setSafeLaunchMenuOpen(false);
+            }
+            await tester.pumpAndSettle();
+            expect(controller.currentConversation?.id, 'conv-a');
+            expect(service.setCurrentCalls, isNot(contains('conv-b')));
+            expect(controller.messages.single.conversationId, 'conv-a');
+            expect(controller.convoFadeController.value, 1);
+            if (cancelled) {
+              expect(controller.inputController.text, isEmpty);
+              expect(
+                NotificationService.takePendingMessageId('conv-a'),
+                'conv-a-message-0',
+              );
+              expect(
+                NotificationService.takePendingComposerText('conv-a'),
+                'for A',
+              );
+            }
+            expect(tester.takeException(), isNull);
+          });
+        },
+      );
+    }
+
+    for (final drawerLast in [true, false]) {
+      testWidgets(
+        drawerLast
+            ? 'queued notification yields to a newer drawer selection before remount'
+            : 'queued notification supersedes an older drawer selection before remount',
+        (tester) async {
+          await runAsMobile(() async {
+            final service = _ControlledChatService({
+              'conv-a': [_message('conv-a', 0)],
+              'conv-b': [_message('conv-b', 0)],
+              'conv-c': [_message('conv-c', 0), _message('conv-c', 1)],
+            });
+            final visible = ValueNotifier(true);
+            addTearDown(() {
+              visible.dispose();
+              NotificationService.takePendingMessageId('conv-a');
+              NotificationService.takePendingComposerText('conv-a');
+            });
+            final controller = await pumpHarness(
+              tester,
+              service,
+              timeline: (c) => ValueListenableBuilder<bool>(
+                valueListenable: visible,
+                builder: (_, show, child) => show ? child! : const SizedBox(),
+                child: SuperListView.builder(
+                  controller: c.scrollController,
+                  listController: c.scrollCtrl.messageListController,
+                  itemCount: c.messages.length,
+                  itemBuilder: (_, i) => Text(c.messages[i].content),
+                ),
+              ),
+            );
+            void showChat(bool show) {
+              visible.value = show;
+              controller.onHomeVisibilityChanged(show);
+            }
+
+            await switchAndSettle(tester, controller, service, 'conv-a');
+            controller.debugSetChatInitialized();
+            controller.onRevealConversation = () => showChat(true);
+            NotificationService.openConversation('conv-b');
+            await tester.idle();
+            final b = service.pageRequests.last;
+            expect(b.conversationId, 'conv-b');
+
+            Future<void> queueA() async {
+              NotificationService.openConversation(
+                'conv-a',
+                messageId: 'conv-a-message-0',
+                composerText: 'for A',
+              );
+              await tester.idle();
+            }
+
+            if (drawerLast) await queueA();
+            final switchC = controller.switchConversationAnimated('conv-c');
+            final c = service.pageRequests.last;
+            expect(c.conversationId, 'conv-c');
+            if (!drawerLast) await queueA();
+            await tester.pumpAndSettle();
+            expect(controller.convoFadeController.value, 0);
+            expect(controller.scrollController.hasClients, isTrue);
+            showChat(false); // Creation detaches the list.
+            await tester.pump();
+            expect(controller.scrollController.hasClients, isFalse);
+
+            // B frees the notification queue, then C finishes before remount.
+            service.completePage(
+              b,
+              service.messagesOf('conv-b'),
+              startIndex: 0,
+            );
+            await tester.idle();
+            service.completePage(
+              c,
+              service.messagesOf('conv-c'),
+              startIndex: 0,
+            );
+            await tester.idle();
+            final winner = drawerLast ? 'conv-c' : 'conv-a';
+            expect(controller.currentConversation?.id, winner);
+            await pumpUntilDone(tester, [switchC]);
+            await tester.pumpAndSettle();
+            expect(visible.value, !drawerLast);
+            expect(controller.convoFadeController.value, 1);
+            expect(service.setCurrentCalls, [
+              'conv-a',
+              if (drawerLast) 'conv-c',
+            ]);
+            showChat(true);
+            await tester.pumpAndSettle();
+            expect(controller.currentConversation?.id, winner);
+            expect(
+              controller.messages.map((m) => m.id),
+              service.messagesOf(winner).map((m) => m.id),
+            );
+            for (final message in service.messagesOf(winner)) {
+              expect(find.text(message.content), findsOneWidget);
+            }
+            expect(controller.inputController.text, drawerLast ? '' : 'for A');
+            expect(
+              NotificationService.takePendingMessageId('conv-a'),
+              drawerLast ? 'conv-a-message-0' : null,
+            );
+            expect(
+              NotificationService.takePendingComposerText('conv-a'),
+              drawerLast ? 'for A' : null,
+            );
+            expect(tester.takeException(), isNull);
+          });
+        },
+      );
     }
 
     testWidgets('tap A then B then A during fetch discards B and stays on A', (
@@ -1481,7 +1713,7 @@ void main() {
     });
   });
 
-  group('desktop conversation switch is atomic (macOS path)', () {
+  group('Android conversation switch is atomic', () {
     void enterSelection(HomePageController controller) {
       final messages = controller.messages.toList();
       expect(messages, isNotEmpty);
@@ -1491,7 +1723,7 @@ void main() {
     }
 
     testWidgets('successful switch clears selection', (tester) async {
-      await runAsDesktop(() async {
+      await runAsMobile(() async {
         final service = _ControlledChatService({
           'conv-a': [_message('conv-a', 0), _message('conv-a', 1)],
           'conv-b': [_message('conv-b', 0)],
@@ -1517,7 +1749,7 @@ void main() {
     testWidgets(
       'loadTimelinePage error keeps conversation, messages, and selection',
       (tester) async {
-        await runAsDesktop(() async {
+        await runAsMobile(() async {
           final service = _ControlledChatService({
             'conv-a': [_message('conv-a', 0), _message('conv-a', 1)],
             'conv-b': [_message('conv-b', 0)],
@@ -1541,10 +1773,10 @@ void main() {
           }
           expect(service.pageRequests.length, greaterThan(before));
           service.pageRequests.last.completer.completeError(
-            StateError('desktop_load_failed'),
+            StateError('load_failed'),
           );
-          await expectLater(future, throwsA(isA<StateError>()));
-          await tester.pump();
+          final failure = expectLater(future, throwsA(isA<StateError>()));
+          await pumpUntilDone(tester, [failure]);
 
           expect(controller.currentConversation?.id, 'conv-a');
           expect(service.currentConversationId, 'conv-a');
@@ -1559,7 +1791,7 @@ void main() {
     testWidgets(
       'missing target keeps ChatService and ChatController on prior conversation',
       (tester) async {
-        await runAsDesktop(() async {
+        await runAsMobile(() async {
           final service = _ControlledChatService({
             'conv-a': [_message('conv-a', 0), _message('conv-a', 1)],
           });
@@ -1582,7 +1814,7 @@ void main() {
     );
 
     testWidgets('tap A then B then C: only C commits', (tester) async {
-      await runAsDesktop(() async {
+      await runAsMobile(() async {
         final service = _ControlledChatService({
           'conv-a': [for (var i = 0; i < 3; i++) _message('conv-a', i)],
           'conv-b': [_message('conv-b', 0)],

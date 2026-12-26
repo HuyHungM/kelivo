@@ -1,8 +1,4 @@
-import '../../side_panel/side_panel_test_support.dart';
 import 'package:flutter/services.dart';
-import 'package:Kelivo/core/services/browser/browser_service.dart';
-import 'package:Kelivo/features/side_panel/desktop_side_panel_controller.dart';
-import 'package:Kelivo/features/side_panel/widgets/desktop_side_panel.dart';
 import 'package:Kelivo/core/providers/user_provider.dart';
 import 'package:Kelivo/core/services/subagent/delegation.dart';
 import 'package:Kelivo/core/services/mobile_background.dart';
@@ -32,10 +28,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
+import 'package:Kelivo/core/services/logging/context_logger.dart';
+import 'package:Kelivo/core/services/network/request_logger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:provider/provider.dart';
@@ -498,9 +495,14 @@ class _FakePathProviderPlatform extends PathProviderPlatform {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  AndroidFlutterLocalNotificationsPlugin.registerWith();
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-  // The singleton captures the platform once. A filtered run may otherwise
-  // initialize it inside the Windows history variant before the mobile tests.
+  const backgroundChannel = MethodChannel('app.mobile_background');
+  const notificationChannel = MethodChannel(
+    'dexterous.com/flutter/local_notifications',
+  );
+  final deliveredNotificationPayloads = <String>[];
+  // Capture Android before a filtered run can initialize this in a desktop variant.
   final backgroundCoordinator = MobileBackgroundCoordinator.instance;
 
   late Directory directory;
@@ -640,6 +642,26 @@ void main() {
   }
 
   setUp(() async {
+    deliveredNotificationPayloads.clear();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(backgroundChannel, (call) async {
+      return call.method == 'sync' || call.method == 'getStatus'
+          ? <String, dynamic>{'notificationsAuthorized': false}
+          : null;
+    });
+    messenger.setMockMethodCallHandler(notificationChannel, (call) async {
+      if (call.method == 'initialize') return true;
+      if (call.method == 'pendingNotificationRequests' ||
+          call.method == 'getActiveNotifications') {
+        return <Map<String, Object?>>[];
+      }
+      if (call.method == 'show') {
+        final payload = (call.arguments as Map)['payload'] as String?;
+        if (payload != null) deliveredNotificationPayloads.add(payload);
+      }
+      return null;
+    });
     directory = await Directory.systemTemp.createTemp('kelivo_send_race_');
     previousPathProvider = PathProviderPlatform.instance;
     PathProviderPlatform.instance = _FakePathProviderPlatform(directory.path);
@@ -667,16 +689,17 @@ void main() {
 
   tearDown(() async {
     AppExitFlush.debugReset();
-    try {
-      await server.close(force: true);
-    } catch (_) {}
-    try {
-      await service.close().timeout(const Duration(seconds: 10));
-    } catch (_) {}
-    try {
-      await repository.close().timeout(const Duration(seconds: 10));
-    } catch (_) {}
+    await server.close(force: true);
+    await backgroundCoordinator.flush().timeout(const Duration(seconds: 10));
+    await service.close().timeout(const Duration(seconds: 10));
+    await repository.close().timeout(const Duration(seconds: 10));
+    await RequestLogger.setEnabled(false).timeout(const Duration(seconds: 10));
+    await ContextLogger.setEnabled(false).timeout(const Duration(seconds: 10));
     PathProviderPlatform.instance = previousPathProvider;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(backgroundChannel, null);
+    messenger.setMockMethodCallHandler(notificationChannel, null);
     if (await directory.exists()) await directory.delete(recursive: true);
   });
 
@@ -702,10 +725,14 @@ void main() {
     // there so its loaded/write futures belong to the real-async zone.
     await tester.runAsync(() async {
       sendZone = Zone.current;
+      if (withComposer) await repository.timelineReader.ensureReady();
       final settingsPrefs = createBusinessTestPreferences();
       await settingsPrefs.load();
       settings = SettingsProvider(settingsPrefs);
       await settings.loaded;
+      // UI follow-ups otherwise queue file writes on the widget's fake clock.
+      await RequestLogger.setEnabled(false);
+      await ContextLogger.setEnabled(false);
       await settings.setProviderConfig(
         'SiliconFlow',
         ProviderConfig(
@@ -858,6 +885,19 @@ void main() {
     );
     await waitForWidget(tester, () => done, 'asynchronous operation');
     if (failure != null) throw failure!;
+  }
+
+  // Keep network and database work in the real zone while mobile switches
+  // wait for animation frames and the new conversation's first layout.
+  Future<void> runWithFrames(
+    WidgetTester tester,
+    Future<void> Function() work,
+  ) async {
+    late Future<void> pending;
+    await tester.runAsync(() async {
+      pending = work();
+    });
+    await finishWidget(tester, pending);
   }
 
   Future<ProviderConfig> configureNative({
@@ -1109,62 +1149,57 @@ void main() {
   testWidgets(
     'conversation switch uses a reply that finished after the window read',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-      try {
-        final controller = await pumpHarness(tester);
-        await tester.runAsync(() async {
-          await settings.disableTitleGeneration();
-          await settings.disableSuggestionGeneration();
-          final generating = await openConversation(controller);
-          final other = await service.createConversation(title: 'Other');
-          final finishReply = Completer<void>();
-          streamHold = finishReply;
-          try {
-            expect(
-              await controller.sendMessage(const ChatInputData(text: 'Start')),
-              ChatInputSubmissionResult.sent,
-            );
-            await waitFor(() => streamRequestCount == 1, 'held reply');
-            final replyId = controller.messages.last.id;
-            await controller.switchConversationAnimated(other.id);
-            service.holdTimelineFor = generating.id;
-            final reopen = controller.switchConversationAnimated(generating.id);
+      final controller = await pumpHarness(tester);
+      await runWithFrames(tester, () async {
+        await settings.disableTitleGeneration();
+        await settings.disableSuggestionGeneration();
+        final generating = await openConversation(controller);
+        final other = await service.createConversation(title: 'Other');
+        final finishReply = Completer<void>();
+        streamHold = finishReply;
+        try {
+          expect(
+            await controller.sendMessage(const ChatInputData(text: 'Start')),
+            ChatInputSubmissionResult.sent,
+          );
+          await waitFor(() => streamRequestCount == 1, 'held reply');
+          final replyId = controller.messages.last.id;
+          await controller.switchConversationAnimated(other.id);
+          service.holdTimelineFor = generating.id;
+          final reopen = controller.switchConversationAnimated(generating.id);
 
-            final oldWindow = await service.timelineRead.future.timeout(
-              const Duration(seconds: 5),
-            );
-            expect(oldWindow!.slots.last.message.id, replyId);
-            expect(oldWindow.slots.last.message.isStreaming, isTrue);
+          final oldWindow = await service.timelineRead.future.timeout(
+            const Duration(seconds: 5),
+          );
+          expect(oldWindow!.slots.last.message.id, replyId);
+          expect(oldWindow.slots.last.message.isStreaming, isTrue);
 
-            finishReply.complete();
-            await waitFor(
-              () => !controller.chatController.isConversationLoading(
-                generating.id,
-              ),
-              'reply finishing before the window is installed',
-            );
-            expect(controller.currentConversation!.id, other.id);
+          finishReply.complete();
+          await waitFor(
+            () =>
+                !controller.chatController.isConversationLoading(generating.id),
+            'reply finishing before the window is installed',
+          );
+          expect(controller.currentConversation!.id, other.id);
+          service.releaseTimeline.complete();
+          await reopen;
+
+          final reply = controller.messages.last;
+          expect(reply.id, replyId);
+          expect(reply.isStreaming, isFalse);
+          expect(reply.content, 'ok');
+          expect(reply.generationState, GenerationRunState.completed);
+        } finally {
+          if (!finishReply.isCompleted) finishReply.complete();
+          if (!service.releaseTimeline.isCompleted) {
             service.releaseTimeline.complete();
-            await reopen;
-
-            final reply = controller.messages.last;
-            expect(reply.id, replyId);
-            expect(reply.isStreaming, isFalse);
-            expect(reply.content, 'ok');
-            expect(reply.generationState, GenerationRunState.completed);
-          } finally {
-            if (!finishReply.isCompleted) finishReply.complete();
-            if (!service.releaseTimeline.isCompleted) {
-              service.releaseTimeline.complete();
-            }
           }
-        });
-        final exception = tester.takeException();
-        if (exception != null) throw exception;
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-      }
+        }
+      });
+      final exception = tester.takeException();
+      if (exception != null) throw exception;
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   for (final history in ['indexed', 'restored', 'legacy cutoff']) {
@@ -1172,7 +1207,7 @@ void main() {
       'opens $history history while the source terminal write waits for SQLite',
       (tester) async {
         final controller = await pumpHarness(tester);
-        await tester.runAsync(() async {
+        await runWithFrames(tester, () async {
           await settings.disableTitleGeneration();
           await settings.disableSuggestionGeneration();
           final origin = await openConversation(controller);
@@ -1285,7 +1320,7 @@ void main() {
         });
         expect(tester.takeException(), isNull);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
@@ -1344,7 +1379,7 @@ void main() {
       });
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('an already prepared switch skips a deleted conversation', (
@@ -2563,6 +2598,7 @@ void main() {
         expect(controller.messages, isEmpty);
       });
       await tester.pumpWidget(const SizedBox.shrink());
+      await finishWidget(tester, service.composerDrafts!.flush());
     },
   );
 
@@ -2595,6 +2631,7 @@ void main() {
         controller.setSafeLaunchMenuOpen(false);
       });
       await tester.pumpWidget(const SizedBox.shrink());
+      await finishWidget(tester, service.composerDrafts!.flush());
     },
   );
 
@@ -2956,6 +2993,8 @@ void main() {
               .single;
           expect(UiUserContextParts.read(edited.parts).context, frozen);
         });
+        await tester.pumpWidget(const SizedBox.shrink());
+        await finishWidget(tester, service.composerDrafts!.flush());
         expect(tester.takeException(), isNull);
       },
     );
@@ -3367,6 +3406,8 @@ void main() {
       });
       await tester.pump();
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await finishWidget(tester, service.composerDrafts!.flush());
     },
   );
 
@@ -4779,6 +4820,8 @@ WHEN NEW.state = 'failed' BEGIN SELECT RAISE(ABORT, 'terminal write failed'); EN
         ))!.single.content,
         'original',
       );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await finishWidget(tester, service.composerDrafts!.flush());
     },
   );
 
@@ -6992,140 +7035,80 @@ WHEN NEW.state = 'completed' BEGIN SELECT RAISE(ABORT, 'terminal write failed');
     variant: switchWorkspace,
   );
 
-  for (final desktop in [false, true]) {
-    testWidgets(
-      'a real subtask opens beside the parent editor and survives keyboard changes: desktop=$desktop',
-      (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = desktop
-            ? const Size(1180, 780)
-            : const Size(390, 844);
-        addTearDown(tester.view.reset);
-        final home = await pumpHarness(tester, withComposer: true);
-        late Conversation child;
-        await tester.runAsync(() async {
-          final parent = await openConversation(home);
-          final message = await service.addMessage(
-            conversationId: parent.id,
-            role: 'assistant',
-            content: 'Delegating',
-          );
-          child = Conversation(
-            title: 'Audit',
-            chatModelProvider: 'SiliconFlow',
-            chatModelId: 'gpt-4o',
-            assistantId: assistantProvider.currentAssistant!.id,
-            extras: {
-              'subagent': {
-                'agent': 'general',
-                'parent': parent.id,
-                'message': message.id,
-                'status': 'completed',
-                'brief': 'Review the notes.',
-              },
+  testWidgets(
+    'a real subtask opens from the parent editor and survives Android rotation and keyboard changes',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final home = await pumpHarness(tester, withComposer: true);
+      late Conversation child;
+      await tester.runAsync(() async {
+        final parent = await openConversation(home);
+        final message = await service.addMessage(
+          conversationId: parent.id,
+          role: 'assistant',
+          content: 'Delegating',
+        );
+        child = Conversation(
+          title: 'Audit',
+          chatModelProvider: 'SiliconFlow',
+          chatModelId: 'gpt-4o',
+          assistantId: assistantProvider.currentAssistant!.id,
+          extras: {
+            'subagent': {
+              'agent': 'general',
+              'parent': parent.id,
+              'message': message.id,
+              'status': 'completed',
+              'brief': 'Review the notes.',
             },
-          );
-          await service.createSubtasks(parent.id, message.id, [child]);
-        });
-        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
-        final browser = BrowserService(
-          store: SidePanelMemoryStore(),
-          supported: false,
+          },
         );
-        final panel = DesktopSidePanelController(browser: browser);
-        addTearDown(() {
-          panel.dispose();
-          browser.dispose();
-        });
-        var filesTaps = 0;
-        const files = ValueKey('workspace-surface');
-        unawaited(
-          navigator.push(
-            MaterialPageRoute<void>(
-              builder: (_) => Scaffold(
-                body: desktop
-                    ? DesktopSidePanel(
-                        controller: panel,
-                        conversationId: child.subagent!['parent'] as String,
-                        topicsOnRight: false,
-                        topicsBuilder: (_, _) => const SizedBox.shrink(),
-                        filesBuilder: (_) => GestureDetector(
-                          key: files,
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => filesTaps++,
-                          child: const Center(child: Text('Files surface')),
-                        ),
-                        child: const SizedBox.expand(),
-                      )
-                    : SubagentDetail(childId: child.id),
-              ),
-            ),
+        await service.createSubtasks(parent.id, message.id, [child]);
+      });
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => Scaffold(body: SubagentDetail(childId: child.id)),
           ),
-        );
-        if (desktop) {
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 400));
-          panel.open(tabId: 'files');
-          await tester.pump();
-          await tester.tap(find.byKey(files));
-          expect(filesTaps, 1);
-          panel.openSubagent(child.id, child.title, temporary: false);
-          await tester.pump();
-          expect(find.byKey(files).hitTestable(), findsNothing);
-        }
-        await waitForWidget(
-          tester,
-          () => find.text('Review the notes.').evaluate().isNotEmpty,
-          'subtask history',
-        );
-        await tester.pump(const Duration(milliseconds: 400));
-        final shared = find.descendant(
-          of: find.byType(SubagentDetail),
-          matching: find.byType(ChatInputBar),
-        );
-        expect(tester.widget<ChatInputBar>(shared).conversationId, child.id);
-        final editor = find.descendant(
-          of: shared,
-          matching: find.byType(EditableText),
-        );
-        await tester.tap(editor);
-        await tester.enterText(editor, 'Follow up');
-        if (!desktop) {
-          tester.view.physicalSize = const Size(844, 390);
-          tester.view.viewInsets = const FakeViewPadding(bottom: 244);
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 350));
-          expect(tester.takeException(), isNull);
-        }
-        expect(
-          tester.widget<EditableText>(editor).controller.text,
-          'Follow up',
-        );
-        if (desktop) {
-          panel.open(tabId: 'files');
-          await tester.pump();
-          expect(find.byType(SubagentDetail), findsNothing);
-          expect(find.byKey(files).hitTestable(), findsOneWidget);
-          panel.openSubagent(child.id, child.title, temporary: false);
-          await tester.pump();
-          expect(find.byKey(files).hitTestable(), findsNothing);
-          expect(find.byType(SubagentDetail), findsOneWidget);
-        }
-        navigator.pop();
-        tester.view.resetViewInsets();
-        await waitForWidget(
-          tester,
-          () => find.byType(SubagentDetail).evaluate().isEmpty,
-          'subtask route dismissal',
-        );
-        expect(tester.takeException(), isNull);
-      },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
-      ),
-    );
-  }
-
+        ),
+      );
+      await waitForWidget(
+        tester,
+        () => find.text('Review the notes.').evaluate().isNotEmpty,
+        'subtask history',
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      final shared = find.descendant(
+        of: find.byType(SubagentDetail),
+        matching: find.byType(ChatInputBar),
+      );
+      expect(tester.widget<ChatInputBar>(shared).conversationId, child.id);
+      final editor = find.descendant(
+        of: shared,
+        matching: find.byType(EditableText),
+      );
+      await tester.tap(editor);
+      await tester.enterText(editor, 'Follow up');
+      tester.view.physicalSize = const Size(844, 390);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 244);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<EditableText>(editor).controller.text, 'Follow up');
+      navigator.pop();
+      tester.view.resetViewInsets();
+      await waitForWidget(
+        tester,
+        () => find.byType(SubagentDetail).evaluate().isEmpty,
+        'subtask route dismissal',
+      );
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
   testWidgets(
     'steering an active subtask keeps the original parent waiter and isolated transcript',
     (tester) async {
@@ -7268,6 +7251,11 @@ WHEN NEW.state = 'completed' BEGIN SELECT RAISE(ABORT, 'terminal write failed');
         'scheduled reply',
       );
       expect(streamRequests.last['model'], 'scheduled-model');
+      await backgroundCoordinator.flush();
+      expect(
+        deliveredNotificationPayloads,
+        contains('chat-complete:${target.id}'),
+      );
       final messages = streamRequests.last['messages'] as List;
       expect(
         messages.where((m) => m['role'] == 'user').map((m) => m['content']),

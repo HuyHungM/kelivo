@@ -3,7 +3,8 @@ import 'package:provider/provider.dart';
 
 import '../../../core/models/request_budget.dart';
 import '../../../core/providers/settings_provider.dart';
-import '../../../desktop/widgets/desktop_form_dialog.dart';
+import '../../../shared/widgets/adaptive_form.dart';
+import '../../../shared/widgets/form_sheet.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_form_text_field.dart';
 import '../../../shared/widgets/ios_settings_rows.dart';
@@ -49,8 +50,8 @@ class RequestBudgetRow extends StatelessWidget {
           ? l.requestBudgetInherited
           : l.requestBudgetCustom,
       onTap: () async {
-        final next = await showDialog<RequestBudgetOverrides>(
-          context: context,
+        final next = await showAdaptiveForm<RequestBudgetOverrides>(
+          context,
           builder: (_) => RequestBudgetEditor(
             value: value,
             inherited: inherited,
@@ -157,75 +158,55 @@ class _RequestBudgetEditorState extends State<RequestBudgetEditor> {
       '${widget.inherited.imageCount}',
       _mib(widget.inherited.bodyBytes),
     ];
-    return SafeArea(
-      child: Padding(
-        padding: MediaQuery.viewInsetsOf(context),
-        child: DesktopFormDialog(
-          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 680),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DesktopFormDialogHeader(
-                title: l.requestBudgetTitle,
-                onClose: () => Navigator.of(context).pop(),
-              ),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          '${widget.modelOverride ? l.requestBudgetModelHelp : l.requestBudgetProviderHelp}\n\n${l.requestBudgetRetentionHelp}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: cs.onSurface.withValues(alpha: .6),
-                          ),
-                        ),
-                      ),
-                      for (var i = 0; i < _fields.length; i++)
-                        IosFormTextField(
-                          key: ValueKey('request-budget-$i'),
-                          label: labels[i],
-                          controller: _fields[i],
-                          hintText: hints[i],
-                          fieldWidth: 110,
-                          keyboardType: TextInputType.numberWithOptions(
-                            decimal: i != 2,
-                          ),
-                          onChanged: (_) {
-                            if (_error != null) setState(() => _error = null);
-                          },
-                        ),
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Text(
-                            _error!,
-                            style: TextStyle(color: cs.error),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              DesktopFormDialogFooter(
-                secondaryLabel: l.requestBudgetReset,
-                onSecondary: () => setState(() {
-                  for (final controller in _fields) {
-                    controller.clear();
-                  }
-                  _error = null;
-                }),
-                primaryLabel: l.assistantEditEmojiDialogSave,
-                onPrimary: _save,
-              ),
-            ],
+    return AdaptiveForm(
+      title: l.requestBudgetTitle,
+      actions: FormSheetActions(
+        cancelLabel: l.sideDrawerCancel,
+        confirmLabel: l.assistantEditEmojiDialogSave,
+        onCancel: () => Navigator.of(context).pop(),
+        onConfirm: _save,
+      ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            '${widget.modelOverride ? l.requestBudgetModelHelp : l.requestBudgetProviderHelp}\n\n${l.requestBudgetRetentionHelp}',
+            style: TextStyle(
+              fontSize: 13,
+              color: cs.onSurface.withValues(alpha: .6),
+            ),
           ),
         ),
-      ),
+        for (var i = 0; i < _fields.length; i++)
+          IosFormTextField(
+            key: ValueKey('request-budget-$i'),
+            label: labels[i],
+            controller: _fields[i],
+            hintText: hints[i],
+            fieldWidth: 110,
+            keyboardType: TextInputType.numberWithOptions(decimal: i != 2),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+          ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(_error!, style: TextStyle(color: cs.error)),
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => setState(() {
+              for (final controller in _fields) {
+                controller.clear();
+              }
+              _error = null;
+            }),
+            child: Text(l.requestBudgetReset),
+          ),
+        ),
+      ],
     );
   }
 }

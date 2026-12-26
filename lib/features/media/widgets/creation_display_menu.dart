@@ -3,11 +3,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/models/media_creation.dart';
-import '../../../desktop/desktop_context_menu.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../providers/media_creation_controller.dart';
-import 'creation_menu.dart';
 import 'creation_picker.dart';
 
 IconData creationTopicViewIcon(CreationTopicView mode) => switch (mode) {
@@ -38,10 +36,7 @@ String _gameLabel(AppLocalizations l10n, CreationWaitGame mode) =>
       CreationWaitGame.off => l10n.creationGameOff,
     };
 
-Future<void> showCreationDisplayMenu(
-  BuildContext context, {
-  required bool desktop,
-}) async {
+Future<void> showCreationDisplayMenu(BuildContext context) async {
   final l10n = AppLocalizations.of(context)!;
   final media = context.read<MediaCreationController>();
   final items = [
@@ -77,27 +72,9 @@ Future<void> showCreationDisplayMenu(
         onTap: () => media.setWaitGame(game),
       ),
   ];
-  if (!desktop) {
-    await showCreationActions(
-      context,
-      title: l10n.creationDisplayAndGames,
-      items: items,
-    );
-    return;
-  }
-  await showCreationMenu(
+  await showCreationActions(
     context,
-    items: [
-      for (final choice in items)
-        DesktopContextMenuItem(
-          icon: choice.icon,
-          label: choice.label,
-          checked: choice.checked,
-          startsGroup: choice.startsGroup,
-          groupLabel: choice.groupLabel,
-          subtitle: choice.subtitle,
-          onTap: choice.onTap,
-        ),
-    ],
+    title: l10n.creationDisplayAndGames,
+    items: items,
   );
 }

@@ -1,22 +1,53 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:Kelivo/core/database/business_preferences.dart';
+import 'package:Kelivo/core/database/chat_database_repository.dart';
+import 'package:Kelivo/core/models/conversation.dart';
 import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
 import 'package:Kelivo/features/provider/pages/provider_detail_page.dart';
 import 'package:Kelivo/features/provider/pages/providers_page.dart';
+import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
+import 'package:Kelivo/shared/widgets/ios_checkbox.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
 
 import '../../../support/business_test_harness.dart';
 
-Future<void> _openSelection(WidgetTester tester, {required bool models}) async {
+// Exercise persisted pins without starting filesystem maintenance in a widget test.
+class _SelectionChat extends ChatService {
+  _SelectionChat(this.repository);
+  final ChatDatabaseRepository repository;
+
+  @override
+  Future<void> clearConversationModelOverrides({
+    required String providerKey,
+    String? modelId,
+  }) async {
+    await repository.clearConversationModelOverrides(
+      providerKey: providerKey,
+      modelId: modelId,
+    );
+  }
+}
+
+Future<void> _openSelection(
+  WidgetTester tester, {
+  required bool models,
+  BusinessPreferences? preferences,
+  ChatService? chat,
+}) async {
   tester.view.physicalSize = const Size(400, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final settings = SettingsProvider(createBusinessTestPreferences());
+  final settings = SettingsProvider(
+    preferences ?? createBusinessTestPreferences(),
+  );
   await tester.pump(const Duration(milliseconds: 300));
   await settings.setProviderConfig(
     'TestProvider',
@@ -35,10 +66,13 @@ Future<void> _openSelection(WidgetTester tester, {required bool models}) async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: settings),
-        ChangeNotifierProvider(create: (_) => ChatService()),
+        ChangeNotifierProvider<ChatService>(
+          create: (_) => chat ?? ChatService(),
+        ),
         ChangeNotifierProvider(
-          create: (_) =>
-              AssistantProvider(preferences: createBusinessTestPreferences()),
+          create: (_) => AssistantProvider(
+            preferences: preferences ?? createBusinessTestPreferences(),
+          ),
         ),
       ],
       child: MaterialApp(
@@ -76,6 +110,99 @@ Future<void> _openSelection(WidgetTester tester, {required bool models}) async {
 }
 
 void main() {
+  for (final selectAll in [true, false]) {
+    testWidgets(
+      'Android bulk delete preserves Zen after ${selectAll ? 'Select All' : 'mixed selection'}',
+      (tester) async {
+        const zen = 'OpenCode Zen';
+        final config = ProviderConfig.defaultsFor(
+          zen,
+        ).copyWith(enabled: true, apiKey: 'test-key', models: ['zen-model']);
+        final harness = await createBusinessTestHarness(
+          initial: {
+            'provider_configs_v1': jsonEncode({zen: config.toJson()}),
+            'provider_groups_v1': jsonEncode([
+              {'id': 'work', 'name': 'Work', 'createdAt': 1},
+            ]),
+            'provider_group_map_v1': jsonEncode({zen: 'work'}),
+            'selected_model_v1': '$zen::zen-model',
+            'assistants_v1': jsonEncode([
+              {
+                'id': 'a',
+                'name': 'Assistant',
+                'chatModelProvider': zen,
+                'chatModelId': 'zen-model',
+              },
+            ]),
+          },
+        );
+        final repository = ChatDatabaseRepository(harness.database);
+        for (final key in [zen, 'TestProvider']) {
+          await repository.putConversation(
+            Conversation(
+              id: key,
+              title: key,
+              chatModelProvider: key,
+              chatModelId: key == zen ? 'zen-model' : 'model-a',
+            ),
+          );
+        }
+        await _openSelection(
+          tester,
+          models: false,
+          preferences: harness.preferences,
+          chat: _SelectionChat(repository),
+        );
+        if (selectAll) {
+          await tester.tap(find.byIcon(Lucide.checkCheck));
+        } else {
+          await tester.tap(find.text(zen));
+          await tester.tap(find.text('Test Provider'));
+        }
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widgetList<IosCheckbox>(find.byType(IosCheckbox))
+              .where((box) => box.value),
+          hasLength(selectAll ? 1 : 2),
+        );
+        await tester.tap(find.byIcon(Lucide.Trash2));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Delete'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await harness.preferences.flushPendingWrites();
+        AppSnackBarManager().dismissAll();
+        await tester.pumpAndSettle();
+
+        final prefs = BusinessPreferences(harness.repository);
+        final reloaded = SettingsProvider(prefs);
+        final assistants = AssistantProvider(preferences: prefs);
+        addTearDown(reloaded.dispose);
+        addTearDown(assistants.dispose);
+        await Future.wait([reloaded.loaded, assistants.loaded]);
+        expect(reloaded.providerConfigs, isNot(contains('TestProvider')));
+        expect(reloaded.providerConfigs[zen]?.toJson(), config.toJson());
+        expect(reloaded.groupIdForProvider(zen), 'work');
+        expect(reloaded.currentModelKey, '$zen::zen-model');
+        expect(assistants.currentAssistant?.chatModelProvider, zen);
+        expect(assistants.currentAssistant?.chatModelId, 'zen-model');
+        final kept = await repository.getConversation(zen);
+        expect(kept?.chatModelProvider, zen);
+        expect(kept?.chatModelId, 'zen-model');
+        expect(
+          (await repository.getConversation('TestProvider'))!.chatModelProvider,
+          isNull,
+        );
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
   testWidgets(
     'landscape provider search leaves room for results with the keyboard open',
     (tester) async {

@@ -36,9 +36,7 @@ class UpdateDownloader {
     }
   }
 
-  // Windows can relaunch Kelivo before Setup releases its executable. Retry
-  // any leftover packages on the next launch without delaying the updated UI.
-  Future<void> cleanObsolete(String? keepPath, {String? runningImage}) async {
+  Future<void> cleanObsolete(String? keepPath) async {
     try {
       final dir = Directory(p.join((await cacheRoot()).path, 'app-updates'));
       if (!await dir.exists()) return;
@@ -52,10 +50,6 @@ class UpdateDownloader {
             (entry.path == keepPath ||
                 entry.path == '$keepPath.part' ||
                 entry.path == '$keepPath.failed')) {
-          continue;
-        }
-        if (runningImage != null &&
-            await FileSystemEntity.identical(entry.path, runningImage)) {
           continue;
         }
         await _delete(entry);
@@ -121,13 +115,19 @@ class UpdateDownloader {
         await UpdateHttp.discard(response);
         throw const FormatException('Package length changed');
       }
-      final output = await part.open(
-        mode: start == 0 ? FileMode.write : FileMode.append,
-      );
+      late final RandomAccessFile output;
+      try {
+        output = await part.open(
+          mode: start == 0 ? FileMode.write : FileMode.append,
+        );
+      } catch (_) {
+        await UpdateHttp.discard(response);
+        rethrow;
+      }
       var received = start;
       final watch = Stopwatch()..start();
-      onProgress(received);
       try {
+        onProgress(received);
         await for (final bytes in response.data!.stream) {
           if (cancel.isCancelled) throw cancel.cancelError!;
           if (received + bytes.length > total) {
@@ -145,6 +145,9 @@ class UpdateDownloader {
           throw const FormatException('Incomplete package');
         }
         await output.flush();
+      } catch (_) {
+        response.requestOptions.cancelToken?.cancel();
+        rethrow;
       } finally {
         await output.close();
       }

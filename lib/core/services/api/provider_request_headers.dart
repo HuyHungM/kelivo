@@ -3,6 +3,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../models/provider_oauth.dart';
 import '../../providers/settings_provider.dart';
+import '../custom_request_merger.dart';
+import 'opencode_free.dart';
 
 const String _openRouterAppReferer = 'https://github.com/Chevey339/kelivo';
 const String _openRouterAppTitle = 'Kelivo';
@@ -14,10 +16,23 @@ Map<String, String>? providerSessionHeaders(
   String? conversationId,
   Map<String, String>? extraHeaders,
 }) {
-  final host = Uri.tryParse(config.baseUrl)?.host.toLowerCase();
-  if (config.isOAuth) {
+  if (isOpenCodeFreeProvider(config)) {
+    final session = openCodeFreeSessions.resolve(
+      conversationId: conversationId,
+      suppliedSession: openCodeFreeNativeSession(extraHeaders),
+    );
+    return openCodeFreeSessionHeaders(session);
+  }
+  final isZen = isOpenCodeZenId(config.id);
+  if (isZen || config.isOAuth) {
     final id = conversationId?.trim() ?? '';
     final session = id.isEmpty ? const Uuid().v4() : id;
+    if (isZen) {
+      return CustomRequestMerger.mergeHeaders(
+        assistant: extraHeaders,
+        providerAutomatic: {'x-opencode-session': session},
+      );
+    }
     return {
       if (config.oauthProvider == OAuthProvider.chatgpt) ...{
         'session-id': session,
@@ -30,12 +45,7 @@ Map<String, String>? providerSessionHeaders(
       ...?extraHeaders,
     };
   }
-  if (host != 'opencode.ai') return extraHeaders;
-  final id = conversationId?.trim() ?? '';
-  return {
-    'x-opencode-session': id.isEmpty ? const Uuid().v4() : id,
-    ...?extraHeaders,
-  };
+  return extraHeaders;
 }
 
 bool _isCommandCode(Uri? url) =>
@@ -103,6 +113,13 @@ bool isOpenRouterProvider(ProviderConfig config) {
 }
 
 Map<String, String> providerDefaultHeaders(ProviderConfig config) {
+  if (isOpenCodeFreeProvider(config)) {
+    return const {
+      'User-Agent': 'opencode/latest/2.0.26/cli',
+      'x-opencode-client': 'cli',
+      'x-opencode-project': 'global',
+    };
+  }
   if (!isOpenRouterProvider(config)) return const <String, String>{};
   return const <String, String>{
     'HTTP-Referer': _openRouterAppReferer,

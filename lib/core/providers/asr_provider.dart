@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import '../services/mobile_background.dart';
-
 import 'package:flutter/foundation.dart';
 
 import '../services/asr/asr_audio_capture.dart';
@@ -133,17 +131,6 @@ class AsrProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> _claimCaptureAudio(_AsrSession session) async {
-    final owner = 'capture:${session.generation}';
-    await MobileBackgroundCoordinator.instance.setAudioOwner(owner, true);
-    if (!_isCurrent(session)) {
-      await MobileBackgroundCoordinator.instance.setAudioOwner(owner, false);
-      return false;
-    }
-    session.audioOwner = owner;
-    return true;
-  }
-
   /// Starts a session. A null [options] records without recognition; such a
   /// session can only end through [finishAudio].
   Future<void> start(AsrServiceOptions? options) async {
@@ -175,7 +162,7 @@ class AsrProvider extends ChangeNotifier {
       }
 
       if (options is SystemAsrOptions) {
-        if (!await _claimCaptureAudio(session)) return;
+        if (!_isCurrent(session)) return;
         final started = await _systemService.start(
           localeId: options.localeId.trim().isEmpty ? null : options.localeId,
           onTranscript: (text, _) {
@@ -251,7 +238,7 @@ class AsrProvider extends ChangeNotifier {
       }
 
       session.sampleRate = _sampleRateOf(options);
-      if (!await _claimCaptureAudio(session)) return;
+      if (!_isCurrent(session)) return;
       final stream = await capture.start(sampleRate: session.sampleRate);
       if (!_isCurrent(session)) {
         // Cleanup may have run while the recorder was still starting.
@@ -493,31 +480,21 @@ class AsrProvider extends ChangeNotifier {
   }) async {
     if (session.released) return;
     session.released = true;
-    try {
-      await session.captureSubscription?.cancel();
-      await session.partialSubscription?.cancel();
-      if (cancelRemote) {
-        try {
-          await session.cloud?.cancel();
-        } catch (_) {}
-      }
-      final capture = session.capture;
-      if (capture != null) {
-        try {
-          if (cancelCapture) await capture.cancel();
-        } catch (_) {}
-        try {
-          await capture.dispose();
-        } catch (_) {}
-      }
-    } finally {
-      final audioOwner = session.audioOwner;
-      if (audioOwner != null) {
-        await MobileBackgroundCoordinator.instance.setAudioOwner(
-          audioOwner,
-          false,
-        );
-      }
+    await session.captureSubscription?.cancel();
+    await session.partialSubscription?.cancel();
+    if (cancelRemote) {
+      try {
+        await session.cloud?.cancel();
+      } catch (_) {}
+    }
+    final capture = session.capture;
+    if (capture != null) {
+      try {
+        if (cancelCapture) await capture.cancel();
+      } catch (_) {}
+      try {
+        await capture.dispose();
+      } catch (_) {}
     }
   }
 
@@ -620,7 +597,6 @@ final class _AsrSession {
   Completer<void>? captureDone;
   // Cloud writes of this recording only; never shared with the next one.
   Future<void> writeTail = Future<void>.value();
-  String? audioOwner;
   bool finishing = false;
   bool released = false;
 

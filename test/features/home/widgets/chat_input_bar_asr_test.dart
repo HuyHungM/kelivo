@@ -13,7 +13,8 @@ import 'package:provider/provider.dart';
 import 'package:Kelivo/core/models/chat_input_data.dart';
 import 'package:Kelivo/core/models/conversation.dart';
 import 'package:Kelivo/features/subagent/subagent_detail.dart';
-import 'package:Kelivo/desktop/desktop_settings_navigation_bus.dart';
+import 'package:Kelivo/core/providers/tts_provider.dart';
+import 'package:Kelivo/features/settings/pages/tts_services_page.dart';
 import 'package:Kelivo/core/providers/asr_provider.dart';
 import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
@@ -38,6 +39,10 @@ void main() {
       providers: [
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider.value(value: asr),
+        ChangeNotifierProvider(
+          create: (_) =>
+              TtsProvider(preferences: createBusinessTestPreferences()),
+        ),
         ChangeNotifierProvider.value(
           value: AssistantProvider(
             preferences: createBusinessTestPreferences(),
@@ -103,11 +108,6 @@ void main() {
       final draft = TextEditingController(text: 'Keep this draft');
       addTearDown(asr.dispose);
       addTearDown(draft.dispose);
-      final destinations = <DesktopSettingsPane>[];
-      final sub = DesktopSettingsNavigationBus.instance.listenForPane(
-        (target) => destinations.add(target.pane),
-      );
-      addTearDown(sub.cancel);
       await tester.pumpWidget(
         harness(settings: settings, asr: asr, controller: draft, subtask: true),
       );
@@ -115,12 +115,12 @@ void main() {
         tester.element(find.byType(SubagentReplyComposer)),
       )!;
       await tester.tap(find.byTooltip(l.asrServicesSectionTitle));
-      await tester.pump();
-      expect(destinations, [DesktopSettingsPane.voice]);
+      await tester.pumpAndSettle();
+      expect(find.byType(TtsServicesPage), findsOneWidget);
       expect(asr.isActive, isFalse);
       expect(draft.text, 'Keep this draft');
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('system ASR replaces partials from a stable draft base', (

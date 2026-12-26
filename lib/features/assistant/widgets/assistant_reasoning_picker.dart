@@ -6,7 +6,6 @@ import '../../../icons/lucide_adapter.dart';
 import '../../../icons/reasoning_icons.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/effort_slider.dart';
-import '../../../utils/platform_utils.dart';
 import '../../chat/widgets/reasoning_level_sheet.dart';
 
 class AssistantReasoningPick {
@@ -19,29 +18,11 @@ Future<AssistantReasoningPick?> showAssistantReasoningPicker(
   BuildContext context, {
   required ReasoningRequest? current,
 }) async {
-  final l10n = AppLocalizations.of(context)!;
   AssistantReasoningPick? picked;
   void onSelected(ReasoningRequest? request) {
     picked = AssistantReasoningPick(request);
   }
 
-  if (PlatformUtils.isDesktop) {
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(l10n.assistantEditThinkingBudgetTitle),
-        content: SizedBox(
-          width: 380,
-          child: AssistantReasoningPicker(
-            current: current,
-            onSelected: onSelected,
-          ),
-        ),
-      ),
-    );
-    return picked;
-  }
   await showReasoningPickerSheet<void>(
     context: context,
     builder: (context) =>

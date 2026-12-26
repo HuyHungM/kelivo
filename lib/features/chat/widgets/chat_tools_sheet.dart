@@ -359,18 +359,6 @@ class _LocalToolsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (DeviceLocalTools.iosDeviceToolsSupported) {
-      // Weather / health availability is only known after the capability
-      // prefetch resolves; rebuild once it does so those rows can appear.
-      return FutureBuilder<bool>(
-        future: DeviceLocalTools.prefetchIosCapabilities(),
-        builder: (context, _) => _build(context),
-      );
-    }
-    return _build(context);
-  }
-
-  Widget _build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final assistant = context.select<AssistantProvider, Assistant?>(
       (provider) => provider.getById(assistantId),

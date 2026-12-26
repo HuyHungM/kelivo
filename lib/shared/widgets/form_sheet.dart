@@ -138,6 +138,7 @@ class FormSheetActions extends StatelessWidget {
     required this.confirmLabel,
     required this.onCancel,
     this.onConfirm,
+    this.confirmKey,
     this.destructive = false,
     this.busy = false,
   });
@@ -146,6 +147,7 @@ class FormSheetActions extends StatelessWidget {
   final String confirmLabel;
   final VoidCallback onCancel;
   final VoidCallback? onConfirm;
+  final Key? confirmKey;
   final bool destructive;
   final bool busy;
 
@@ -159,6 +161,7 @@ class FormSheetActions extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: _FormSheetFilledButton(
+            key: confirmKey,
             label: confirmLabel,
             onTap: onConfirm,
             destructive: destructive,
@@ -293,6 +296,7 @@ class _FormSheetOutlineButtonState extends State<_FormSheetOutlineButton> {
 
 class _FormSheetFilledButton extends StatefulWidget {
   const _FormSheetFilledButton({
+    super.key,
     required this.label,
     required this.onTap,
     required this.destructive,

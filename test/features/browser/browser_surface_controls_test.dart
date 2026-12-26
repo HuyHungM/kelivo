@@ -768,10 +768,10 @@ void main() {
     },
   );
 
-  browserTest('desktop settings rows stay stationary with a basic cursor', (
+  browserTest('Android settings rows stay stationary with a mouse', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
       var selected = 0;
       await mount(
@@ -881,78 +881,47 @@ void main() {
     },
   );
 
-  browserTest(
-    'mobile text buttons have one press owner and desktop buttons stay stationary',
-    (tester) async {
-      var selected = 0;
-      for (final filled in [false, true]) {
-        await mount(
-          tester,
-          Center(
-            child: BrowserTextButton(
-              filled: filled,
-              onPressed: () => selected++,
-              child: const Text('Continue'),
-            ),
+  browserTest('mobile text buttons have one press owner', (tester) async {
+    var selected = 0;
+    for (final filled in [false, true]) {
+      await mount(
+        tester,
+        Center(
+          child: BrowserTextButton(
+            filled: filled,
+            onPressed: () => selected++,
+            child: const Text('Continue'),
           ),
-        );
-        final button = find.byType(BrowserTextButton);
-        expect(
-          find.descendant(of: button, matching: find.byType(BrowserPress)),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: button,
-            matching: find.byType(BrowserSurfaceButton),
+        ),
+      );
+      final button = find.byType(BrowserTextButton);
+      expect(
+        find.descendant(of: button, matching: find.byType(BrowserPress)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: button,
+          matching: find.byType(BrowserSurfaceButton),
+        ),
+        findsNothing,
+      );
+      final finger = await tester.startGesture(tester.getCenter(button));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(
+        find.byKey(
+          ValueKey(
+            filled ? 'browserGlassTouchLight' : 'browserControlFeedbackPaint',
           ),
-          findsNothing,
-        );
-        final finger = await tester.startGesture(tester.getCenter(button));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 120));
-        expect(
-          find.byKey(
-            ValueKey(
-              filled ? 'browserGlassTouchLight' : 'browserControlFeedbackPaint',
-            ),
-          ),
-          findsOneWidget,
-        );
-        await finger.up();
-        await tester.pumpAndSettle();
-      }
-      expect(selected, 2);
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      try {
-        await mount(
-          tester,
-          BrowserManagementPage(
-            title: 'History',
-            onDone: () => selected++,
-            child: const SizedBox.expand(),
-          ),
-        );
-        final done = find.byTooltip('Back');
-        final glass = find.descendant(
-          of: done,
-          matching: find.byType(BrowserGlass),
-        );
-        expect(find.byType(BrowserPress), findsNothing);
-        final bounds = tester.getRect(glass);
-        final finger = await tester.startGesture(tester.getCenter(done));
-        await tester.pump(const Duration(milliseconds: 200));
-        await finger.moveBy(const Offset(12, 0));
-        await tester.pump();
-        expect(tester.getRect(glass), bounds);
-        await finger.cancel();
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-      }
-    },
-  );
+        ),
+        findsOneWidget,
+      );
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+    expect(selected, 2);
+  });
 
   for (final (colored, icon) in [(false, false), (true, false), (true, true)]) {
     browserTest(

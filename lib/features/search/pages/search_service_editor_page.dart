@@ -276,7 +276,6 @@ class _SearchServiceEditorPageState extends State<SearchServiceEditorPage> {
                     service: service,
                     avatar: _avatar,
                     onChanged: (avatar) => setState(() => _avatar = avatar),
-                    desktop: false,
                     enabled: !_saving,
                   ),
                 const SizedBox(width: 12),

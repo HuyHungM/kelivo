@@ -2,14 +2,14 @@
 
 ## Project overview
 
-Kelivo is a cross-platform LLM chat client built with Flutter, targeting iOS, Android, macOS, Windows, and Linux. Package name is `Kelivo` — imports use `package:Kelivo/...`.
+Kelivo is an Android LLM chat client built with Flutter. Package name is `Kelivo` — imports use `package:Kelivo/...`.
 
 ## Architecture
 
 - **Feature-based structure**: `lib/features/<feature>/` with `pages/`, `widgets/`, `models/`, `utils/` subdirectories.
-- **Desktop / mobile split**: most UI pages have separate desktop and mobile layouts (e.g. `home_desktop_layout.dart` / `home_mobile_layout.dart`). Desktop-only code lives in `lib/desktop/`. Use `ResponsiveHelper` from `lib/shared/responsive/` to branch by screen type.
 - **State management**: Provider (`lib/core/providers/`).
 - **Database**: Drift (`lib/core/database/`). Schema versions tracked in `drift_schemas/`.
+- **Workspace environment**: the workspace shell runs in an Ubuntu environment embedded through PRoot (`tool/fetch_proot.sh`, `integration_test/workspace/android_proot_test.dart`). There is no desktop or iOS shell target.
 - **Localization**: edit `lib/l10n/app_en.arb` and `app_zh.arb` for product changes. Give every English key an `@key.description` explaining its UI location, meaning, and placeholders; update that description when the meaning changes. Keep both source key sets identical. Run `python3 tool/l10n/translate.py sync`, then `python3 tool/l10n/translate.py check`; commit the translated ARBs, translation state, and generated Dart output. The tool synchronizes `app_zh_Hans.arb` and translates the other languages from both sources plus the descriptions. For credentials, adding languages, or translation corrections, read [the localization workflow](tool/l10n/README.md). Inspect affected keys and tool summaries instead of loading every language file into the agent context.
 
 ## Pre-commit checklist
@@ -55,10 +55,10 @@ flutter test test/perf/timeline_scroll_bench.dart
 ## UI guidelines
 
 - **Use app-defined widgets** from `lib/shared/widgets/` and `lib/shared/dialogs/` instead of raw Flutter/Material widgets wherever an equivalent exists (e.g. `SectionCard`, `CustomBottomSheet`, `IosFormTextField`, `IosCheckbox`, `InteractiveDrawer`).
-- **BottomSheet**: both Flutter's built-in bottom sheet and `CustomBottomSheet` are fine on mobile. Never use any bottom sheet on desktop — use a dialog or another interaction pattern instead.
+- **BottomSheet**: both Flutter's built-in bottom sheet and `CustomBottomSheet` are fine.
 - **Icons**: use `lucide_icons_flutter`, not `Icons.*` from Material.
 - **Animations**: use `flutter_animate` / `animations` for motion.
-- When building a new page, create separate desktop and mobile layouts unless the page is trivially simple. Wire them together via `ResponsiveHelper`.
+- When building a new page, make one layout that adapts to the phone screen and to wide windows; do not add a separate desktop layout.
 
 ## Code style
 
@@ -72,7 +72,7 @@ flutter test test/perf/timeline_scroll_bench.dart
 
 ## Local dependencies
 
-Several packages live under `dependencies/` and are referenced by path in `pubspec.yaml` (e.g. `markstream`, `mcp_client`, `flutter_tts`, `flutter_math_fork`, `downsize`). The analyzer excludes `dependencies/flutter_math_fork/**` and `dependencies/flutter_tts/**`.
+Several packages live under `dependencies/` and are referenced by path in `pubspec.yaml` (e.g. `markstream`, `mcp_client`, `flutter_tts`, `flutter_math_fork`, `downsize`, `flutter_inappwebview_android`, `terminal_view`). The analyzer excludes the vendored packages listed under `exclude` in `analysis_options.yaml`.
 
 ## Useful commands
 

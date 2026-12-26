@@ -6,12 +6,10 @@ import '../../../core/models/memory_entry.dart';
 import '../../../core/providers/assistant_provider.dart';
 import '../../../core/providers/memory_provider_v2.dart';
 import '../../../core/services/memory/memory_tools.dart';
-import '../../../desktop/widgets/desktop_select_dropdown.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/selection_back_scope.dart';
-import '../../../utils/platform_utils.dart';
 import '../widgets/memory_ui.dart';
 
 /// Global memory list with search, filters, batch delete, orphan cleanup (§14.4).
@@ -164,97 +162,6 @@ class _MemoryEntriesContentState extends State<MemoryEntriesContent> {
     });
   }
 
-  Widget _desktopToolbar(AppLocalizations l10n, AssistantProvider ap) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 4, 0, 6),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          DesktopSelectDropdown<_ScopeFilter>(
-            value: _scope,
-            minWidth: 120,
-            maxLabelWidth: 160,
-            options: [
-              for (final v in _ScopeFilter.values)
-                DesktopSelectOption(
-                  value: v,
-                  label: switch (v) {
-                    _ScopeFilter.all => l10n.memoryFilterScopeAll,
-                    _ScopeFilter.global => l10n.memoryFilterScopeGlobal,
-                    _ScopeFilter.assistant => l10n.memoryFilterScopeAssistant,
-                  },
-                ),
-            ],
-            onSelected: (v) => setState(() => _scope = v),
-          ),
-          DesktopSelectDropdown<MemoryType?>(
-            value: _type,
-            minWidth: 120,
-            maxLabelWidth: 160,
-            options: [
-              DesktopSelectOption(value: null, label: l10n.memoryFilterTypeAll),
-              for (final t in MemoryType.values)
-                DesktopSelectOption(value: t, label: memoryTypeLabel(l10n, t)),
-            ],
-            onSelected: (v) async {
-              setState(() => _type = v);
-              if (_search.text.trim().isNotEmpty) {
-                await _runSearch(_search.text);
-              }
-            },
-          ),
-          DesktopSelectDropdown<_StatusFilter>(
-            value: _status,
-            minWidth: 120,
-            maxLabelWidth: 160,
-            options: [
-              for (final v in _StatusFilter.values)
-                DesktopSelectOption(
-                  value: v,
-                  label: switch (v) {
-                    _StatusFilter.all => l10n.memoryFilterStatusAll,
-                    _StatusFilter.active => l10n.memoryFilterStatusActive,
-                    _StatusFilter.archived => l10n.memoryFilterStatusArchived,
-                  },
-                ),
-            ],
-            onSelected: (v) => setState(() => _status = v),
-          ),
-          if (_scope == _ScopeFilter.assistant)
-            DesktopSelectDropdown<String?>(
-              value: _assistantFilterId,
-              minWidth: 140,
-              maxLabelWidth: 200,
-              options: [
-                DesktopSelectOption(
-                  value: null,
-                  label: l10n.memoryUiAssistantAll,
-                ),
-                for (final a in ap.assistants)
-                  DesktopSelectOption(value: a.id, label: a.name),
-              ],
-              onSelected: (v) => setState(() => _assistantFilterId = v),
-            ),
-          MemorySelectChip(
-            label: _selecting
-                ? l10n.memoryEntryActionBatchDelete
-                : l10n.providersPageMultiSelectTooltip,
-            emphasized: _selecting,
-            onTap: _toggleBatchDelete,
-          ),
-          MemorySelectChip(
-            label: l10n.memoryEntryActionAdd,
-            emphasized: true,
-            icon: Lucide.Plus,
-            onTap: () => _showEditSheet(),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _mobileToolbar(AppLocalizations l10n, AssistantProvider ap) {
     return MemoryFadingHorizontalScroll(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -403,16 +310,13 @@ class _MemoryEntriesContentState extends State<MemoryEntriesContent> {
     final archived = filtered
         .where((e) => e.status == MemoryStatus.archived)
         .toList();
-    final desktop = PlatformUtils.isDesktopTarget;
-    final listPadding = desktop
-        ? (widget.padding ?? const EdgeInsets.fromLTRB(4, 0, 4, 20))
-        : (widget.padding ?? const EdgeInsets.only(bottom: 24));
+    final listPadding = widget.padding ?? const EdgeInsets.only(bottom: 24);
 
     final content = Column(
       children: [
         Padding(
           padding: widget.padding == null
-              ? EdgeInsets.fromLTRB(desktop ? 12 : 16, 8, desktop ? 12 : 16, 4)
+              ? const EdgeInsets.fromLTRB(16, 8, 16, 4)
               : const EdgeInsets.fromLTRB(0, 0, 0, 4),
           child: MemorySearchField(
             controller: _search,
@@ -420,15 +324,7 @@ class _MemoryEntriesContentState extends State<MemoryEntriesContent> {
             onChanged: _runSearch,
           ),
         ),
-        if (desktop)
-          Padding(
-            padding: widget.padding == null
-                ? const EdgeInsets.symmetric(horizontal: 12)
-                : EdgeInsets.zero,
-            child: _desktopToolbar(l10n, ap),
-          )
-        else
-          _mobileToolbar(l10n, ap),
+        _mobileToolbar(l10n, ap),
         const MemoryOrphanBanner(),
         Expanded(
           child: filtered.isEmpty
@@ -470,16 +366,11 @@ class _MemoryEntriesContentState extends State<MemoryEntriesContent> {
                         (_status == _StatusFilter.all ||
                             _status == _StatusFilter.archived)) ...[
                       Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          desktop ? 8 : 16,
-                          16,
-                          desktop ? 8 : 16,
-                          4,
-                        ),
+                        padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
                         child: Text(
                           l10n.memoryEntryArchivedSection,
                           style: TextStyle(
-                            fontSize: desktop ? 13.5 : 15,
+                            fontSize: 15,
                             fontWeight: AppFontWeights.emphasis,
                           ),
                         ),

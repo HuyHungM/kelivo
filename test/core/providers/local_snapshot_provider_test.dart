@@ -13,6 +13,7 @@ import 'package:Kelivo/core/services/backup/local_snapshot_service.dart';
 import 'package:Kelivo/core/services/backup/local_snapshot_settings.dart';
 import 'package:Kelivo/core/services/backup/local_snapshot_store.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
+import 'package:Kelivo/core/services/storage/device_storage_probe.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -116,6 +117,129 @@ void main() {
 
       gate.complete();
       await holding;
+    });
+
+    test('tightening retention cannot prune during a held export', () async {
+      final vm = build();
+      addTearDown(vm.dispose);
+      final first = await vm.takeNow();
+      await vm.takeNow();
+      expect(vm.snapshotCount, 2);
+      final gate = Completer<void>();
+      final holding = vm.whileHoldingCopies(() => gate.future);
+      try {
+        await vm.updateSettings(
+          vm.settings.copyWith(
+            keepRecent: 1,
+            keepWeekly: false,
+            keepMonthly: false,
+          ),
+        );
+        expect(vm.settings.keepRecent, 1);
+        expect(await first.file.exists(), isTrue);
+        await expectLater(
+          vm.takeNow(),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'message',
+              'local_snapshot_running',
+            ),
+          ),
+        );
+        expect(packCount, 2);
+        expect(await first.file.exists(), isTrue);
+        expect(snapshotPreferences.readState().failureStreak, 0);
+        expect(snapshotPreferences.readState().lastFailureMessage, isNull);
+      } finally {
+        gate.complete();
+        await holding;
+      }
+      await vm.takeNow();
+      expect(vm.snapshotCount, 1);
+      expect(await first.file.exists(), isFalse);
+    });
+
+    test('finishing a second reader keeps an export protected', () async {
+      final vm = build();
+      addTearDown(vm.dispose);
+      await vm.takeNow();
+      final copy = vm.copies.single;
+      final gate = Completer<void>();
+      final holding = vm.whileHoldingCopies(() => gate.future);
+      try {
+        await vm.whileHoldingCopies(() async {});
+        await expectLater(vm.delete(copy), throwsStateError);
+        expect(await copy.file.exists(), isTrue);
+      } finally {
+        gate.complete();
+        await holding;
+      }
+      expect(vm.working, isFalse);
+    });
+
+    test(
+      'disposal during a file handoff preserves the operation result',
+      () async {
+        final vm = build();
+        final gate = Completer<String>();
+        final holding = vm.whileHoldingCopies(() => gate.future);
+        vm.dispose();
+        gate.complete('done');
+        expect(await holding, 'done');
+      },
+    );
+
+    test('scheduled work refuses a late export before invoking it', () async {
+      final vm = build();
+      addTearDown(vm.dispose);
+      await vm.updateSettings(
+        vm.settings.copyWith(
+          keepRecent: 1,
+          keepWeekly: false,
+          keepMonthly: false,
+        ),
+      );
+      final oldest = await vm.takeNow();
+      await snapshotPreferences.recordFirstObserved(DateTime.utc(2020));
+      final preflight = Completer<void>();
+      final proceed = Completer<int?>();
+      DeviceStorageProbe.debugOverride = () {
+        preflight.complete();
+        return proceed.future;
+      };
+      addTearDown(() => DeviceStorageProbe.debugOverride = null);
+      final scheduled = vm.runIfDue();
+      await preflight.future.timeout(const Duration(seconds: 5));
+      var entered = false;
+      final export = vm.whileHoldingCopies(() async {
+        entered = true;
+        expect(await oldest.file.exists(), isTrue);
+      });
+      await expectLater(export, throwsStateError);
+      expect(entered, isFalse);
+      proceed.complete(
+        LocalSnapshotSchedule.freeSpaceFloor + 1024 * 1024 * 1024,
+      );
+      expect(await scheduled, isA<LocalSnapshotCreated>());
+    });
+
+    test('a delete already in progress cannot admit a new export', () async {
+      final vm = build();
+      addTearDown(vm.dispose);
+      await vm.takeNow();
+      final file = vm.copies.single;
+      final deleting = vm.delete(file);
+      var admitted = false;
+      final export = vm.whileHoldingCopies(() async {
+        admitted = true;
+        await deleting;
+        expect(await file.file.exists(), isTrue);
+      });
+      await expectLater(export, throwsStateError);
+      await deleting;
+      expect(admitted, isFalse);
+      expect(await file.file.exists(), isFalse);
     });
 
     test('a copy being exported cannot be deleted', () async {

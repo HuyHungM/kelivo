@@ -5,12 +5,9 @@ import '../../../core/models/conversation_prompt_settings.dart';
 import '../../../core/services/chat/chat_service.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/ios_form_text_field.dart';
 import '../../../shared/widgets/ios_tactile.dart';
-import '../../../theme/app_font_weights.dart';
-import '../../../theme/app_semantic_colors.dart';
 
 Future<void> editConversationSystemPrompt(
   BuildContext context, {
@@ -40,29 +37,6 @@ Future<String?> showConversationSystemPromptEditor(
   BuildContext context, {
   required String initial,
 }) {
-  final platform = Theme.of(context).platform;
-  if (ResponsiveHelper.isDesktop(context) ||
-      platform == TargetPlatform.macOS ||
-      platform == TargetPlatform.windows ||
-      platform == TargetPlatform.linux) {
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: ctx.overlaySurface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 600,
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.8,
-          ),
-          child: _ConversationSystemPromptEditor(
-            initial: initial,
-            desktop: true,
-          ),
-        ),
-      ),
-    );
-  }
   return showFormSheet<String>(
     context,
     builder: (_) => _ConversationSystemPromptEditor(initial: initial),
@@ -70,12 +44,8 @@ Future<String?> showConversationSystemPromptEditor(
 }
 
 class _ConversationSystemPromptEditor extends StatefulWidget {
-  const _ConversationSystemPromptEditor({
-    required this.initial,
-    this.desktop = false,
-  });
+  const _ConversationSystemPromptEditor({required this.initial});
   final String initial;
-  final bool desktop;
 
   @override
   State<_ConversationSystemPromptEditor> createState() =>
@@ -152,34 +122,11 @@ class _ConversationSystemPromptEditorState
       onCancel: () => Navigator.of(context).pop(),
       onConfirm: () => Navigator.of(context).pop(_controller.text),
     );
-    if (!widget.desktop) {
-      return FormSheet(
-        title: l10n.conversationSystemPromptTitle,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        actions: actions,
-        children: children,
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            l10n.conversationSystemPromptTitle,
-            style: TextStyle(fontSize: 17, fontWeight: AppFontWeights.emphasis),
-          ),
-          const SizedBox(height: 12),
-          Flexible(
-            child: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: children),
-            ),
-          ),
-          const SizedBox(height: 16),
-          actions,
-        ],
-      ),
+    return FormSheet(
+      title: l10n.conversationSystemPromptTitle,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      actions: actions,
+      children: children,
     );
   }
 }

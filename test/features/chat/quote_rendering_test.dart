@@ -6,8 +6,6 @@ import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/markdown/markdown_with_code_highlight.dart';
 import 'package:Kelivo/shared/markdown/quote_syntax.dart';
 import 'package:flutter/material.dart';
-import 'dart:ui' as ui;
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import '../../support/business_test_harness.dart';
@@ -64,100 +62,17 @@ void main() {
         expect(find.text('Source no longer exists'), findsNothing);
         actions.refreshSources();
         await tester.pumpAndSettle();
-        if (selectionUsesDesktop) {
-          // Touch input has no MouseRegion exit to dismiss the preview.
-          await tester.tap(find.text(quote.text));
-          await tester.pumpAndSettle();
-          expect(find.text(quote.text), findsOneWidget);
-          await tester.tapAt(const Offset(20, 20));
-          await tester.pumpAndSettle();
-          expect(find.text(quote.text), findsNothing);
-          await tester.tap(find.byType(QuoteChip));
-          await tester.pumpAndSettle();
-          expect(find.text(quote.text), findsOneWidget);
-          await tester.tap(find.byType(QuoteChip));
-          await tester.pumpAndSettle();
-          expect(find.text(quote.text), findsNothing);
-          await tester.tap(find.byType(QuoteChip));
-          await tester.pumpAndSettle();
-        }
         if (draft) {
-          if (selectionUsesDesktop) {
-            final mouse = await tester.createGesture(
-              kind: ui.PointerDeviceKind.mouse,
-            );
-            await mouse.addPointer(location: Offset.zero);
-            await mouse.moveTo(tester.getCenter(find.byType(QuoteChip)));
-            await tester.pump(const Duration(milliseconds: 150));
-            await tester.tap(find.byIcon(LucideIcons.x));
-            await mouse.removePointer();
-          } else {
-            await tester.tap(find.text('Remove quote'));
-          }
+          await tester.tap(find.text('Remove quote'));
           await tester.pumpAndSettle();
           expect(removed, isTrue);
         }
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       },
-      variant: const TargetPlatformVariant({
-        TargetPlatform.android,
-        TargetPlatform.iOS,
-        TargetPlatform.macOS,
-        TargetPlatform.windows,
-        TargetPlatform.linux,
-      }),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
-  testWidgets(
-    'desktop hover delays preview, permits pointer transfer and removes the whole quote',
-    (tester) async {
-      var removed = false;
-      final reference = QuoteRef(
-        id: 'q',
-        messageId: 'source',
-        start: 0,
-        end: 40,
-        text: 'Full original source is available in the preview',
-        model: 'Model',
-        createdAt: DateTime(2026),
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: Center(
-              child: QuoteChip(
-                quote: reference,
-                onRemove: () => removed = true,
-              ),
-            ),
-          ),
-        ),
-      );
-      final mouse = await tester.createGesture(
-        kind: ui.PointerDeviceKind.mouse,
-      );
-      await mouse.addPointer(location: Offset.zero);
-      await mouse.moveTo(tester.getCenter(find.byType(QuoteChip)));
-      await tester.pump(const Duration(milliseconds: 399));
-      expect(find.text(reference.text), findsNothing);
-      await tester.pump(const Duration(milliseconds: 1));
-      await tester.pump(const Duration(milliseconds: 130));
-      expect(find.text(reference.text), findsOneWidget);
-      await mouse.moveTo(tester.getCenter(find.text(reference.text)));
-      await tester.pump(const Duration(milliseconds: 180));
-      expect(find.text(reference.text), findsOneWidget);
-      await mouse.moveTo(tester.getCenter(find.byType(QuoteChip)));
-      await tester.pump(const Duration(milliseconds: 150));
-      await tester.tap(find.byIcon(LucideIcons.x));
-      expect(removed, isTrue);
-      await mouse.removePointer();
-      await tester.pumpWidget(const SizedBox());
-    },
-    variant: TargetPlatformVariant.desktop(),
-  );
 
   testWidgets(
     'jump highlight expires after 1.5 seconds while draft source highlights persist',

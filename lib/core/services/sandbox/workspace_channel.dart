@@ -8,11 +8,7 @@ import 'package:Kelivo/core/models/workspace_directory_access.dart';
 const String kWorkspaceMethodChannel = 'app.workspace';
 const String kWorkspaceEventChannel = 'app.workspace/events';
 
-/// Thin typed client over the workspace method/event channels.
-///
-/// Android (proot) and iOS (iSH) register the same channel names. Callers omit
-/// platform-specific keys (e.g. [ExecArgs.rootfsDir] on iOS) rather than
-/// sending nulls.
+/// Typed client for the Android Workspace plugin.
 class WorkspaceChannel {
   WorkspaceChannel({
     MethodChannel? methodChannel,
@@ -38,9 +34,7 @@ class WorkspaceChannel {
   Stream<Map<String, Object?>>? _eventStream;
 
   static bool get isSupportedPlatform =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS);
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   Stream<Map<String, Object?>> get events {
     return _eventStream ??= _events.receiveBroadcastStream().map(_asEventMap);
@@ -74,8 +68,8 @@ class WorkspaceChannel {
 
   Future<int?> ptyOpen({
     required String sessionId,
-    String? rootfsDir,
-    String? tmpDir,
+    required String rootfsDir,
+    required String tmpDir,
     required String cwd,
     Map<String, String> env = const <String, String>{},
     List<BindMount> binds = const <BindMount>[],
@@ -86,8 +80,8 @@ class WorkspaceChannel {
   }) async {
     final raw = await _invoke('ptyOpen', {
       'sessionId': sessionId,
-      if (rootfsDir != null) 'rootfsDir': rootfsDir,
-      if (tmpDir != null) 'tmpDir': tmpDir,
+      'rootfsDir': rootfsDir,
+      'tmpDir': tmpDir,
       'cwd': cwd,
       'env': env,
       'binds': [for (final bind in binds) bind.toMap()],
@@ -123,28 +117,6 @@ class WorkspaceChannel {
 
   Future<void> ptyClose(String sessionId) async {
     await _invoke('ptyClose', {'sessionId': sessionId});
-  }
-
-  Future<WorkspaceOkResult> installRootfs() async {
-    final raw = await _invoke('installRootfs');
-    return WorkspaceOkResult.fromMap(_asStringKeyedMap(raw, 'installRootfs'));
-  }
-
-  Future<WorkspaceOkResult> resetRootfs() async {
-    final raw = await _invoke('resetRootfs');
-    return WorkspaceOkResult.fromMap(_asStringKeyedMap(raw, 'resetRootfs'));
-  }
-
-  Future<void> boot() async {
-    await _invoke('boot');
-  }
-
-  Future<void> beginBackgroundTask() async {
-    await _invoke('beginBackgroundTask');
-  }
-
-  Future<void> endBackgroundTask() async {
-    await _invoke('endBackgroundTask');
   }
 
   Future<void> extractRootfs({
@@ -304,20 +276,6 @@ class WorkspaceChannelException implements Exception {
   String toString() => 'WorkspaceChannelException($code, $message)';
 }
 
-class WorkspaceOkResult {
-  const WorkspaceOkResult({required this.ok, this.needsRestart = false});
-
-  final bool ok;
-  final bool needsRestart;
-
-  factory WorkspaceOkResult.fromMap(Map<String, Object?> map) {
-    return WorkspaceOkResult(
-      ok: map['ok'] == true,
-      needsRestart: map['needsRestart'] == true,
-    );
-  }
-}
-
 class ProbeResult {
   const ProbeResult({
     required this.supported,
@@ -326,14 +284,6 @@ class ProbeResult {
     this.loaderPath,
     this.nativeLibDir,
     this.reason,
-    this.uid,
-    this.engine,
-    this.installed,
-    this.booted,
-    this.needsRestart,
-    this.rootfsVersion,
-    this.bundledVersion,
-    this.rootfsDir,
   });
 
   final bool supported;
@@ -343,18 +293,6 @@ class ProbeResult {
   final String? nativeLibDir;
   final String? reason;
 
-  /// Present when a future plugin reports the app uid. Android probe does not.
-  final int? uid;
-
-  /// iOS reports `ish`. Android omits this.
-  final String? engine;
-  final bool? installed;
-  final bool? booted;
-  final bool? needsRestart;
-  final String? rootfsVersion;
-  final String? bundledVersion;
-  final String? rootfsDir;
-
   factory ProbeResult.fromMap(Map<String, Object?> map) {
     return ProbeResult(
       supported: map['supported'] == true,
@@ -363,14 +301,6 @@ class ProbeResult {
       loaderPath: _readString(map['loaderPath']),
       nativeLibDir: _readString(map['nativeLibDir']),
       reason: _readString(map['reason']),
-      uid: _readInt(map['uid']),
-      engine: _readString(map['engine']),
-      installed: _readBool(map['installed']),
-      booted: _readBool(map['booted']),
-      needsRestart: _readBool(map['needsRestart']),
-      rootfsVersion: _readString(map['rootfsVersion']),
-      bundledVersion: _readString(map['bundledVersion']),
-      rootfsDir: _readString(map['rootfsDir']),
     );
   }
 }
@@ -378,8 +308,8 @@ class ProbeResult {
 class ExecArgs {
   const ExecArgs({
     required this.runId,
-    this.rootfsDir,
-    this.tmpDir,
+    required this.rootfsDir,
+    required this.tmpDir,
     required this.cwd,
     required this.command,
     this.timeoutMs = 60000,
@@ -391,8 +321,8 @@ class ExecArgs {
   });
 
   final String runId;
-  final String? rootfsDir;
-  final String? tmpDir;
+  final String rootfsDir;
+  final String tmpDir;
   final String cwd;
   final String command;
   final int timeoutMs;
@@ -404,8 +334,8 @@ class ExecArgs {
 
   Map<String, Object?> toMap() => {
     'runId': runId,
-    if (rootfsDir != null) 'rootfsDir': rootfsDir,
-    if (tmpDir != null) 'tmpDir': tmpDir,
+    'rootfsDir': rootfsDir,
+    'tmpDir': tmpDir,
     'cwd': cwd,
     'command': command,
     'timeoutMs': timeoutMs,
@@ -475,10 +405,5 @@ int? _readInt(Object? value) {
   if (value is int) return value;
   if (value is num) return value.toInt();
   if (value is String) return int.tryParse(value);
-  return null;
-}
-
-bool? _readBool(Object? value) {
-  if (value is bool) return value;
   return null;
 }

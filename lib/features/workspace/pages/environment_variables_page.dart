@@ -4,8 +4,6 @@ import 'package:provider/provider.dart';
 
 import 'package:Kelivo/core/models/environment_variable.dart';
 import 'package:Kelivo/core/providers/environment_provider.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/form_sheet.dart';
@@ -22,16 +20,6 @@ Future<void> openEnvironmentVariablesPage(BuildContext context) {
     value: provider,
     child: const EnvironmentVariablesPage(),
   );
-  if (useDesktopWorkspaceLayout(context)) {
-    return showAppDialog<void>(
-      context,
-      maxWidth: 640,
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.8,
-        child: page,
-      ),
-    );
-  }
   return Navigator.of(
     context,
   ).push<void>(MaterialPageRoute<void>(builder: (_) => page));
@@ -53,13 +41,8 @@ class _EnvironmentVariablesPageState extends State<EnvironmentVariablesPage> {
     final editor = _VariableEditor(
       provider: context.read<EnvironmentProvider>(),
       variable: variable,
-      desktop: useDesktopWorkspaceLayout(context),
     );
-    if (useDesktopWorkspaceLayout(context)) {
-      await showAppDialog<void>(context, maxWidth: 520, child: editor);
-    } else {
-      await showFormSheet<void>(context, builder: (_) => editor);
-    }
+    await showFormSheet<void>(context, builder: (_) => editor);
     if (mounted) setState(_visible.clear);
   }
 
@@ -95,7 +78,6 @@ class _EnvironmentVariablesPageState extends State<EnvironmentVariablesPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final env = context.watch<EnvironmentProvider>();
-    final desktop = useDesktopWorkspaceLayout(context);
     final body = ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
@@ -133,14 +115,6 @@ class _EnvironmentVariablesPageState extends State<EnvironmentVariablesPage> {
         IosSectionFooter(text: l10n.workspaceEnvVariablesScope),
       ],
     );
-    if (desktop) {
-      return Column(
-        children: [
-          AppDialogHeader(title: l10n.workspaceEnvVariablesTitle),
-          Expanded(child: body),
-        ],
-      );
-    }
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.workspaceEnvVariablesTitle),
@@ -195,14 +169,9 @@ class _EnvironmentVariablesPageState extends State<EnvironmentVariablesPage> {
 }
 
 class _VariableEditor extends StatefulWidget {
-  const _VariableEditor({
-    required this.provider,
-    required this.desktop,
-    this.variable,
-  });
+  const _VariableEditor({required this.provider, this.variable});
   final EnvironmentProvider provider;
   final EnvironmentVariable? variable;
-  final bool desktop;
 
   @override
   State<_VariableEditor> createState() => _VariableEditorState();
@@ -331,23 +300,7 @@ class _VariableEditorState extends State<_VariableEditor> {
     );
     return PopScope(
       canPop: !_busy,
-      child: widget.desktop
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AppDialogHeader(title: title),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(children: children),
-                    ),
-                  ),
-                ),
-                Padding(padding: const EdgeInsets.all(16), child: actions),
-              ],
-            )
-          : FormSheet(title: title, actions: actions, children: children),
+      child: FormSheet(title: title, actions: actions, children: children),
     );
   }
 }

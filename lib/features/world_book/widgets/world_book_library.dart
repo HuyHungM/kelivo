@@ -23,13 +23,11 @@ enum _OrderMode { books, groups }
 class WorldBookLibrary extends StatefulWidget {
   const WorldBookLibrary({
     super.key,
-    required this.desktop,
     required this.onAddBook,
     required this.onImport,
     required this.buildBook,
   });
 
-  final bool desktop;
   final Future<void> Function({String? groupId}) onAddBook;
   final Future<void> Function({String? groupId}) onImport;
   final Widget Function(
@@ -119,9 +117,7 @@ class _WorldBookLibraryState extends State<WorldBookLibrary> {
     final provider = context.read<WorldBookProvider>();
     final confirmed = await showAdaptiveForm<bool>(
       context,
-      desktop: widget.desktop,
       builder: (dialogContext) => AdaptiveForm(
-        desktop: widget.desktop,
         title: l10n.worldBookGroupDelete,
         actions: FormSheetActions(
           cancelLabel: l10n.worldBookCancel,
@@ -147,11 +143,7 @@ class _WorldBookLibraryState extends State<WorldBookLibrary> {
     final selected = _selectedBooks;
     if (selected == null || selected.isEmpty) return;
     final provider = context.read<WorldBookProvider>();
-    final destination = await chooseWorldBookGroup(
-      context,
-      desktop: widget.desktop,
-      moving: true,
-    );
+    final destination = await chooseWorldBookGroup(context, moving: true);
     if (destination == null || !mounted) return;
     final saved = await _save(
       () => provider.moveBooksToGroup(selected, destination.groupId),
@@ -164,10 +156,9 @@ class _WorldBookLibraryState extends State<WorldBookLibrary> {
     }
   }
 
-  void _openGroupMenu(BuildContext anchor, String id, String name) {
+  void _openGroupMenu(String id, String name) {
     final l10n = AppLocalizations.of(context)!;
     _showActions(
-      anchor,
       title: name,
       items: [
         ActionSheetItem(
@@ -195,18 +186,8 @@ class _WorldBookLibraryState extends State<WorldBookLibrary> {
     );
   }
 
-  void _showActions(
-    BuildContext anchor, {
-    String? title,
-    required List<ActionSheetItem> items,
-  }) {
-    final box = anchor.findRenderObject() as RenderBox;
-    showAdaptiveActionMenu(
-      context,
-      anchor: box.localToGlobal(Offset(0, box.size.height)),
-      title: title,
-      items: items,
-    );
+  void _showActions({String? title, required List<ActionSheetItem> items}) {
+    showMobileActionSheet(context, title: title, items: items);
   }
 
   Widget _groupHeading(String? id, String name, int count) {
@@ -231,7 +212,7 @@ class _WorldBookLibraryState extends State<WorldBookLibrary> {
               tooltip: l10n.worldBookGroupActions,
               semanticLabel: '$name · ${l10n.worldBookGroupActions}',
               enabled: !_saving,
-              onTap: () => _openGroupMenu(anchor, id, name),
+              onTap: () => _openGroupMenu(id, name),
             ),
           ),
       ],
@@ -259,9 +240,7 @@ class _WorldBookLibraryState extends State<WorldBookLibrary> {
       );
     }
     final showGroups = names.isNotEmpty && _orderMode != _OrderMode.books;
-    final padding = widget.desktop
-        ? EdgeInsets.zero
-        : const EdgeInsets.symmetric(horizontal: 16);
+    const padding = EdgeInsets.symmetric(horizontal: 16);
     return CustomScrollView(
       controller: _scroll,
       slivers: [
@@ -286,7 +265,7 @@ class _WorldBookLibraryState extends State<WorldBookLibrary> {
             ],
           ),
         ),
-        SliverToBoxAdapter(child: SizedBox(height: widget.desktop ? 0 : 84)),
+        const SliverToBoxAdapter(child: SizedBox(height: 84)),
       ],
     );
   }
@@ -436,7 +415,6 @@ class _WorldBookLibraryState extends State<WorldBookLibrary> {
   }
 
   Widget _dragProxy(Widget child, int index, Animation<double> animation) {
-    if (widget.desktop) return TooltipVisibility(visible: false, child: child);
     return AnimatedBuilder(
       animation: animation,
       child: child,
@@ -477,21 +455,13 @@ class _WorldBookLibraryState extends State<WorldBookLibrary> {
         ? [doneButton]
         : selected == null
         ? [
-            if (widget.desktop)
-              IosTextButton(
-                label: l10n.worldBookGroupNew,
-                icon: Lucide.FolderPlus,
-                fontSize: 13,
-                onPressed: available ? _editGroupName : null,
-              )
-            else
-              IosIconButton(
-                icon: Lucide.FolderPlus,
-                minSize: 44,
-                tooltip: l10n.worldBookGroupNew,
-                enabled: available,
-                onTap: _editGroupName,
-              ),
+            IosIconButton(
+              icon: Lucide.FolderPlus,
+              minSize: 44,
+              tooltip: l10n.worldBookGroupNew,
+              enabled: available,
+              onTap: _editGroupName,
+            ),
             if (canSelectBooks || canOrderGroups)
               Builder(
                 builder: (anchor) => IosIconButton(
@@ -501,7 +471,6 @@ class _WorldBookLibraryState extends State<WorldBookLibrary> {
                   tooltip: l10n.worldBookGroupActions,
                   enabled: available,
                   onTap: () => _showActions(
-                    anchor,
                     items: [
                       if (canSelectBooks)
                         ActionSheetItem(
@@ -550,36 +519,6 @@ class _WorldBookLibraryState extends State<WorldBookLibrary> {
           ];
     final body = _bookList(provider, l10n, groups, books);
 
-    if (widget.desktop) {
-      return Container(
-        alignment: Alignment.topCenter,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  ...actions,
-                ],
-              ),
-              Expanded(child: body),
-            ],
-          ),
-        ),
-      );
-    }
     return SelectionBackScope(
       selecting: selected != null || arranging,
       onCancel: _leaveEditing,

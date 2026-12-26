@@ -104,6 +104,106 @@ void main() {
   );
 
   test(
+    'hidden retries request one attempt each and return the original bytes',
+    () async {
+      var dispatches = 0;
+      var budgetRequests = 0;
+      const body = 'retry-body-bytes';
+      final transport = MockClient((_) async {
+        dispatches++;
+        return http.Response(body, 200);
+      });
+      final uri = Uri.parse('https://example.test/chat');
+      var returned = <int>[];
+
+      final attemptsStarted = await ModelRequestAttempts.run(
+        action: () async {
+          final visible = ModelRequestAttempts.wrap(transport);
+          expect(budgetRequests, 0);
+          returned = await (await visible.send(
+            http.Request('POST', uri),
+          )).stream.toBytes();
+          for (var retry = 0; retry < 3; retry++) {
+            await ModelRequestAttempts.additionalAttempt();
+            returned = await (await transport.send(
+              http.Request('POST', uri),
+            )).stream.toBytes();
+            expect(budgetRequests, dispatches - 1);
+          }
+          return dispatches;
+        },
+        onAdditionalAttempt: () async => budgetRequests++,
+      );
+
+      expect(returned, utf8.encode(body));
+      expect(attemptsStarted, 4);
+      expect(budgetRequests, attemptsStarted - 1);
+    },
+  );
+
+  test('a refused budget stops dispatch before the transport', () async {
+    var dispatches = 0;
+    var budgetRequests = 0;
+    var dispatchesAtRefusal = 0;
+    final transport = MockClient((_) async {
+      dispatches++;
+      return http.Response('', 200);
+    });
+    final uri = Uri.parse('https://example.test/chat');
+
+    await expectLater(
+      ModelRequestAttempts.run(
+        action: () async {
+          final visible = ModelRequestAttempts.wrap(transport);
+          await (await visible.send(
+            http.Request('POST', uri),
+          )).stream.drain<void>();
+          await ModelRequestAttempts.additionalAttempt();
+          await transport.send(http.Request('POST', uri));
+        },
+        onAdditionalAttempt: () async {
+          budgetRequests++;
+          dispatchesAtRefusal = dispatches;
+          throw StateError('attempt budget refused');
+        },
+      ),
+      throwsStateError,
+    );
+
+    expect(budgetRequests, 1);
+    expect(dispatches - dispatchesAtRefusal, 0);
+  });
+
+  test(
+    'file requests do not consume the initial model attempt budget',
+    () async {
+      var budgetRequests = 0;
+      final transport = MockClient((_) async => http.Response('', 200));
+      final uri = Uri.parse('https://example.test/chat');
+      await ModelRequestAttempts.run(
+        action: () async {
+          final visible = ModelRequestAttempts.wrap(transport);
+          await (await visible.send(
+            http.MultipartRequest(
+              'POST',
+              Uri.parse('https://example.test/messages/files'),
+            ),
+          )).stream.drain<void>();
+          expect(budgetRequests, 0);
+          await (await visible.send(
+            http.Request('POST', uri),
+          )).stream.drain<void>();
+          await ModelRequestAttempts.additionalAttempt();
+        },
+        onAdditionalAttempt: () async => budgetRequests++,
+      );
+      await ModelRequestAttempts.additionalAttempt();
+
+      expect(budgetRequests, 1);
+    },
+  );
+
+  test(
     'one complete request without an extra merge, aggregate usage once',
     () async {
       final prompts = <String>[];

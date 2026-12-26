@@ -73,6 +73,7 @@ final class BusinessMigrationEngine {
     BusinessSnapshot route(Map<String, Object?> source) =>
         BusinessSettingsRouter.normalizeAndRoute(
           source,
+          preserveStoredProviderConflicts: true,
           preserveExplicitEmptyInstructionList: true,
           assumePreV3EmbeddingMigrationWhenVersionMissing: true,
         );

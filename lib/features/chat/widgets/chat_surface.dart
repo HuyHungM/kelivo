@@ -126,6 +126,7 @@ Widget buildSharedChatSurface(
         child: MarkdownSurfaceScope(
           kind: MarkdownSurfaceKind.tinted,
           backgroundColor: defaultColor,
+          isDefaultTint: true,
           child: content,
         ),
       );

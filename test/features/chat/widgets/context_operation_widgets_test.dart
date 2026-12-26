@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:Kelivo/desktop/widgets/desktop_select_dropdown.dart';
 import '../../../support/compression_options_pump.dart';
 import 'package:Kelivo/features/chat/widgets/compression_controls.dart';
 import 'package:Kelivo/shared/widgets/ios_form_text_field.dart';
@@ -7,7 +6,6 @@ import 'package:Kelivo/features/chat/widgets/message_export_sheet.dart'
     show exportContextNodeText;
 import 'package:Kelivo/l10n/app_localizations_en.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -125,7 +123,7 @@ void main() {
   );
 
   check('compression settings paint while metadata is pending', (tester) async {
-    await prepare(tester, TargetPlatform.macOS);
+    await prepare(tester, TargetPlatform.android);
     final history = Completer<CompressionHistory>();
     await tester.pumpWidget(
       app(CompressContextOptionsDialog(loadHistory: () => history.future)),
@@ -164,64 +162,57 @@ void main() {
   });
 
   for (final direction in TextDirection.values) {
-    check('desktop compression menus open from the action column ($direction)', (
-      tester,
-    ) async {
-      await prepare(tester, TargetPlatform.macOS);
-      await tester.pumpWidget(
-        app(
-          Directionality(
-            textDirection: direction,
-            child: CompressContextOptionsDialog(
-              loadHistory: () async =>
-                  CompressionHistory.fromMessages(const [], const []),
+    check(
+      'mobile compression sheets open from their setting rows ($direction)',
+      (tester) async {
+        await prepare(tester, TargetPlatform.android);
+        await tester.pumpWidget(
+          app(
+            Directionality(
+              textDirection: direction,
+              child: CompressContextOptionsDialog(
+                loadHistory: () async =>
+                    CompressionHistory.fromMessages(const [], const []),
+              ),
             ),
+            locale: const Locale('zh'),
           ),
-          locale: const Locale('zh'),
-        ),
-      );
-      await settleCompressionOptions(tester);
-      final l = AppLocalizations.of(
-        tester.element(find.byType(CompressContextOptionsDialog)),
-      )!;
-      final toggle = find.byWidgetPredicate(
-        (w) =>
-            w is IosSwitch && w.semanticLabel == l.compressionContinueInNewChat,
-      );
-      final switchBounds = tester.getRect(toggle);
-      final columnX = direction == TextDirection.rtl
-          ? switchBounds.left + 4
-          : switchBounds.right - 4;
-      Future<void> open(String label) async {
-        await tester.tapAt(
-          Offset(columnX, tester.getCenter(find.text(label)).dy),
         );
-        await tester.pumpAndSettle();
-      }
+        await settleCompressionOptions(tester);
+        final l = AppLocalizations.of(
+          tester.element(find.byType(CompressContextOptionsDialog)),
+        )!;
+        final toggle = find.byWidgetPredicate(
+          (w) =>
+              w is IosSwitch &&
+              w.semanticLabel == l.compressionContinueInNewChat,
+        );
+        expect(toggle, findsOneWidget);
+        await openCompressionChoice<CompressContextLimitMode>(
+          tester,
+          l.compressionManualRange,
+        );
+        await tester.tap(find.text(l.compressContextKeepStart));
+        await settleCompressionOptions(tester);
+        expect(find.text(l.compressContextMaxCharsLabel), findsOneWidget);
 
-      await open(l.compressionManualRange);
-      await tester.tap(find.text(l.compressContextKeepStart));
-      await settleCompressionOptions(tester);
-      expect(find.text(l.compressContextMaxCharsLabel), findsOneWidget);
-
-      await open(l.compressionMethod);
-      final method = find.byType(DesktopSelectDropdown<bool>);
-      final trigger = tester.getRect(method);
-      final native = find.text(l.compressionViaServer);
-      // The wider popup remains selectable beyond the trigger toward the label.
-      final insideMenu = direction == TextDirection.rtl
-          ? trigger.right + 2
-          : trigger.left - 2;
-      await tester.tapAt(Offset(insideMenu, tester.getCenter(native).dy));
-      await settleCompressionOptions(tester);
-      expect(tester.widget<DesktopSelectDropdown<bool>>(method).value, isTrue);
-    });
+        await openCompressionChoice<bool>(tester, l.compressionMethod);
+        await tester.tap(find.text(l.compressionViaServer));
+        await settleCompressionOptions(tester);
+        expect(
+          tester
+              .widget<CompressionMethodRow>(find.byType(CompressionMethodRow))
+              .native,
+          isTrue,
+        );
+      },
+    );
   }
 
   check('preview runs only on request and drops a stale result', (
     tester,
   ) async {
-    await prepare(tester, TargetPlatform.macOS);
+    await prepare(tester, TargetPlatform.android);
     final requests = <CompressContextOptions>[];
     final pending = <Completer<CompressionRequestPreview>>[];
     await tester.pumpWidget(
@@ -252,11 +243,11 @@ void main() {
     await tester.pump();
     expect(
       tester
-          .widget<DesktopSelectDropdown<CompressContextLimitMode>>(
-            find.byType(DesktopSelectDropdown<CompressContextLimitMode>),
+          .widget<CompressionSelectRow<CompressContextLimitMode>>(
+            find.byKey(const ValueKey('compression-range')),
           )
-          .enabled,
-      isFalse,
+          .onSelected,
+      isNull,
     );
     await tester.tap(button);
     expect(requests, hasLength(1));
@@ -327,7 +318,7 @@ void main() {
   check('a failed local preview shows the reason beside the action', (
     tester,
   ) async {
-    await prepare(tester, TargetPlatform.macOS);
+    await prepare(tester, TargetPlatform.android);
     final l10n = AppLocalizationsEn();
     final failure = StateError('preview_read_failed: disk I/O error');
     await tester.pumpWidget(
@@ -363,7 +354,7 @@ void main() {
     expect(find.byTooltip(l10n.backupProgressCopyError), findsOneWidget);
   });
 
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     check(
       'imported native details have source navigation but no undo on $platform',
       (tester) async {
@@ -416,11 +407,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(l10n.contextDetailAfterUndo), findsNothing);
         expect(find.text(l10n.contextDetailReplaced), findsNothing);
-        await tester.tap(
-          platform == TargetPlatform.macOS
-              ? find.byIcon(LucideIcons.ellipsis)
-              : find.text(l10n.contextMore),
-        );
+        await tester.tap(find.text(l10n.contextMore));
         await tester.pumpAndSettle();
         await tester.tap(find.text(l10n.compressionNativeOpenSource));
         await tester.pumpAndSettle();
@@ -473,7 +460,6 @@ void main() {
           app(
             ContextOperationContent(
               operation: native,
-              initiallyEditing: true,
               rangeLabel: '1–10',
               onClose: () {},
               onUndo: () async {
@@ -504,7 +490,7 @@ void main() {
     );
   }
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+  for (final platform in [TargetPlatform.android]) {
     check(
       'fixed start divider identifies the pin and opens details on $platform',
       (tester) async {
@@ -534,51 +520,6 @@ void main() {
       },
     );
   }
-
-  check(
-    'desktop undo appears on hover and keyboard focus without opening details',
-    (tester) async {
-      await prepare(tester, TargetPlatform.macOS);
-      var opens = 0, undos = 0;
-      await tester.pumpWidget(
-        app(
-          Center(
-            child: SizedBox(
-              width: 560,
-              child: ContextOperationDivider(
-                operation: op,
-                onOpen: () => opens++,
-                onUndo: () => undos++,
-              ),
-            ),
-          ),
-        ),
-      );
-      final undo = find.byKey(const ValueKey('undo-context-summary'));
-      expect(undo, findsNothing);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: Offset.zero);
-      await mouse.moveTo(tester.getCenter(find.text('Context compressed')));
-      await tester.pump();
-      expect(undo, findsOneWidget);
-      await mouse.moveTo(Offset.zero);
-      await tester.pump();
-      expect(undo, findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-      expect(undo, findsOneWidget);
-      expect(find.byTooltip('Undo this compression'), findsOneWidget);
-      await tester.tap(undo);
-      await tester.pump();
-      expect(undos, 1);
-      expect(opens, 0);
-      await tester.tap(find.text('Context compressed'));
-      await tester.pump();
-      expect(opens, 1);
-      await mouse.removePointer();
-      expect(tester.takeException(), isNull);
-    },
-  );
 
   check('mobile divider has direct undo and editing uses a full screen page', (
     tester,
@@ -644,7 +585,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+  for (final platform in [TargetPlatform.android]) {
     for (final failure in [
       'context_budget_exceeded',
       'SQLITE_FULL: database or disk is full',
@@ -709,54 +650,7 @@ void main() {
     }
   }
 
-  check('desktop edits are explicit and empty summaries disable save', (
-    tester,
-  ) async {
-    await prepare(tester, TargetPlatform.macOS);
-    final saves = <String>[];
-    await tester.pumpWidget(
-      app(
-        ContextDialog(
-          maxWidth: 560,
-          child: ContextOperationContent(
-            operation: op,
-            onClose: () {},
-            onSave: (value) async {
-              saves.add(value);
-              return false;
-            },
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('Edit'));
-    await tester.pump();
-    expect(find.byType(ContextSummaryEditorPage), findsNothing);
-    await tester.enterText(find.byType(TextField), 'unsaved');
-    await tester.tap(find.text('Cancel'));
-    await tester.pump();
-    expect(saves, isEmpty);
-    await tester.tap(find.text('Edit'));
-    await tester.pump();
-    await tester.enterText(find.byType(TextField), '   ');
-    await tester.pump();
-    expect(
-      tester
-          .widget<ContextDialogActionButton>(
-            find.widgetWithText(ContextDialogActionButton, 'Save'),
-          )
-          .onTap,
-      isNull,
-    );
-    await tester.enterText(find.byType(TextField), 'edited decision');
-    await tester.pump();
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(saves, ['edited decision']);
-    expect(tester.takeException(), isNull);
-  });
-
-  for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+  for (final platform in [TargetPlatform.android]) {
     check(
       'summary details fold and long text uses one reading scroll on $platform',
       (tester) async {
@@ -829,7 +723,7 @@ void main() {
   check('task states share one divider and terminal notices leave no line', (
     tester,
   ) async {
-    await prepare(tester, TargetPlatform.macOS);
+    await prepare(tester, TargetPlatform.android);
     final task = ContextCompressionTask(
       id: 'job',
       conversationId: 'chat',
@@ -888,7 +782,7 @@ void main() {
   check(
     'short history disables compression and advanced inputs start collapsed',
     (tester) async {
-      await prepare(tester, TargetPlatform.macOS);
+      await prepare(tester, TargetPlatform.android);
       final messages = [
         for (var i = 0; i < 4; i++)
           ChatMessage(
@@ -934,11 +828,7 @@ void main() {
     },
   );
 
-  for (final platform in [
-    TargetPlatform.iOS,
-    TargetPlatform.android,
-    TargetPlatform.macOS,
-  ]) {
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     check('manual scope exposes only applicable inputs on $platform', (
       tester,
     ) async {
@@ -1107,11 +997,12 @@ void main() {
         Builder(
           builder: (context) => TextButton(
             onPressed: () async {
-              selected = await showDialog<CompressContextOptions>(
+              selected = await showCompressContextOptions(
                 context: context,
-                builder: (_) => CompressContextOptionsDialog(
+                builder: (sheet) => CompressContextOptionsDialog(
                   loadHistory: () async =>
                       CompressionHistory.fromMessages(messages, const []),
+                  sheet: sheet,
                 ),
               );
             },
@@ -1196,10 +1087,7 @@ void main() {
   for (final brightness in Brightness.values) {
     for (final size in [const Size(320, 440), const Size(1000, 720)]) {
       check('details fit $size in $brightness with large text', (tester) async {
-        await prepare(
-          tester,
-          size.width < 600 ? TargetPlatform.android : TargetPlatform.macOS,
-        );
+        await prepare(tester, TargetPlatform.android);
         await tester.binding.setSurfaceSize(size);
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.pumpWidget(

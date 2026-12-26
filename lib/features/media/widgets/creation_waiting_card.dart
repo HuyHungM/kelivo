@@ -19,7 +19,6 @@ import '../../../core/database/app_database.dart';
 import '../../../core/models/media_creation.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/animations/status_animation.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/thinking_sheen.dart';
 import '../../../theme/app_font_weights.dart';
 import '../../../theme/app_semantic_colors.dart';
@@ -542,9 +541,7 @@ class _CreationWaitingCardState extends State<CreationWaitingCard>
     };
     final animated =
         _foreground && _visible && !MediaQuery.disableAnimationsOf(context);
-    final radius = BorderRadius.circular(
-      ResponsiveHelper.isDesktop(context) ? 16 : 14,
-    );
+    final radius = BorderRadius.circular(14);
     return VisibilityDetector(
       key: _visibilityKey,
       onVisibilityChanged: _visibilityChanged,

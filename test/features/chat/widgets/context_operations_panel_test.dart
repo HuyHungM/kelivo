@@ -302,7 +302,7 @@ void main() {
     await pumpUntil(tester, () => loadedRows(tester) == count);
   }
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+  for (final platform in [TargetPlatform.android]) {
     check(
       'history loads 3 then 10 at a time and resets on reopen on $platform',
       (tester) async {
@@ -780,11 +780,7 @@ void main() {
     (widget) => widget is IosIconButton && widget.semanticLabel == 'Close',
   );
 
-  for (final platform in [
-    TargetPlatform.android,
-    TargetPlatform.iOS,
-    TargetPlatform.macOS,
-  ]) {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     for (final openResult in [false, true]) {
       check(
         'viewed completion clears its notice and preserves the result on $platform (open result: $openResult)',
@@ -988,7 +984,6 @@ void main() {
                   inputFocus: focus,
                   inputController: input,
                   mediaController: ChatInputBarController(),
-                  isTablet: false,
                   isLoading: false,
                   isToolModel: (_, _) => false,
                   isReasoningModel: (_, _) => false,

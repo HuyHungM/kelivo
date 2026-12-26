@@ -46,20 +46,7 @@ class _AboutPageState extends State<AboutPage> {
 
   Future<void> _loadInfo() async {
     final pkg = await PackageInfo.fromPlatform();
-    String sys;
-    if (Platform.isAndroid) {
-      sys = 'Android';
-    } else if (Platform.isIOS) {
-      sys = 'iOS';
-    } else if (Platform.isMacOS) {
-      sys = 'macOS';
-    } else if (Platform.isWindows) {
-      sys = 'Windows';
-    } else if (Platform.isLinux) {
-      sys = 'Linux';
-    } else {
-      sys = Platform.operatingSystem;
-    }
+    final sys = Platform.isAndroid ? 'Android' : Platform.operatingSystem;
     if (!mounted) return;
     setState(() {
       _version = pkg.version;

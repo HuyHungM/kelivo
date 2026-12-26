@@ -1,45 +1,15 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import '../../icons/lucide_adapter.dart' as lucide;
 import '../../l10n/app_localizations.dart';
 import '../../theme/app_font_weights.dart';
 import 'ios_tactile.dart';
-import 'ios_tile_button.dart';
 
 Future<int?> showIosTimePicker(
   BuildContext context, {
   int? initialMinutes,
   required String title,
-}) async {
-  if (_isDesktopPlatform) {
-    return _showIosDesktopTimeDialog(
-      context,
-      initialMinutes: initialMinutes,
-      title: title,
-    );
-  }
-
-  return _showIosMobileTimePicker(
-    context,
-    initialMinutes: initialMinutes,
-    title: title,
-  );
-}
-
-bool get _isDesktopPlatform =>
-    defaultTargetPlatform == TargetPlatform.macOS ||
-    defaultTargetPlatform == TargetPlatform.windows ||
-    defaultTargetPlatform == TargetPlatform.linux;
-
-Future<int?> _showIosMobileTimePicker(
-  BuildContext context, {
-  int? initialMinutes,
-  required String title,
-}) async {
+}) {
   final initial = _resolveInitialTimeMinutes(initialMinutes);
-
   return showModalBottomSheet<int>(
     context: context,
     isScrollControlled: true,
@@ -48,39 +18,8 @@ Future<int?> _showIosMobileTimePicker(
       return _IosTimeWheelPanel(
         initialMinutes: initial,
         title: title,
-        isDesktop: false,
         onCancel: () => Navigator.of(ctx).pop(),
         onSave: (minutes) => Navigator.of(ctx).pop(minutes),
-      );
-    },
-  );
-}
-
-Future<int?> _showIosDesktopTimeDialog(
-  BuildContext context, {
-  int? initialMinutes,
-  required String title,
-}) {
-  final initial = _resolveInitialTimeMinutes(initialMinutes);
-
-  return showDialog<int>(
-    context: context,
-    builder: (ctx) {
-      return Dialog(
-        elevation: 0,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: _IosTimeWheelPanel(
-            initialMinutes: initial,
-            title: title,
-            isDesktop: true,
-            onCancel: () => Navigator.of(ctx).pop(),
-            onSave: (minutes) => Navigator.of(ctx).pop(minutes),
-          ),
-        ),
       );
     },
   );
@@ -96,14 +35,12 @@ class _IosTimeWheelPanel extends StatefulWidget {
   const _IosTimeWheelPanel({
     required this.initialMinutes,
     required this.title,
-    required this.isDesktop,
     required this.onCancel,
     required this.onSave,
   });
 
   final int initialMinutes;
   final String title;
-  final bool isDesktop;
   final VoidCallback onCancel;
   final ValueChanged<int> onSave;
 
@@ -151,80 +88,55 @@ class _IosTimeWheelPanelState extends State<_IosTimeWheelPanel> {
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    final radius = widget.isDesktop
-        ? BorderRadius.circular(18)
-        : BorderRadius.circular(22);
-    final borderColor = cs.outlineVariant.withValues(
-      alpha: widget.isDesktop ? 0.24 : 0.12,
-    );
+    final radius = BorderRadius.circular(22);
     final selectedTime = TimeOfDay(
       hour: _selectedHour,
       minute: _selectedMinute,
     ).format(context);
-    final panelColor = widget.isDesktop ? cs.surface : cs.surfaceContainerHigh;
 
     final panel = Material(
       color: Colors.transparent,
       child: Container(
-        key: widget.isDesktop
-            ? const ValueKey('ios-time-picker-desktop-sheet')
-            : const ValueKey('ios-time-picker-mobile-sheet'),
-        width: widget.isDesktop ? null : double.infinity,
-        margin: widget.isDesktop
-            ? EdgeInsets.zero
-            : EdgeInsets.only(left: 12, right: 12, bottom: 12 + bottomInset),
+        key: const ValueKey('ios-time-picker-mobile-sheet'),
+        width: double.infinity,
+        margin: EdgeInsets.only(left: 12, right: 12, bottom: 12 + bottomInset),
         decoration: BoxDecoration(
-          color: panelColor,
+          color: cs.surfaceContainerHigh,
           borderRadius: radius,
-          border: widget.isDesktop ? Border.all(color: borderColor) : null,
-          boxShadow: widget.isDesktop
-              ? [
-                  BoxShadow(
-                    color: cs.shadow.withValues(alpha: isDark ? 0.32 : 0.12),
-                    blurRadius: 28,
-                    offset: const Offset(0, 16),
-                  ),
-                ]
-              : null,
         ),
         child: ClipRRect(
           borderRadius: radius,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildHeader(context, l10n, cs),
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  widget.isDesktop ? 22 : 18,
-                  widget.isDesktop ? 18 : 12,
-                  widget.isDesktop ? 22 : 18,
-                  widget.isDesktop ? 8 : 14,
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      selectedTime,
-                      style: TextStyle(
-                        fontSize: widget.isDesktop ? 30 : 28,
-                        fontWeight: AppFontWeights.emphasis,
-                        letterSpacing: 0,
-                        color: cs.primary,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildHeader(context, l10n, cs),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+                  child: Column(
+                    children: [
+                      Text(
+                        selectedTime,
+                        style: TextStyle(
+                          fontSize: 28,
+                          fontWeight: AppFontWeights.emphasis,
+                          letterSpacing: 0,
+                          color: cs.primary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildWheels(context, cs, isDark),
-                  ],
+                      const SizedBox(height: 12),
+                      _buildWheels(context, cs, isDark),
+                    ],
+                  ),
                 ),
-              ),
-              if (widget.isDesktop) _buildDesktopActions(context, l10n, cs),
-              if (!widget.isDesktop) _buildMobileActions(context, l10n, cs),
-            ],
+                _buildMobileActions(context, l10n, cs),
+              ],
+            ),
           ),
         ),
       ),
     );
 
-    if (widget.isDesktop) return panel;
     return SafeArea(top: false, child: panel);
   }
 
@@ -233,23 +145,6 @@ class _IosTimeWheelPanelState extends State<_IosTimeWheelPanel> {
     AppLocalizations l10n,
     ColorScheme cs,
   ) {
-    if (widget.isDesktop) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(22, 20, 22, 14),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            widget.title,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: AppFontWeights.emphasis,
-              color: cs.onSurface,
-            ),
-          ),
-        ),
-      );
-    }
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
       child: Center(
@@ -379,37 +274,6 @@ class _IosTimeWheelPanelState extends State<_IosTimeWheelPanel> {
             ),
           );
         }),
-      ),
-    );
-  }
-
-  Widget _buildDesktopActions(
-    BuildContext context,
-    AppLocalizations l10n,
-    ColorScheme cs,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 4, 22, 20),
-      child: Row(
-        children: [
-          Expanded(
-            child: IosTileButton(
-              label: l10n.backupPageCancel,
-              icon: lucide.Lucide.X,
-              onTap: widget.onCancel,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: IosTileButton(
-              label: l10n.backupPageSave,
-              icon: lucide.Lucide.Check,
-              backgroundColor: cs.primary,
-              foregroundColor: cs.primary,
-              onTap: _save,
-            ),
-          ),
-        ],
       ),
     );
   }

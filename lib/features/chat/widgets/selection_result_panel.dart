@@ -1,6 +1,5 @@
 import '../../../core/models/usage_event.dart';
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -15,9 +14,6 @@ import '../../../core/services/api/stream/stream_chunk.dart';
 import '../../../core/services/chat/chat_service.dart';
 import '../../../core/services/haptics.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../desktop/desktop_context_menu.dart';
-import '../../../desktop/desktop_glass_popover.dart';
-import '../../../theme/app_font_weights.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/ios_text_button.dart';
 import '../../../shared/widgets/option_sheet.dart';
@@ -25,13 +21,11 @@ import 'selection_panel.dart';
 import '../../home/utils/model_display_helper.dart';
 import '../../settings/widgets/language_select_sheet.dart';
 import '../controllers/selection_translation_controller.dart';
-import 'quote_chip.dart' show selectionUsesDesktop;
 
 Future<void> showSelectionTranslationPanel(
   BuildContext context, {
   required ChatMessage message,
   required String text,
-  required Rect anchor,
 }) async {
   final settings = context.read<SettingsProvider>();
   final chat = context.read<ChatService>();
@@ -101,53 +95,7 @@ Future<void> showSelectionTranslationPanel(
         settings.setTranslateTargetLang(language.code),
   );
   try {
-    if (!selectionUsesDesktop) {
-      await showSelectionSheet(context, builder: panel);
-    } else {
-      await showGeneralDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        barrierLabel: MaterialLocalizations.of(
-          context,
-        ).modalBarrierDismissLabel,
-        barrierColor: Colors.transparent,
-        transitionDuration: const Duration(milliseconds: 120),
-        pageBuilder: (context, animation, secondaryAnimation) {
-          final size = MediaQuery.sizeOf(context);
-          final padding = MediaQuery.paddingOf(context);
-          final width = math.min(392.0, size.width - 24);
-          final left = anchor.left.clamp(
-            12.0,
-            math.max(12, size.width - width - 12),
-          );
-          final top = (anchor.bottom + 8).clamp(
-            padding.top + 12,
-            math.max(padding.top + 12, size.height - padding.bottom - 240),
-          );
-          return Stack(
-            children: [
-              Positioned(
-                top: top.toDouble(),
-                left: left.toDouble(),
-                width: width,
-                child: DesktopGlassPanel(
-                  borderRadius: BorderRadius.circular(10),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: math.min(
-                        480,
-                        math.max(100, size.height - top - padding.bottom - 12),
-                      ),
-                    ),
-                    child: panel(context),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      );
-    }
+    await showSelectionSheet(context, builder: panel);
   } finally {
     controller.dispose();
   }
@@ -168,7 +116,6 @@ class SelectionResultPanel extends StatefulWidget {
 }
 
 class _SelectionResultPanelState extends State<SelectionResultPanel> {
-  final _languageAnchor = GlobalKey();
   late LanguageOption _language;
 
   @override
@@ -183,34 +130,18 @@ class _SelectionResultPanelState extends State<SelectionResultPanel> {
     final languages = context
         .read<SettingsProvider>()
         .visibleTranslationLanguages;
-    LanguageOption? selected;
-    if (selectionUsesDesktop) {
-      await showDesktopAnchoredMenu(
-        context,
-        anchorKey: _languageAnchor,
-        items: [
-          for (final language in languages)
-            DesktopContextMenuItem(
-              label: languageDisplayName(l10n, language),
-              checked: language.code == _language.code,
-              onTap: () => selected = language,
-            ),
-        ],
-      );
-    } else {
-      selected = await showOptionSheet<LanguageOption>(
-        context,
-        title: l10n.languageSelectSheetTitle,
-        selected: _language,
-        items: [
-          for (final language in languages)
-            OptionSheetItem(
-              value: language,
-              label: languageDisplayName(l10n, language),
-            ),
-        ],
-      );
-    }
+    final selected = await showOptionSheet<LanguageOption>(
+      context,
+      title: l10n.languageSelectSheetTitle,
+      selected: _language,
+      items: [
+        for (final language in languages)
+          OptionSheetItem(
+            value: language,
+            label: languageDisplayName(l10n, language),
+          ),
+      ],
+    );
     final language = selected;
     if (!mounted || language == null || language.code == _language.code) return;
     setState(() => _language = language);
@@ -225,14 +156,10 @@ class _SelectionResultPanelState extends State<SelectionResultPanel> {
       button: true,
       label: l10n.languageSelectSheetTitle,
       child: IosCardPress(
-        key: _languageAnchor,
         focusable: true,
         baseColor: Colors.transparent,
         borderRadius: BorderRadius.circular(8),
-        padding: EdgeInsets.symmetric(
-          horizontal: 6,
-          vertical: selectionUsesDesktop ? 4 : 6,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         onTap: _selectLanguage,
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -242,10 +169,7 @@ class _SelectionResultPanelState extends State<SelectionResultPanel> {
                 languageDisplayName(l10n, _language),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: selectionUsesDesktop ? 11 : 13,
-                  color: cs.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
               ),
             ),
             const SizedBox(width: 6),
@@ -266,7 +190,6 @@ class _SelectionResultPanelState extends State<SelectionResultPanel> {
       final busy =
           state.status == SelectionTranslationStatus.loading ||
           state.status == SelectionTranslationStatus.streaming;
-      final desktop = selectionUsesDesktop;
       final VoidCallback? copy = busy || state.result.isEmpty
           ? null
           : () async {
@@ -282,12 +205,12 @@ class _SelectionResultPanelState extends State<SelectionResultPanel> {
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: desktop ? 12 : 13,
-            height: desktop ? 1.45 : 1.5,
+            fontSize: 13,
+            height: 1.5,
             color: cs.onSurfaceVariant,
           ),
         ),
-        SizedBox(height: desktop ? 8 : 12),
+        const SizedBox(height: 12),
         if (state.status == SelectionTranslationStatus.loading)
           Row(
             children: [
@@ -302,10 +225,7 @@ class _SelectionResultPanelState extends State<SelectionResultPanel> {
               Flexible(
                 child: Text(
                   l10n.translating,
-                  style: TextStyle(
-                    fontSize: desktop ? 12 : null,
-                    color: cs.onSurfaceVariant,
-                  ),
+                  style: TextStyle(color: cs.onSurfaceVariant),
                 ),
               ),
             ],
@@ -313,111 +233,24 @@ class _SelectionResultPanelState extends State<SelectionResultPanel> {
         if (state.result.isNotEmpty)
           SelectableText(
             state.result,
-            style: TextStyle(
-              fontSize: desktop ? 14 : 15,
-              height: desktop ? 1.45 : 1.6,
-              color: cs.onSurface,
-            ),
+            style: TextStyle(fontSize: 15, height: 1.6, color: cs.onSurface),
           ),
         if (state.status == SelectionTranslationStatus.failed) ...[
           Text(
             state.error ?? '',
-            style: TextStyle(fontSize: desktop ? 12 : 13, color: cs.error),
+            style: TextStyle(fontSize: 13, color: cs.error),
           ),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: desktop
-                ? _DesktopTranslationAction(
-                    label: l10n.retry,
-                    icon: LucideIcons.rotateCw,
-                    onTap: () => state.translate(_language.displayName),
-                  )
-                : IosTextButton(
-                    label: l10n.retry,
-                    icon: LucideIcons.rotateCw,
-                    padding: EdgeInsets.zero,
-                    onPressed: () => state.translate(_language.displayName),
-                  ),
+            child: IosTextButton(
+              label: l10n.retry,
+              icon: LucideIcons.rotateCw,
+              padding: EdgeInsets.zero,
+              onPressed: () => state.translate(_language.displayName),
+            ),
           ),
         ],
       ];
-      if (desktop) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    LucideIcons.languages,
-                    size: 13,
-                    color: cs.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    l10n.selectionTranslate,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: AppFontWeights.medium,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: _languageButton(context),
-                    ),
-                  ),
-                  IosIconButton(
-                    icon: LucideIcons.x,
-                    size: 14,
-                    minSize: 26,
-                    visualSize: 22,
-                    padding: const EdgeInsets.all(4),
-                    borderRadius: 6,
-                    color: cs.onSurfaceVariant,
-                    tooltip: l10n.commonClose,
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: content,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Flexible(
-                    child: _DesktopTranslationAction(
-                      label: MaterialLocalizations.of(context).copyButtonLabel,
-                      icon: LucideIcons.copy,
-                      onTap: copy,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: _DesktopTranslationAction(
-                      label: l10n.selectionRegenerate,
-                      icon: LucideIcons.refreshCw,
-                      onTap: regenerate,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      }
       return SelectionPanel(
         title: l10n.selectionTranslate,
         onClose: () => Navigator.of(context).pop(),
@@ -446,51 +279,4 @@ class _SelectionResultPanelState extends State<SelectionResultPanel> {
       );
     },
   );
-}
-
-class _DesktopTranslationAction extends StatelessWidget {
-  const _DesktopTranslationAction({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
-  final String label;
-  final IconData icon;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final color = onTap == null
-        ? cs.onSurfaceVariant.withValues(alpha: .45)
-        : cs.onSurface;
-    return Semantics(
-      button: true,
-      enabled: onTap != null,
-      child: IosCardPress(
-        focusable: true,
-        haptics: false,
-        onTap: onTap,
-        mouseCursor: SystemMouseCursors.basic,
-        baseColor: Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: color),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: color),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

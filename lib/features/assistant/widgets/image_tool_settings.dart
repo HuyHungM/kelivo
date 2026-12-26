@@ -7,7 +7,6 @@ import '../../../core/services/media/chat_image_options.dart';
 import '../../../core/services/media/media_models.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_settings_rows.dart';
-import '../../../utils/platform_utils.dart';
 import '../../home/services/local_tool_toggle.dart';
 import '../../media/widgets/creation_advanced_options.dart';
 import '../../media/widgets/creation_controls.dart';
@@ -26,7 +25,6 @@ Future<void> showImageToolSettings(
   final assistant = assistants.getById(assistantId);
   if (assistant == null) return;
   final l10n = AppLocalizations.of(context)!;
-  final desktop = PlatformUtils.isDesktopTarget;
   final changes = <String, Map<String, String>>{};
 
   Widget editor(BuildContext dialog) => StatefulBuilder(
@@ -71,11 +69,6 @@ Future<void> showImageToolSettings(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (desktop)
-            Text(
-              l10n.creationLocalToolTitle,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
           IosNavRow(
             label: l10n.creationSelectDefaultImage,
             subtitle: model == null
@@ -144,20 +137,11 @@ Future<void> showImageToolSettings(
     },
   );
 
-  final save = desktop
-      ? await showCreationDialog<bool>(
-          context,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Builder(builder: editor),
-          ),
-        )
-      : await showCreationPicker<bool>(
-          context,
-          desktop: false,
-          title: l10n.creationLocalToolTitle,
-          builder: editor,
-        );
+  final save = await showCreationPicker<bool>(
+    context,
+    title: l10n.creationLocalToolTitle,
+    builder: editor,
+  );
   if (save != true || changes.isEmpty || !context.mounted) return;
   final latest = assistants.getById(assistantId);
   if (latest == null) return;

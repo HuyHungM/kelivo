@@ -9,6 +9,30 @@ import 'support/business_test_harness.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('custom provider names retain functional balance defaults', () {
+    for (final (name, path, result) in [
+      ('OpenAI AIhubmix', '/user/balance', 'balance_infos[0].total_balance'),
+      ('OpenAI DeepSeek', '/user/balance', 'balance_infos[0].total_balance'),
+      ('OpenAI Kimi', '/users/me/balance', 'data.available_balance'),
+      ('OpenAI Moonshot', '/users/me/balance', 'data.available_balance'),
+      ('OpenAI 月之暗面', '/users/me/balance', 'data.available_balance'),
+      ('OpenAI Vercel', '/credits', 'balance'),
+      (
+        'OpenRouter Custom',
+        '/credits',
+        'data.total_credits - data.total_usage',
+      ),
+      ('OpenAI Custom', '/credits', 'data.total_usage'),
+    ]) {
+      final config = ProviderConfig.defaultsFor(name);
+      expect(config.balanceApiPath, path, reason: name);
+      expect(config.balanceResultPath, result, reason: name);
+      expect(config.balanceEnabled, isFalse, reason: name);
+      expect(config.apiKey, isEmpty, reason: name);
+      expect(SettingsProvider.isBuiltInProvider(name), isFalse, reason: name);
+    }
+  });
+
   test(
     'balance request settings round trip and clear independently of chat',
     () {
@@ -136,18 +160,21 @@ void main() {
     final settings = SettingsProvider(harness.preferences);
     addTearDown(settings.dispose);
     await settings.loaded;
-    final config = ProviderConfig.defaultsFor('OpenAI').copyWith(
+    final config = ProviderConfig.defaultsFor('OpenAI Custom').copyWith(
       balanceMethod: 'POST',
       balanceHeaders: const [
         {'name': 'x-api-key', 'value': '{{apiKey}}'},
       ],
       balanceBody: '{"account":"main"}',
     );
-    await settings.setProviderConfig('OpenAI', config);
+    await settings.setProviderConfig('OpenAI Custom', config);
     final reloaded = SettingsProvider(BusinessPreferences(harness.repository));
     addTearDown(reloaded.dispose);
     await reloaded.loaded;
-    expect(reloaded.getProviderConfig('OpenAI').toJson(), config.toJson());
+    expect(
+      reloaded.getProviderConfig('OpenAI Custom').toJson(),
+      config.toJson(),
+    );
   });
 
   test(
@@ -161,16 +188,16 @@ void main() {
       expect(settings.balanceRefreshOnReply, isTrue);
       await settings.setBalanceRefreshInterval(10);
       final config = settings
-          .getProviderConfig('OpenAI')
+          .getProviderConfig('OpenAI Custom')
           .copyWith(balanceRefreshInterval: 0, balanceRefreshOnReply: false);
-      await settings.setProviderConfig('OpenAI', config);
+      await settings.setProviderConfig('OpenAI Custom', config);
 
       final reloaded = SettingsProvider(
         BusinessPreferences(harness.repository),
       );
       addTearDown(reloaded.dispose);
       await reloaded.loaded;
-      final override = reloaded.getProviderConfig('OpenAI');
+      final override = reloaded.getProviderConfig('OpenAI Custom');
       expect(reloaded.balanceRefreshIntervalFor(override), 0);
       expect(reloaded.balanceRefreshOnReplyFor(override), isFalse);
       final inherit = override.copyWith(

@@ -49,10 +49,10 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
-    for (final theme in [ThemeMode.light, ThemeMode.dark]) {
-      test('restored integer opacity permits repeated generation on '
-          '${platform.name} in ${theme.name} mode', () async {
+  for (final theme in [ThemeMode.light, ThemeMode.dark]) {
+    test(
+      'restored integer opacity permits repeated generation on Android in ${theme.name} mode',
+      () async {
         await storage.repository.setPreference(
           'display_chat_input_background_opacity_dark_v1',
           0,
@@ -68,7 +68,7 @@ void main() {
         addTearDown(settings.dispose);
         background.dispose();
         background = MobileBackgroundCoordinator(
-          platform: platform,
+          platform: TargetPlatform.android,
           channel: channel,
         );
 
@@ -87,9 +87,24 @@ void main() {
         expect(settings.chatInputBackgroundOpacityLight, 0.9500000000000002);
         expect(background.settings.privacyMode, isTrue);
         expect(background.activeTaskIds, {'run-0', 'run-1'});
-      });
-    }
+      },
+    );
   }
+
+  test(
+    'a discarded startup cannot reset the active notification privacy setting',
+    () async {
+      await background.configure(
+        const MobileBackgroundSettings(privacyMode: true),
+        l10n,
+      );
+      final old = SettingsProvider(storage.preferences);
+      final configuring = background.configureFromSettings(old, l10n);
+      old.dispose();
+      await configuring;
+      expect(background.settings.privacyMode, isTrue);
+    },
+  );
 
   testWidgets('saved privacy loads after the last frame before backgrounding', (
     tester,

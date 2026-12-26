@@ -19,10 +19,8 @@ HTTP / SSE MCP 使用授权码 + PKCE S256。STDIO 的凭据仍由环境变量�
 | 平台 | 回调 |
 | --- | --- |
 | Android | `psyche.kelivo://mcp-oauth-callback/authorize` |
-| iOS | `psyche.kelivo:/oauth/callback/authorize` |
-| macOS / Windows / Linux | `http://127.0.0.1:<系统分配端口>/callback` |
 
-移动端也支持显式配置本地 HTTP 回调。授权码只经过本地 HTTP 监听器，随后使用仅含随机 state 的应用回调关闭浏览器并返回 Kelivo。
+Android 也支持显式配置本地 HTTP 回调。授权码只经过本地 HTTP 监听器，随后使用仅含随机 state 的应用回调关闭浏览器并返回 Kelivo。
 
 旧动态注册的回调地址不匹配时会重新注册。已经手动注册旧版回调地址的客户端，需要在服务端更新为上表中的地址，或显式配置其已注册的本地 HTTP 地址。
 
@@ -40,7 +38,6 @@ Kelivo 不内置未经部署的元数据 URL。下面的文档需要由客户端
   "application_type": "native",
   "redirect_uris": [
     "psyche.kelivo://mcp-oauth-callback/authorize",
-    "psyche.kelivo:/oauth/callback/authorize",
     "http://127.0.0.1:3000/callback"
   ],
   "grant_types": ["authorization_code", "refresh_token"],
@@ -56,8 +53,8 @@ Kelivo 不内置未经部署的元数据 URL。下面的文档需要由客户端
 - 优先使用 `WWW-Authenticate` 给出的 `resource_metadata`，它只指定文档位置；即使是根路径或跨主机的 well-known 地址，也不从该地址反推资源身份。未给出时依次访问自动构造的端点路径和根路径 well-known 地址，此时文档必须描述构造该地址所用的资源。
 - `resource` 必须与 MCP 端点同源，并在路径段边界覆盖当前端点。这里沿用 MCP SDK 的资源边界校验，允许端点所属的根资源或父路径；这比 RFC 9728 §3.3 对显式 challenge 要求资源与请求 URL 完全相同的规则更宽，用于支持 Swiggy / Zepto 等根资源配置。
 - 授权请求、授权码交换和刷新都使用发现文档中的 `resource`；token 仍绑定到实际配置的 MCP 端点，不能因根资源相同而被复用到另一配置 URL。
-- 桌面本地监听器在接收回调前校验随机 state、GET 方法、唯一的 code/error 参数。错误 state、重复参数和已经完成的旧回调不会兑换 token。
-- 所有平台在兑换授权码前还会验证回调地址和 `iss`。服务端声明返回 issuer 时，缺少 `iss` 也会被拒绝。
+- 本地监听器在接收回调前校验随机 state、GET 方法、唯一的 code/error 参数。错误 state、重复参数和已经完成的旧回调不会兑换 token。
+- 兑换授权码前还会验证回调地址和 `iss`。服务端声明返回 issuer 时，缺少 `iss` 也会被拒绝。
 
 Android 由独立的 `OAuthAuthorizationActivity` 接收浏览器结果，支持 Auth Tab 的浏览器使用 Auth Tab，其余 Custom Tabs 浏览器使用标准 Custom Tabs。先尝试绑定浏览器服务并创建 session，让支持 `KEEP_ALIVE` 的前台浏览器绑定 Kelivo 的服务，维持本地 HTTP 监听器运行。绑定失败、被拒绝、返回空 session 或等待超过 1 秒时，仍直接打开授权页；绑定结果迟到不会重复打开。无法建立 session 的浏览器不保证本地 HTTP 回调保活，本地回调地址通常应留空使用默认应用回调。
 
@@ -84,7 +81,7 @@ cd android
 ./gradlew :app:testDebugUnitTest --tests 'com.psyche.kelivo.OAuth*Test' -x fetchProot -x compileFlutterBuildDebug
 ```
 
-回归覆盖根资源发现（含 #1141 的 Swiggy / Zepto 形状）、显式根路径与跨主机元数据位置、自动构造地址的资源身份校验、资源边界、错误回调、取消竞争、注册持久化、CIMD、移动端/桌面配置，以及 Android Activity 重建、关闭授权窗口和有效回调唤回主界面。浏览器回归还覆盖 Custom Tabs / Auth Tab 的实际 session token、保活服务 Intent、绑定与 session 创建被拒绝、绑定超时和迟到连接、空绑定、连接中断，以及绑定期间取消和窗口重建。原生测试使用 Robolectric；这些测试不代替 Android 真机与 Notion、Swiggy、Zepto 账号的完整登录验收。#1132 视频中的失败位置仍需真机日志确认。
+回归覆盖根资源发现（含 #1141 的 Swiggy / Zepto 形状）、显式根路径与跨主机元数据位置、自动构造地址的资源身份校验、资源边界、错误回调、取消竞争、注册持久化、CIMD、移动端/本地回环配置，以及 Android Activity 重建、关闭授权窗口和有效回调唤回主界面。浏览器回归还覆盖 Custom Tabs / Auth Tab 的实际 session token、保活服务 Intent、绑定与 session 创建被拒绝、绑定超时和迟到连接、空绑定、连接中断，以及绑定期间取消和窗口重建。原生测试使用 Robolectric；这些测试不代替 Android 真机与 Notion、Swiggy、Zepto 账号的完整登录验收。#1132 视频中的失败位置仍需真机日志确认。
 
 2026-10-03 使用实际 `McpOAuthService` 验证了 Swiggy `/im`、Zepto `/mcp` 和 Notion `/mcp` 的公开元数据发现。前两者正确解析为根资源，Notion 保留 `/mcp` 资源。该检查覆盖公开元数据获取及校验；账号授权、token 交换和真机回调仍需使用实际账号验收。
 

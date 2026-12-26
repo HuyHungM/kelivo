@@ -1,9 +1,6 @@
-import 'package:flutter/services.dart';
-import 'package:Kelivo/shared/widgets/text_input_dialog.dart';
 import 'package:Kelivo/shared/widgets/adaptive_form.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'package:Kelivo/shared/widgets/form_sheet.dart';
-import 'package:Kelivo/desktop/widgets/desktop_form_dialog.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -11,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:Kelivo/core/models/mcp_presentation.dart';
 import 'package:Kelivo/core/providers/mcp_provider.dart';
 import 'package:Kelivo/features/mcp/widgets/mcp_error_details_sheet.dart';
-import 'package:Kelivo/desktop/setting/mcp_pane.dart';
 import 'package:Kelivo/features/mcp/pages/mcp_page.dart';
 import 'package:Kelivo/features/mcp/widgets/mcp_icon_picker.dart';
 import 'package:Kelivo/features/mcp/widgets/mcp_server_card.dart';
@@ -57,138 +53,50 @@ Future<void> _deleteFirst(
 }
 
 void main() {
-  testWidgets(
-    'icon changes remain saved while another server is reconnecting',
-    (tester) async {
-      tester.view.physicalSize = const Size(1280, 800);
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final width in [390.0, 1280.0]) {
+    testWidgets('group drag proxy remains valid width=$width', (tester) async {
+      tester.view.physicalSize = Size(width, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final harness = (await tester.runAsync(McpPresentationHarness.create))!;
-      final reconnect = Completer<void>();
-      harness.mcp.reconnectWait = reconnect.future;
-      await tester.pumpWidget(
-        harness.app(const Scaffold(body: DesktopMcpPane())),
+      final first = (await tester.runAsync(
+        () => harness.mcp.createGroup('First'),
+      ))!;
+      final second = (await tester.runAsync(
+        () => harness.mcp.createGroup('Second'),
+      ))!;
+      await tester.runAsync(
+        () => harness.mcp.moveServersToGroup({'server-0'}, first),
       );
+      await tester.runAsync(
+        () => harness.mcp.moveServersToGroup({'server-1', 'server-2'}, second),
+      );
+      await tester.pumpWidget(harness.app(const McpPage()));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('More').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Reconnect'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('More').at(1));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Server icon'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Choose Emoji'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '🌿');
-      await tester.pump();
-      await tester.tap(find.text('Save'));
+      final target =
+          tester.getBottomLeft(find.byKey(const ValueKey('mcp-server-2'))) +
+          const Offset(90, 30);
+      final dragHandle = find.text('First');
+      final gesture = await tester.startGesture(tester.getCenter(dragHandle));
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.moveBy(const Offset(0, 14));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(
+        tester.takeException(),
+        isNull,
+        reason:
+            'The group is now in the overlay, outside its original Material ancestor',
+      );
+      await gesture.moveTo(target);
+      await tester.pump(const Duration(milliseconds: 350));
+      await gesture.up();
       await _settleWrites(tester, harness);
-      expect(harness.mcp.presentationFor('server-1').icon!.value, '🌿');
-      reconnect.complete();
-      await tester.pumpAndSettle();
+      expect(harness.mcp.groups.map((g) => g.id), [second, first]);
+      expect(harness.mcp.presentationFor('server-0').groupId, first);
       expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
-
-  testWidgets('desktop toolbar, menu and group form work with Tab and Enter', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final harness = (await tester.runAsync(McpPresentationHarness.create))!;
-    await tester.pumpWidget(
-      harness.app(const Scaffold(body: DesktopMcpPane())),
-    );
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(find.text('New group…'), findsOneWidget);
-    expect(find.byType(PopupMenuButton<String>), findsNothing);
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(find.byType(TextInputDialog), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'Keyboard group');
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await _settleWrites(tester, harness);
-    expect(harness.mcp.groups.single.name, 'Keyboard group');
-    expect(find.byType(TextInputDialog), findsNothing);
-    expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
-
-  TestWidgetsFlutterBinding.ensureInitialized();
-
-  for (final desktop in [false, true]) {
-    testWidgets(
-      'group drag proxy remains valid desktop=$desktop',
-      (tester) async {
-        tester.view.physicalSize = Size(desktop ? 1280 : 430, 900);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final harness = (await tester.runAsync(McpPresentationHarness.create))!;
-        final first = (await tester.runAsync(
-          () => harness.mcp.createGroup('First'),
-        ))!;
-        final second = (await tester.runAsync(
-          () => harness.mcp.createGroup('Second'),
-        ))!;
-        await tester.runAsync(
-          () => harness.mcp.moveServersToGroup({'server-0'}, first),
-        );
-        await tester.runAsync(
-          () =>
-              harness.mcp.moveServersToGroup({'server-1', 'server-2'}, second),
-        );
-        await tester.pumpWidget(
-          harness.app(
-            desktop ? const Scaffold(body: DesktopMcpPane()) : const McpPage(),
-          ),
-        );
-        await tester.pumpAndSettle();
-        final target =
-            tester.getBottomLeft(
-              find.byKey(
-                ValueKey('${desktop ? 'desktop-mcp' : 'mcp'}-server-2'),
-              ),
-            ) +
-            const Offset(90, 30);
-        final header = find.byKey(ValueKey('mcp-group-$first'));
-        final dragHandle = desktop
-            ? find.descendant(
-                of: header,
-                matching: find.byType(ReorderableDragStartListener),
-              )
-            : find.text('First');
-        final gesture = await tester.startGesture(tester.getCenter(dragHandle));
-        if (!desktop) await tester.pump(const Duration(milliseconds: 600));
-        await gesture.moveBy(const Offset(0, 14));
-        await tester.pump(const Duration(milliseconds: 250));
-        expect(
-          tester.takeException(),
-          isNull,
-          reason:
-              'The group is now in the overlay, outside its original Material ancestor',
-        );
-        await gesture.moveTo(target);
-        await tester.pump(const Duration(milliseconds: 350));
-        await gesture.up();
-        await _settleWrites(tester, harness);
-        expect(harness.mcp.groups.map((g) => g.id), [second, first]);
-        expect(harness.mcp.presentationFor('server-0').groupId, first);
-        expect(tester.takeException(), isNull);
-      },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.android,
-      ),
-    );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 
   testWidgets('Android long press on the server name drags the entire card', (
@@ -271,9 +179,7 @@ void main() {
     final reconnect = Completer<void>();
     harness.mcp.reconnectWait = reconnect.future;
     await tester.pumpWidget(
-      harness.app(
-        const AppSnackBarOverlay(child: Scaffold(body: DesktopMcpPane())),
-      ),
+      harness.app(const AppSnackBarOverlay(child: McpPage())),
     );
     await tester.pumpAndSettle();
     await _deleteFirst(tester, harness);
@@ -297,29 +203,26 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('desktop error details use a scrollable dialog', (tester) async {
-    tester.view.physicalSize = const Size(1280, 800);
+  testWidgets('Android error details use a scrollable sheet', (tester) async {
+    tester.view.physicalSize = const Size(390, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final harness = (await tester.runAsync(McpPresentationHarness.create))!;
     harness.mcp.statuses['server-0'] = McpStatus.error;
     harness.mcp.errors['server-0'] =
         'Connection failed\n${'diagnostic detail\n' * 300}';
-    await tester.pumpWidget(
-      harness.app(const Scaffold(body: DesktopMcpPane())),
-    );
+    await tester.pumpWidget(harness.app(const McpPage()));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Details'));
     await tester.pumpAndSettle();
-    expect(find.byType(McpErrorDetailsDialog), findsOneWidget);
-    expect(find.byType(DesktopFormDialog), findsOneWidget);
-    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(McpErrorDetailsSheet), findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.text('Close').hitTestable(), findsOneWidget);
     expect(find.text('Reconnect').hitTestable(), findsOneWidget);
     final scroll = tester.state<ScrollableState>(
       find
           .descendant(
-            of: find.byType(McpErrorDetailsDialog),
+            of: find.byType(McpErrorDetailsSheet),
             matching: find.byType(Scrollable),
           )
           .first,
@@ -327,15 +230,15 @@ void main() {
     expect(scroll.position.maxScrollExtent, greaterThan(0));
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
-    expect(find.byType(McpErrorDetailsDialog), findsNothing);
+    expect(find.byType(McpErrorDetailsSheet), findsNothing);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1280.0]) {
     testWidgets(
-      'group creation, multi-select, batch toggle and move desktop=$desktop',
+      'group creation, multi-select, batch toggle and move width=$width',
       (tester) async {
-        tester.view.physicalSize = Size(desktop ? 1280 : 390, 900);
+        tester.view.physicalSize = Size(width, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final harness = (await tester.runAsync(McpPresentationHarness.create))!;
@@ -345,11 +248,7 @@ void main() {
             const McpServerIcon(type: McpIconType.emoji, value: '🌱'),
           ),
         );
-        await tester.pumpWidget(
-          harness.app(
-            desktop ? const Scaffold(body: DesktopMcpPane()) : const McpPage(),
-          ),
-        );
+        await tester.pumpWidget(harness.app(const McpPage()));
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Manage groups'));
         await tester.pumpAndSettle();
@@ -517,7 +416,7 @@ void main() {
   });
 
   testWidgets(
-    'dragging between groups and above the first header updates membership',
+    'wide mobile dragging between groups and above the first header updates membership',
     (tester) async {
       tester.view.physicalSize = const Size(1000, 900);
       tester.view.devicePixelRatio = 1;
@@ -535,14 +434,13 @@ void main() {
       await tester.runAsync(
         () => harness.mcp.moveServersToGroup({'server-1', 'server-2'}, second),
       );
-      await tester.pumpWidget(
-        harness.app(const Scaffold(body: DesktopMcpPane())),
-      );
+      await tester.pumpWidget(harness.app(const McpPage()));
       await tester.pumpAndSettle();
       Future<void> drag(String id, Offset target) async {
         final gesture = await tester.startGesture(
-          tester.getCenter(find.byKey(ValueKey('desktop-mcp-$id'))),
+          tester.getCenter(find.byKey(ValueKey('mcp-$id'))),
         );
+        await tester.pump(const Duration(milliseconds: 600));
         await gesture.moveBy(const Offset(0, 12));
         await tester.pump(const Duration(milliseconds: 250));
         await gesture.moveTo(target);
@@ -553,9 +451,7 @@ void main() {
 
       await drag(
         'server-0',
-        tester.getBottomLeft(
-              find.byKey(const ValueKey('desktop-mcp-server-1')),
-            ) +
+        tester.getBottomLeft(find.byKey(const ValueKey('mcp-server-1'))) +
             const Offset(150, 10),
       );
       expect(harness.mcp.presentationFor('server-0').groupId, second);
@@ -571,6 +467,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(

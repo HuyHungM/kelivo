@@ -9,9 +9,7 @@ import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/sandbox/android_proot_runtime.dart';
 import 'package:Kelivo/core/services/sandbox/environment_dependencies.dart';
 import 'package:Kelivo/core/services/sandbox/guest_script_runner.dart';
-import 'package:Kelivo/core/services/sandbox/ios_ish_runtime.dart';
 import 'package:Kelivo/core/services/workspace/environment_output_redactor.dart';
-import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 import 'package:Kelivo/features/workspace/terminal/terminal_session_manager.dart';
 import 'package:Kelivo/utils/mcp_structured_image.dart';
 
@@ -202,7 +200,6 @@ void main() {
         final service = EnvironmentDependencies(
           runtime: runtime,
           env: env,
-          alpine: alpine,
           mirrors: FakeMirrorService(env),
         );
         addTearDown(service.dispose);
@@ -225,73 +222,64 @@ void main() {
     );
   }
 
-  for (final android in [true, false]) {
-    test(
-      '${android ? 'Android' : 'iOS'} exec and new terminals forward the current proxy',
-      () async {
-        final workspace = SandboxChannelHarness()..install();
-        addTearDown(workspace.dispose);
-        workspace.handler = (call) {
-          if (call.method == 'probe') return workspace.probeResult;
-          if (call.method == 'exec') {
-            final args = call.arguments as Map;
-            workspace.emit({
-              'type': 'exit',
-              'runId': args['runId'],
-              'exitCode': 0,
-            });
-          }
-          if (call.method == 'ptyOpen') return {'pid': 42};
-          return null;
-        };
-        final rootfs = await Directory.systemTemp.createTemp(
-          'kelivo-proxy-test-',
-        );
-        addTearDown(() => rootfs.delete(recursive: true));
-        await env.loaded;
-        await env.setState(
-          const EnvironmentState(phase: EnvironmentPhase.ready),
-        );
-        final WorkspaceRuntime runtime = android
-            ? AndroidProotRuntime(
-                channel: workspace.channel,
-                env: env,
-                rootfsDir: rootfs,
-                tmpDir: rootfs,
-              )
-            : IosIshRuntime(channel: workspace.channel);
-        final manager = TerminalSessionManager(
-          setWakelock: (_) async {},
-          loadEnvironment: () async =>
-              (await env.loadExecutionConfig()).variables,
-        );
-        addTearDown(() async {
-          await manager.closeAll();
-          manager.dispose();
+  test('Android exec and new terminals forward the current proxy', () async {
+    final workspace = SandboxChannelHarness()..install();
+    addTearDown(workspace.dispose);
+    workspace.handler = (call) {
+      if (call.method == 'probe') return workspace.probeResult;
+      if (call.method == 'exec') {
+        final args = call.arguments as Map;
+        workspace.emit({'type': 'exit', 'runId': args['runId'], 'exitCode': 0});
+      }
+      if (call.method == 'ptyOpen') return {'pid': 42};
+      if (call.method == 'ptyClose') {
+        workspace.emit({
+          'type': 'ptyExit',
+          'sessionId': (call.arguments as Map)['sessionId'],
+          'exitCode': 0,
         });
-        final config = await env.loadExecutionConfig();
-        expect(
-          await runGuestScript(runtime, 'true', environment: config.variables),
-          0,
-        );
-        expect(
-          (workspace.argsOf('exec')!['env'] as Map)['http_proxy'],
-          'http://127.0.0.1:7890',
-        );
-        await manager.open(runtime: runtime, mounts: const [], cwd: '/root');
-        expect(
-          (workspace.argsOf('ptyOpen')!['env'] as Map)['https_proxy'],
-          'http://127.0.0.1:7890',
-        );
-        workspace.calls.clear();
-        await settings.setGlobalProxyEnabled(false);
-        await manager.open(runtime: runtime, mounts: const [], cwd: '/root');
-        final fresh = workspace.argsOf('ptyOpen')!['env'] as Map;
-        expect(fresh.containsKey('http_proxy'), isFalse);
-        expect(fresh['TERM'], 'xterm-256color');
-      },
+      }
+      return null;
+    };
+    final rootfs = await Directory.systemTemp.createTemp('kelivo-proxy-test-');
+    addTearDown(() => rootfs.delete(recursive: true));
+    await env.loaded;
+    await env.setState(const EnvironmentState(phase: EnvironmentPhase.ready));
+    final runtime = AndroidProotRuntime(
+      channel: workspace.channel,
+      env: env,
+      rootfsDir: rootfs,
+      tmpDir: rootfs,
     );
-  }
+    final manager = TerminalSessionManager(
+      setWakelock: (_) async {},
+      loadEnvironment: () async => (await env.loadExecutionConfig()).variables,
+    );
+    addTearDown(() async {
+      await manager.closeAll();
+      manager.dispose();
+    });
+    final config = await env.loadExecutionConfig();
+    expect(
+      await runGuestScript(runtime, 'true', environment: config.variables),
+      0,
+    );
+    expect(
+      (workspace.argsOf('exec')!['env'] as Map)['http_proxy'],
+      'http://127.0.0.1:7890',
+    );
+    await manager.open(runtime: runtime, mounts: const [], cwd: '/root');
+    expect(
+      (workspace.argsOf('ptyOpen')!['env'] as Map)['https_proxy'],
+      'http://127.0.0.1:7890',
+    );
+    workspace.calls.clear();
+    await settings.setGlobalProxyEnabled(false);
+    await manager.open(runtime: runtime, mounts: const [], cwd: '/root');
+    final fresh = workspace.argsOf('ptyOpen')!['env'] as Map;
+    expect(fresh.containsKey('http_proxy'), isFalse);
+    expect(fresh['TERM'], 'xterm-256color');
+  });
 
   test(
     'real curl uses the generated proxy, authentication and bypass variables',

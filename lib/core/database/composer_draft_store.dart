@@ -51,6 +51,7 @@ class ComposerDraftStore extends ChangeNotifier {
   final Future<Directory> Function() _directory;
   final Map<String, ComposerDraft> _drafts = {};
   final Map<String, Future<ComposerDraft>> _loads = {};
+  final Map<String, Completer<void>> _closingInputs = {};
   final Map<String, Conversation> _entries = {};
   final Set<String> _ids = {};
   final Set<String> _dirty = {};
@@ -283,8 +284,28 @@ class ComposerDraftStore extends ChangeNotifier {
     return next.extras;
   });
 
+  // A replacement Home can share this store before the old editor has drained.
+  // Block only reads of that draft, never the write queue used by accepted work.
+  Future<void> finishInput(
+    String id,
+    Future<void> draining,
+    ComposerDraftInput Function() snapshot,
+  ) async {
+    final edit = peek(id)?.editMessageId;
+    final generation = inputEpoch(id, editMessageId: edit);
+    final ready = _closingInputs[id] = Completer<void>();
+    try {
+      await draining;
+      mutateCaptured(id, generation, edit, (_) => snapshot());
+    } finally {
+      if (_closingInputs[id] == ready) _closingInputs.remove(id);
+      ready.complete();
+    }
+  }
+
   Future<ComposerDraft> load(String id, {String? assistantId}) async {
     await initialize();
+    if (_closingInputs[id] case final closing?) await closing.future;
     if (_deleted.contains(id)) throw StateError('composer_owner_deleted');
     if (_drafts[id] case final draft?) return draft;
     try {
@@ -507,6 +528,21 @@ class ComposerDraftStore extends ChangeNotifier {
       stored == source ||
       stored ==
           _ownedPaths['$id\u0000${SandboxPathResolver.resolveForIo(source)}'];
+
+  // Another draft may still be importing the original into its own directory.
+  bool referencesFile(String path) {
+    for (final draft in _drafts.values) {
+      for (final raw in draft.paths) {
+        final local = SandboxPathResolver.resolveForIo(raw);
+        if (local == null) continue;
+        final copy = _ownedPaths['${draft.conversationId}\u0000$local'];
+        if (p.equals(path, local) || (copy != null && p.equals(path, copy))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   Future<String> ownFile(String id, String path) async {
     if (path.startsWith('data:') ||
@@ -1036,24 +1072,25 @@ class ComposerDraftStore extends ChangeNotifier {
         final draft = _drafts[id];
         if (draft == null || suspended || _deleted.contains(id)) return true;
         final directory = await directoryFor(id);
-        String ownedPath(String raw) {
-          final fixed = SandboxPathResolver.fix(raw);
-          return p.normalize(_ownedPaths['$id\u0000$fixed'] ?? fixed);
+        String? ownedPath(String raw) {
+          final local = SandboxPathResolver.resolveForIo(raw);
+          if (local == null) return null;
+          return p.normalize(_ownedPaths['$id\u0000$local'] ?? local);
         }
 
-        for (final path in candidates.map(ownedPath).toSet()) {
+        for (final path in candidates.map(ownedPath).nonNulls.toSet()) {
           // Typing may have changed the draft while its transaction committed.
           // Wait for the next durable version before deciding which files go.
           if (_dirty.contains(id)) return false;
           if (!p.isWithin(directory.path, path) ||
-              draft.paths.any((live) => ownedPath(live) == path) ||
+              referencesFile(path) ||
               UploadDedupe.isShared(path)) {
             continue;
           }
           // Re-adding the same external file must import it again.
           for (final alias
               in _ownedPaths.keys
-                  .where((k) => _ownedPaths[k] == path)
+                  .where((k) => p.equals(_ownedPaths[k]!, path))
                   .toList()) {
             _ownedPaths.remove(alias);
             _imports.removeWhere((key, _) => key.startsWith('$alias\u0000'));

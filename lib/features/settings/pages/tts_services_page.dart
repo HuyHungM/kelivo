@@ -1152,7 +1152,6 @@ class _NetworkTtsEditorPageState extends State<_NetworkTtsEditorPage> {
                           ),
                         if (_kind == NetworkTtsKind.volcengine)
                           VolcengineTtsFields(
-                            desktop: false,
                             model: _modelCtl,
                             baseUrl: _baseCtl,
                             voiceId: _voiceCtl,

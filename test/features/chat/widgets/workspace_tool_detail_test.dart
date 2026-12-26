@@ -218,6 +218,7 @@ void main() {
         await tester.tap(find.text('open'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
         if (run != null) {
           expect(find.text('No output'), findsOneWidget);
           run.appendStdout(utf8.encode('10%\r\x1b['));
@@ -242,22 +243,15 @@ void main() {
         await tester.tap(find.byTooltip('Copy output'));
         await tester.pump();
         expect(copied, 'fixed\n');
-        await tester.tap(find.byTooltip('Copy'));
-        await tester.pump();
-        expect(copied, 'download\n 100%  \n\nfixed\n');
-
         run?.complete(status: ToolRunStatus.succeeded, exitCode: 0);
         await tester.pump();
-        await tester.tap(find.byTooltip('Copy'));
-        await tester.pump();
-        expect(copied, 'download\n 100%  \n\nfixed\n');
         expect(copied, isNot(contains('\r')));
         expect(copied, isNot(contains('\x1b')));
         await tester.pump(const Duration(seconds: 4));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },
-      variant: TargetPlatformVariant({TargetPlatform.macOS}),
+      variant: TargetPlatformVariant({TargetPlatform.android}),
     );
   }
 }

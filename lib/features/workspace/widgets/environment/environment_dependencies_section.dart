@@ -16,6 +16,7 @@ import 'package:Kelivo/shared/widgets/ios_settings_rows.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'package:Kelivo/shared/widgets/ios_tile_button.dart';
 import 'package:Kelivo/shared/widgets/section_card.dart';
+import 'package:Kelivo/shared/widgets/snackbar.dart';
 
 String _title(AppLocalizations l10n, EnvironmentDependency dependency) =>
     switch (dependency) {
@@ -151,6 +152,20 @@ class EnvironmentDependencyPage extends StatefulWidget {
 
 class _EnvironmentDependencyPageState extends State<EnvironmentDependencyPage> {
   bool _detecting = false;
+
+  Future<void> _cancel(EnvironmentDependencies service) async {
+    try {
+      await service.cancel();
+    } catch (_) {
+      if (!mounted) return;
+      showAppSnackBar(
+        context,
+        message: AppLocalizations.of(context)!.workspaceEnvErrorGeneric,
+        type: NotificationType.error,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -258,7 +273,7 @@ class _EnvironmentDependencyPageState extends State<EnvironmentDependencyPage> {
                 IosTileButton(
                   icon: Lucide.X,
                   label: l10n.workspaceEnvCancel,
-                  onTap: () => unawaited(service.cancel()),
+                  onTap: () => unawaited(_cancel(service)),
                 ),
               ] else if (service.status(dependency) !=
                   DependencyStatus.installed)

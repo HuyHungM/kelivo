@@ -367,21 +367,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(FileBrowser.itemKey('note.md')));
     await tester.pump();
-    expect(previews, [(p.join(root, 'note.md'), 'workspace')]);
+    expect(previews, [(p.join(p.canonicalize(root), 'note.md'), 'workspace')]);
     expect(resolver.calls, isEmpty);
     previews.clear();
     await tester.tap(find.byKey(FileBrowser.itemKey('page.HTML')));
     await tester.pumpAndSettle();
     expect(route.isCurrent, isTrue);
-    if (Platform.isLinux) {
-      expect(previews, [(p.join(root, 'page.HTML'), 'workspace')]);
-      expect(resolver.calls, isEmpty);
-    } else {
-      expect(previews, isEmpty);
-      expect(resolver.calls.single.link.kind, KelivoLinkKind.workspaceFile);
-      expect(resolver.calls.single.link.relativePath, 'page.HTML');
-      expect(resolver.calls.single.conversationId, id);
-    }
+    expect(previews, isEmpty);
+    expect(resolver.calls.single.link.kind, KelivoLinkKind.workspaceFile);
+    expect(resolver.calls.single.link.relativePath, 'page.HTML');
+    expect(resolver.calls.single.conversationId, id);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 9));
     await tester.pumpAndSettle();

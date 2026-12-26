@@ -31,6 +31,26 @@ void main() {
     root.deleteSync(recursive: true);
   });
 
+  test('retiring a listener preserves the replacement inbox channel', () async {
+    final first = IncomingShareService(channel);
+    var calls = 0;
+    for (final inbox in [first, service]) {
+      inbox.listen(
+        onChanged: () => calls += identical(inbox, service) ? 1 : 10,
+        onFailed: () => fail('unexpected failure'),
+        onShareStarted: (_) {},
+        onShareAborted: (_) {},
+      );
+    }
+    first.dispose();
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(const MethodCall('changed')),
+      null,
+    );
+    expect(calls, 1);
+  });
+
   test('reading a pending inbox never acknowledges it', () async {
     final calls = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {

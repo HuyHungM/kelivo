@@ -118,8 +118,7 @@ void main() {
       ..lastStatus = const RuntimeStatus(
         ready: false,
         reason: 'rootfs_not_installed',
-        engine: 'ish',
-        sandboxed: true,
+        engine: 'proot',
       );
     final manager = TerminalSessionManager(setWakelock: (_) async {});
     addTearDown(() async {
@@ -174,11 +173,7 @@ void main() {
     );
     final runtimeProvider = WorkspaceRuntimeProvider()
       ..register(runtime)
-      ..lastStatus = const RuntimeStatus(
-        ready: true,
-        engine: 'ish',
-        sandboxed: true,
-      );
+      ..lastStatus = const RuntimeStatus(ready: true, engine: 'proot');
     final manager = TerminalSessionManager(setWakelock: (_) async {});
     addTearDown(() async {
       await manager.closeAll();

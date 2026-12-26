@@ -12,8 +12,7 @@ import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/media/media_file_store.dart';
 import 'package:Kelivo/core/services/media/media_generation_runner.dart';
 import 'package:Kelivo/core/services/media/media_request.dart';
-import 'package:Kelivo/desktop/desktop_media_creation_page.dart';
-import 'package:Kelivo/desktop/hotkeys/chat_action_bus.dart';
+import 'package:Kelivo/features/home/services/chat_action_bus.dart';
 import 'package:Kelivo/features/chat/pages/image_viewer_page.dart';
 import 'package:Kelivo/features/chat/widgets/chat_creation_images.dart';
 import 'package:Kelivo/features/chat/widgets/timeline_projection.dart';
@@ -35,13 +34,7 @@ import 'package:Kelivo/features/media/widgets/creation_topic_card.dart';
 import 'package:Kelivo/features/media/widgets/creation_waiting_card.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/gestures.dart'
-    show
-        PointerDeviceKind,
-        kSecondaryMouseButton,
-        kLongPressTimeout,
-        kPressTimeout;
-import 'package:super_drag_and_drop/super_drag_and_drop.dart' as drag;
+import 'package:flutter/gestures.dart' show kLongPressTimeout, kPressTimeout;
 import 'package:Kelivo/features/media/widgets/creation_controls.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -50,10 +43,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as image;
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../support/business_test_harness.dart';
+import '../../support/pending_images.dart';
 
 const _model = 'gpt-image-2';
 final _provider = ProviderConfig(
@@ -74,6 +69,13 @@ final _videoProvider = ProviderConfig(
 );
 
 void main() {
+  setUp(() {
+    // Pending reads from a previous fake-async zone cannot be pumped here.
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets(
       'creation inherits the Android navigation bar in ${brightness.name} mode',
@@ -114,7 +116,6 @@ void main() {
     final modelKey = '${_provider.id}::$_model';
     final controller = await _pumpCreationGallery(
       tester,
-      desktop: false,
       seedTopic: false,
       initial: {
         BusinessKeyRegistry.creationComposerKey: jsonEncode({
@@ -204,7 +205,6 @@ void main() {
     final modelKey = '${_provider.id}::$id';
     final media = await _pumpCreationGallery(
       tester,
-      desktop: false,
       seedTopic: false,
       initial: {
         CreationModelSlot.image.settingKey: modelKey,
@@ -308,11 +308,7 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      final media = await _pumpCreationGallery(
-        tester,
-        desktop: false,
-        seedTopic: false,
-      );
+      final media = await _pumpCreationGallery(tester, seedTopic: false);
       await tester.runAsync(() async {
         const id = 'gpt-image-2.6-sunburst';
         await media.settings.setProviderConfig(
@@ -513,12 +509,11 @@ void main() {
     'a reopened creation topic shows all returned images, text and search links',
     (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1150, 820);
+      tester.view.physicalSize = const Size(1280, 820);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       await _pumpCreationGallery(
         tester,
-        desktop: true,
         count: 2,
         batchParameters: const {
           'count': 1,
@@ -534,7 +529,10 @@ void main() {
         },
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Mountain trip'));
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(CreationTopicCard).first) +
+            const Offset(32, 32),
+      );
       await tester.pumpAndSettle();
       expect(find.text('2 images'), findsOneWidget);
       expect(find.byType(CreationArtworkTile), findsNWidgets(2));
@@ -549,7 +547,6 @@ void main() {
     (tester) async {
       final media = await _pumpCreationGallery(
         tester,
-        desktop: false,
         chatMessageId: 'chat-result',
       );
       await tester.pumpAndSettle();
@@ -586,7 +583,6 @@ void main() {
     (tester) async {
       final controller = await _pumpCreationGallery(
         tester,
-        desktop: false,
         chatMessageId: 'chat-result',
         count: 1,
         chatAttachments: const [
@@ -629,26 +625,23 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1280.0]) {
     testWidgets(
-      'reuse inputs from the artwork menu in a topic (desktop=$desktop)',
+      'reuse inputs from the artwork menu in a topic at ${width.toInt()} px',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = desktop
-            ? const Size(1120, 760)
-            : const Size(390, 844);
+        tester.view.physicalSize = Size(width, 844);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
         final media = await _pumpCreationGallery(
           tester,
-          desktop: desktop,
           count: 1,
           withReferences: true,
           withNotifications: true,
           batchParameters: {
             // Older requests could set an exact size overriding the saved ratio.
-            'aspectRatio': desktop ? '9:16' : '1:1',
-            'size': desktop ? '4K' : '1536x1024',
+            'aspectRatio': '1:1',
+            'size': '1536x1024',
             'format': 'webp',
             'output_compression': 75,
             'count': 3,
@@ -662,25 +655,18 @@ void main() {
           MediaReference(media.item('image-0')!.path),
         ]);
         final previousDraft = media.draftFor('topic');
-        await tester.tap(find.text('Mountain trip').first);
+        await tester.tapAt(
+          tester.getTopLeft(find.byType(CreationTopicCard).first) +
+              const Offset(32, 32),
+        );
         await tester.pumpAndSettle();
         final tile = find.byType(CreationArtworkTile);
         final point = tester.getTopLeft(tile) + const Offset(24, 24);
-        if (desktop) {
-          await tester.runAsync(
-            () => tester.tapAt(
-              point,
-              kind: PointerDeviceKind.mouse,
-              buttons: kSecondaryMouseButton,
-            ),
-          );
-        } else {
-          await tester.runAsync(() async {
-            final touch = await tester.startGesture(point);
-            await Future<void>.delayed(kLongPressTimeout + kPressTimeout);
-            await touch.up();
-          });
-        }
+        await tester.runAsync(() async {
+          final touch = await tester.startGesture(point);
+          await Future<void>.delayed(kLongPressTimeout + kPressTimeout);
+          await touch.up();
+        });
         await tester.pumpAndSettle();
         await tester.runAsync(() => tester.tap(find.text('Reuse inputs')));
         await tester.pumpAndSettle();
@@ -699,9 +685,9 @@ void main() {
         ]);
         expect(media.draftFor(null).prompt, 'Another draft');
         expect(media.count, 3);
-        expect(media.ratioFor('topic'), desktop ? '9:16' : 'auto');
-        expect(media.parameters['size'], desktop ? '4K' : 'custom');
-        if (!desktop) expect(media.parameters['customSize'], '1536x1024');
+        expect(media.ratioFor('topic'), 'auto');
+        expect(media.parameters['size'], 'custom');
+        expect(media.parameters['customSize'], '1536x1024');
         expect(media.parameters['format'], 'webp');
         expect(media.parameters['output_compression'], 75);
         expect(media.parameters['quality'], 'high');
@@ -733,24 +719,19 @@ void main() {
         );
         AppSnackBarManager().dismissAll();
         await tester.pumpAndSettle();
+        await drainPendingImages(tester);
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
 
     testWidgets(
-      'tapping a draft reference opens the viewer at that image (desktop=$desktop)',
+      'tapping a draft reference opens the viewer at that image at ${width.toInt()} px',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = desktop
-            ? const Size(1120, 760)
-            : const Size(390, 844);
+        tester.view.physicalSize = Size(width, 844);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
-        final media = await _pumpCreationGallery(
-          tester,
-          desktop: desktop,
-          withReferences: true,
-        );
+        final media = await _pumpCreationGallery(tester, withReferences: true);
         const first = 'kelivo-file:///generations/batch/refs/0.png';
         final root = Directory.systemTemp.createTempSync('creation-reference-');
         addTearDown(() => root.deleteSync(recursive: true));
@@ -784,20 +765,17 @@ void main() {
     );
 
     testWidgets(
-      'tapping a reference opens its image and returns to the topic (desktop=$desktop)',
+      'tapping a reference opens its image and returns to the topic at ${width.toInt()} px',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = desktop
-            ? const Size(1120, 760)
-            : const Size(390, 844);
+        tester.view.physicalSize = Size(width, 844);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
-        await _pumpCreationGallery(
-          tester,
-          desktop: desktop,
-          withReferences: true,
+        await _pumpCreationGallery(tester, withReferences: true);
+        await tester.tapAt(
+          tester.getTopLeft(find.byType(CreationTopicCard).first) +
+              const Offset(32, 32),
         );
-        await tester.tap(find.text('Mountain trip').first);
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Reference images 2'));
         await tester.pumpAndSettle();
@@ -817,12 +795,7 @@ void main() {
   testWidgets(
     'a video last frame offers Use as reference and hides Reuse inputs',
     (tester) async {
-      await _pumpCreationGallery(
-        tester,
-        desktop: false,
-        count: 1,
-        batchMode: MediaMode.video,
-      );
+      await _pumpCreationGallery(tester, count: 1, batchMode: MediaMode.video);
       await tester.tap(find.text('All creations').hitTestable().first);
       await tester.pumpAndSettle();
       await tester.tap(find.byType(CreationArtworkTile));
@@ -841,7 +814,6 @@ void main() {
     (tester) async {
       final media = await _pumpCreationGallery(
         tester,
-        desktop: false,
         count: 1,
         withReferences: true,
       );
@@ -857,6 +829,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(media.draftFor(null).prompt, 'A wide mountain lake');
       expect(media.imageReferences(null), isEmpty);
+      await drainPendingImages(tester);
     },
   );
 
@@ -869,7 +842,6 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     final media = await _pumpCreationGallery(
       tester,
-      desktop: false,
       count: 1,
       withReferences: true,
       batchParameters: const {
@@ -921,6 +893,7 @@ void main() {
     expect(media.canSubmit(null), isTrue);
     AppSnackBarManager().dismissAll();
     await tester.pumpAndSettle();
+    await drainPendingImages(tester);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -933,7 +906,6 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       final media = await _pumpCreationGallery(
         tester,
-        desktop: false,
         count: 1,
         withNotifications: true,
       );
@@ -990,11 +962,7 @@ void main() {
   testWidgets(
     'reuse leaves empty drafts silent and undo respects later edits',
     (tester) async {
-      final media = await _pumpCreationGallery(
-        tester,
-        desktop: true,
-        withNotifications: true,
-      );
+      final media = await _pumpCreationGallery(tester, withNotifications: true);
       final context = tester.element(find.byType(CreationComposer));
       final action = creationReuseSettingsAction(
         context,
@@ -1058,7 +1026,7 @@ void main() {
   testWidgets('undo keeps later image settings and explicit mode choices', (
     tester,
   ) async {
-    final media = await _pumpCreationGallery(tester, desktop: false, count: 1);
+    final media = await _pumpCreationGallery(tester, count: 1);
     await tester.runAsync(() async {
       await media.settings.setProviderConfig(_videoProvider.id, _videoProvider);
       media.setMode(MediaMode.video);
@@ -1094,23 +1062,17 @@ void main() {
 
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1280.0]) {
     testWidgets(
-      'Seedance switches reference use and preserves both sets of inputs on ${desktop ? 'desktop' : 'mobile'}',
+      'Seedance switches reference use and preserves both sets of inputs on ${width.toInt()} px',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = desktop
-            ? const Size(1180, 760)
-            : const Size(393, 852);
+        tester.view.physicalSize = Size(width, 852);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
         const full = 'doubao-seedance-2-5-260628';
         const small = 'doubao-seedance-2-0-260128';
-        final controller = await _pumpCreationGallery(
-          tester,
-          desktop: desktop,
-          seedTopic: false,
-        );
+        final controller = await _pumpCreationGallery(tester, seedTopic: false);
         await tester.runAsync(() async {
           final cfg = ProviderConfig.defaultsFor(
             'ByteDance',
@@ -1131,29 +1093,13 @@ void main() {
         );
         expect(controller.canSubmit(null), true);
         await tester.pumpAndSettle();
-        final imageUseButton = find.byTooltip('Image use');
         final frames = find.text('First and last frames');
-        if (desktop) {
-          final currentUse = find.descendant(
-            of: imageUseButton,
-            matching: find.text('Reference images'),
-          );
-          expect(
-            tester.getSemantics(currentUse).flagsCollection.isButton,
-            true,
-          );
-          expect(frames, findsNothing);
-          await tester.tap(imageUseButton);
-          await tester.pumpAndSettle();
-          expect(find.text('Up to 30 references'), findsOneWidget);
-        } else {
-          final params = find.textContaining('9:16 ·');
-          await tester.tap(params.first);
-          await tester.pumpAndSettle();
-          expect(find.text('Image use'), findsOneWidget);
-          expect(find.text('Extra parameters (JSON)'), findsOneWidget);
-          expect(find.text('More options'), findsNothing);
-        }
+        final params = find.textContaining('9:16 ·');
+        await tester.tap(params.first);
+        await tester.pumpAndSettle();
+        expect(find.text('Image use'), findsOneWidget);
+        expect(find.text('Extra parameters (JSON)'), findsOneWidget);
+        expect(find.text('More options'), findsNothing);
         await tester.ensureVisible(frames.first);
         await tester.tap(frames.first);
         await tester.pumpAndSettle();
@@ -1168,30 +1114,12 @@ void main() {
           'start.png',
           'end.png',
         ]);
-        if (desktop) {
-          expect(
-            find.descendant(of: imageUseButton, matching: frames),
-            findsOneWidget,
-          );
-          await tester.tap(imageUseButton);
-          await tester.pumpAndSettle();
-          expect(find.text('10 images kept'), findsOneWidget);
-        }
-        final references = desktop
-            ? find.text('Reference images')
-            : find.text('Reference images  10');
+        final references = find.text('Reference images  10');
         await tester.ensureVisible(references.first);
         await tester.tap(references.first);
         await tester.pumpAndSettle();
         expect(controller.ratioFor(null), '9:16');
         expect(controller.enhancementReferencePaths(null), refs);
-        if (desktop) {
-          expect(
-            find.descendant(of: imageUseButton, matching: references),
-            findsOneWidget,
-          );
-          expect(frames, findsNothing);
-        }
         await tester.runAsync(() async {
           controller.selectModel(
             controller.models.firstWhere((m) => m.spec.id == small),
@@ -1929,100 +1857,92 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
-    testWidgets('creation times follow the system clock (desktop=$desktop)', (
-      tester,
-    ) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = desktop
-          ? const Size(1280, 820)
-          : const Size(390, 844);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      final dispatcher = tester.platformDispatcher;
-      dispatcher.alwaysUse24HourFormatTestValue = false;
-      addTearDown(dispatcher.clearAlwaysUse24HourTestValue);
-      final media = await _pumpCreationGallery(
-        tester,
-        desktop: desktop,
-        count: 1,
-        laterBatches: 1,
-      );
-      final repository = media.runner.repository;
-      await tester.runAsync(() async {
-        await repository.updateBatch(
-          'later-1',
-          const GenerationBatchRowsCompanion(
-            source: Value(GenerationSource.edit),
-            parentItemId: Value('image-0'),
+  for (final width in [390.0, 1280.0]) {
+    testWidgets(
+      'creation times follow the system clock at ${width.toInt()} px',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 844);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final dispatcher = tester.platformDispatcher;
+        dispatcher.alwaysUse24HourFormatTestValue = false;
+        addTearDown(dispatcher.clearAlwaysUse24HourTestValue);
+        final media = await _pumpCreationGallery(
+          tester,
+          count: 1,
+          laterBatches: 1,
+        );
+        final repository = media.runner.repository;
+        await tester.runAsync(() async {
+          await repository.updateBatch(
+            'later-1',
+            const GenerationBatchRowsCompanion(
+              source: Value(GenerationSource.edit),
+              parentItemId: Value('image-0'),
+            ),
+          );
+          await repository.watchBatches().firstWhere(
+            (rows) => rows.any((row) => row.parentItemId == 'image-0'),
+          );
+        });
+        await tester.tapAt(
+          tester.getTopLeft(find.byType(CreationTopicCard).first) +
+              const Offset(32, 32),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('12:01 AM'), findsOneWidget);
+        expect(find.text('Edited from 12:00 AM'), findsOneWidget);
+
+        dispatcher.alwaysUse24HourFormatTestValue = true;
+        tester.binding.handleMetricsChanged();
+        await tester.pumpAndSettle();
+        expect(find.text('00:01'), findsOneWidget);
+        expect(find.text('Edited from 00:00'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'creation history follows model renames at ${width.toInt()} px',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 844);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final media = await _pumpCreationGallery(
+          tester,
+          count: 1,
+          prompt: 'A wide mountain lake',
+        );
+        await tester.tapAt(
+          tester.getTopLeft(find.byType(CreationTopicCard).first) +
+              const Offset(32, 32),
+        );
+        await tester.pumpAndSettle();
+        Finder history(String text) => find.descendant(
+          of: find.byType(CreationTimeline),
+          matching: find.text(text),
+        );
+        expect(history(_model), findsWidgets);
+        const name = 'GPT Image 2';
+        await tester.runAsync(
+          () => media.settings.setProviderConfig(
+            _provider.id,
+            _provider.copyWith(
+              modelOverrides: {
+                _model: {'name': name},
+              },
+            ),
           ),
         );
-        await repository.watchBatches().firstWhere(
-          (rows) => rows.any((row) => row.parentItemId == 'image-0'),
-        );
-      });
-      await tester.tap(find.text('Mountain trip').first);
-      await tester.pumpAndSettle();
-      expect(find.text('12:01 AM'), findsOneWidget);
-      expect(find.text('Edited from 12:00 AM'), findsOneWidget);
-
-      dispatcher.alwaysUse24HourFormatTestValue = true;
-      tester.binding.handleMetricsChanged();
-      await tester.pumpAndSettle();
-      expect(find.text('00:01'), findsOneWidget);
-      expect(find.text('Edited from 00:00'), findsOneWidget);
-      if (desktop) {
-        await tester.tap(find.byType(CreationArtworkTile).first);
         await tester.pumpAndSettle();
-        expect(find.textContaining(' · 00:00'), findsOneWidget);
-      }
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
-
-    testWidgets('creation history follows model renames (desktop=$desktop)', (
-      tester,
-    ) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = desktop
-          ? const Size(1280, 820)
-          : const Size(390, 844);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      final media = await _pumpCreationGallery(
-        tester,
-        desktop: desktop,
-        count: 1,
-        prompt: desktop ? '' : 'A wide mountain lake',
-      );
-      await tester.tap(find.text('Mountain trip').first);
-      await tester.pumpAndSettle();
-      Finder history(String text) => find.descendant(
-        of: find.byType(CreationTimeline),
-        matching: find.text(text),
-      );
-      expect(history(_model), findsWidgets);
-      const name = 'GPT Image 2';
-      await tester.runAsync(
-        () => media.settings.setProviderConfig(
-          _provider.id,
-          _provider.copyWith(
-            modelOverrides: {
-              _model: {'name': name},
-            },
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(history(_model), findsNothing);
-      expect(history(name), findsNWidgets(desktop ? 2 : 1));
-      expect(media.batch('batch')!.modelId, _model);
-      if (desktop) {
-        await tester.tap(find.byType(CreationArtworkTile).first);
-        await tester.pumpAndSettle();
-        expect(find.textContaining(' · $name · '), findsOneWidget);
-      }
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+        expect(history(_model), findsNothing);
+        expect(history(name), findsOneWidget);
+        expect(media.batch('batch')!.modelId, _model);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   }
 
   Future<RawImage> decodedImage(WidgetTester tester, Finder parent) async {
@@ -2074,11 +1994,7 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2400);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    final media = await _pumpCreationGallery(
-      tester,
-      desktop: false,
-      portraitTiles: true,
-    );
+    final media = await _pumpCreationGallery(tester, portraitTiles: true);
     final item = media.item('image-0')!;
     final covers = find.byType(CreationMediaCover);
     final files = find.descendant(
@@ -2114,102 +2030,9 @@ void main() {
     tester.view.physicalSize = const Size(720, 1600);
     await tester.pumpAndSettle();
     expect(paths(), [item.thumbnailPath, item.thumbnailPath]);
+    await drainPendingImages(tester);
     await tester.pumpWidget(const SizedBox.shrink());
   });
-
-  testWidgets(
-    'desktop gallery opens a filtered lightbox and jumps to its topic',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1280, 820);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      await _pumpCreationGallery(tester, desktop: true);
-      await tester.tap(find.text('All creations'));
-      await tester.pumpAndSettle();
-      expect(find.byType(CreationArtworkTile), findsNWidgets(2));
-      await tester.tap(find.byType(CreationArtworkTile).first);
-      await tester.pumpAndSettle();
-      expect(find.text('1 / 2'), findsOneWidget);
-      final stage = find.byType(InteractiveViewer);
-      await tester.tapAt(tester.getCenter(find.byTooltip('Previous creation')));
-      await tester.pumpAndSettle();
-      expect(stage, findsOneWidget);
-      for (final point in [
-        tester.getCenter(stage),
-        tester.getTopLeft(stage) + const Offset(2, 2),
-      ]) {
-        await tester.tapAt(point);
-        await tester.pumpAndSettle();
-        expect(stage, findsNothing);
-        await tester.tap(find.byType(CreationArtworkTile).first);
-        await tester.pumpAndSettle();
-      }
-      await tester.tap(find.byTooltip('Close').hitTestable());
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(
-        find.byWidgetPredicate(
-          (w) => w is Hero && w.tag.toString().startsWith('creation:'),
-          skipOffstage: false,
-        ),
-        findsNothing,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(CreationArtworkTile).first);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      expect(find.text('2 / 2'), findsOneWidget);
-      await tester.tap(find.byTooltip('Show in topic'));
-      await tester.pumpAndSettle();
-      expect(find.text('A wide mountain lake'), findsOneWidget);
-      expect(find.text('Mountain trip'), findsWidgets);
-      final topicMenu = find.byTooltip('More').hitTestable().first;
-      final buttonBounds = tester.getRect(topicMenu);
-      expect(buttonBounds.right, 1280 - 16);
-      await tester.tap(topicMenu);
-      await tester.pumpAndSettle();
-      final menu = find.text('Rename topic');
-      expect(menu, findsOneWidget);
-      expect(tester.getRect(menu).top, greaterThan(buttonBounds.bottom));
-      await tester.tapAt(const Offset(400, 50));
-      await tester.pumpAndSettle();
-
-      final prompt = find.text('A wide mountain lake');
-      final tile = find.byType(CreationArtworkTile).first;
-      final promptBounds = tester.getRect(prompt);
-      final tileBounds = tester.getRect(tile);
-      final copy = find.byTooltip('Copy prompt');
-      final groupActions = find.ancestor(
-        of: copy,
-        matching: find.byType(CreationHoverActions),
-      );
-      final fade = find
-          .descendant(of: groupActions, matching: find.byType(FadeTransition))
-          .first;
-      double opacity() => tester.widget<FadeTransition>(fade).opacity.value;
-      expect(opacity(), 0);
-      expect(copy.hitTestable(), findsNothing);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: const Offset(5, 5));
-      await mouse.moveTo(tileBounds.center);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 70));
-      expect(opacity(), allOf(greaterThan(0), lessThan(1)));
-      expect(tester.getRect(prompt), promptBounds);
-      expect(tester.getRect(tile), tileBounds);
-      await tester.pump(const Duration(milliseconds: 180));
-      expect(opacity(), 1);
-      expect(copy.hitTestable(), findsOneWidget);
-      await mouse.moveTo(const Offset(5, 5));
-      await tester.pumpAndSettle();
-      expect(opacity(), 0);
-      expect(tester.getRect(tile), tileBounds);
-      await mouse.removePointer();
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
 
   testWidgets(
     'a gallery link reveals the prompt of a tall batch in the middle of a topic',
@@ -2220,7 +2043,6 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       final media = await _pumpCreationGallery(
         tester,
-        desktop: false,
         count: 1,
         laterBatches: 31,
       );
@@ -2271,11 +2093,13 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       final media = await _pumpCreationGallery(
         tester,
-        desktop: false,
         count: 1,
         laterBatches: 120,
       );
-      await tester.tap(find.text('Mountain trip'));
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(CreationTopicCard).first) +
+            const Offset(32, 32),
+      );
       await tester.pumpAndSettle();
       final first = find.text('A wide mountain lake');
       await tester.scrollUntilVisible(
@@ -2310,6 +2134,7 @@ void main() {
           tester.getRect(find.byType(CreationComposer)).top + 1,
         ),
       );
+      await drainPendingImages(tester);
     },
   );
 
@@ -2322,11 +2147,13 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       final media = await _pumpCreationGallery(
         tester,
-        desktop: true,
         count: 1,
         laterBatches: 30,
       );
-      await tester.tap(find.text('Mountain trip'));
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(CreationTopicCard).first) +
+            const Offset(32, 32),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Study 30').hitTestable(), findsOneWidget);
       expect(find.text('A wide mountain lake').hitTestable(), findsNothing);
@@ -2342,11 +2169,15 @@ void main() {
         tester.getRect(latest).bottom,
         lessThanOrEqualTo(tester.getRect(composer).top),
       );
+      Navigator.of(tester.element(find.byType(CreationTimeline))).pop();
+      await tester.pumpAndSettle();
       await tester.tap(find.text('All creations'));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(CreationArtworkTile).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Show in topic'));
+      await tester.tap(find.byTooltip('More').hitTestable().last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show in topic'));
       await tester.pumpAndSettle();
       expect(find.text('A wide mountain lake').hitTestable(), findsOneWidget);
       expect(find.text('Study 30').hitTestable(), findsNothing);
@@ -2358,70 +2189,34 @@ void main() {
     },
   );
 
-  testWidgets(
-    'new and saved desktop topic rows align at large text sizes and cover actions fit the thumbnail',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1024, 680);
-      tester.platformDispatcher.textScaleFactorTestValue = 2;
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      final media = await _pumpCreationGallery(
-        tester,
-        desktop: true,
-        count: 1,
-        locale: const Locale('tr'),
-      );
-      await tester.runAsync(() => media.setTopicView(CreationTopicView.list));
-      await tester.pumpAndSettle();
-      final rows = find.byType(CreationTopicListRow);
-      expect(rows, findsNWidgets(2));
-      final newTitle = AppLocalizations.of(
-        tester.element(rows.first),
-      )!.creationNewTopic;
-      final draftTitle = find.descendant(
-        of: rows.first,
-        matching: find.text(newTitle),
-      );
-      final savedTitle = find.descendant(
-        of: rows.last,
-        matching: find.text('Mountain trip'),
-      );
-      expect(
-        tester.getTopLeft(draftTitle).dx,
-        tester.getTopLeft(savedTitle).dx,
-      );
-      expect(
-        tester.getRect(rows.first).bottom,
-        lessThan(tester.getRect(rows.last).top),
-      );
-      await tester.runAsync(() => media.setTopicView(CreationTopicView.covers));
-      await tester.pumpAndSettle();
-      final card = find.byType(CreationTopicCard);
-      final photo = find
-          .descendant(of: card, matching: find.byType(CreationFileImage))
-          .first;
-      final photoSize = tester.getSize(photo);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: const Offset(1, 1));
-      await mouse.moveTo(tester.getCenter(card));
-      await tester.pumpAndSettle();
-      final more = AppLocalizations.of(
-        tester.element(card),
-      )!.chatMessageWidgetMoreTooltip;
-      final moreButton = find
-          .descendant(of: card, matching: find.byTooltip(more))
-          .hitTestable();
-      expect(tester.getSize(moreButton).width, lessThanOrEqualTo(24));
-      await tester.tap(card);
-      await tester.pumpAndSettle();
-      expect(tester.getSize(photo), photoSize);
-      await mouse.removePointer();
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+  testWidgets('saved Android topic rows align at large text sizes', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1024, 680);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final media = await _pumpCreationGallery(
+      tester,
+      count: 1,
+      locale: const Locale('tr'),
+    );
+    await tester.runAsync(() => media.setTopicView(CreationTopicView.list));
+    await tester.pumpAndSettle();
+    final row = find.byType(CreationTopicListRow);
+    expect(row, findsOneWidget);
+    final savedTitle = find.descendant(
+      of: row,
+      matching: find.text('Mountain trip'),
+    );
+    expect(tester.getRect(savedTitle).left, greaterThanOrEqualTo(0));
+    expect(tester.getRect(savedTitle).right, lessThanOrEqualTo(1024));
+    expect(tester.getRect(row).bottom, lessThanOrEqualTo(680));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'the creation menu manages preferences before the first mobile topic',
@@ -2430,11 +2225,7 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      final media = await _pumpCreationGallery(
-        tester,
-        desktop: false,
-        seedTopic: false,
-      );
+      final media = await _pumpCreationGallery(tester, seedTopic: false);
       await tester.pumpAndSettle();
       final menu = find.byTooltip('Display and waiting games');
       expect(menu.hitTestable(), findsOneWidget);
@@ -2459,28 +2250,23 @@ void main() {
     },
   );
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1280.0]) {
     testWidgets(
-      'single artwork lightbox returns a reference to its ${desktop ? 'desktop' : 'mobile'} topic draft',
+      'single artwork lightbox returns a reference to its ${width.toInt()} px topic draft',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = desktop
-            ? const Size(1280, 820)
-            : const Size(390, 844);
-        if (!desktop) {
-          tester.view.padding = const FakeViewPadding(bottom: 34);
-          tester.view.viewPadding = const FakeViewPadding(bottom: 34);
-          addTearDown(tester.view.resetPadding);
-          addTearDown(tester.view.resetViewPadding);
-        }
+        tester.view.physicalSize = Size(width, 844);
+        tester.view.padding = const FakeViewPadding(bottom: 34);
+        tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
-        final media = await _pumpCreationGallery(
-          tester,
-          desktop: desktop,
-          count: 1,
+        final media = await _pumpCreationGallery(tester, count: 1);
+        await tester.tapAt(
+          tester.getTopLeft(find.byType(CreationTopicCard).first) +
+              const Offset(32, 32),
         );
-        await tester.tap(find.text('Mountain trip').first);
         await tester.pumpAndSettle();
         final timeline = tester.getRect(find.byType(CreationTimeline));
         final prompt = tester.getRect(find.text('A wide mountain lake'));
@@ -2495,20 +2281,15 @@ void main() {
         expect(find.text('1 / 1'), findsOneWidget);
         final thumbnail = find.bySemanticsLabel('Tab 1 of 1');
         expect(thumbnail, findsOneWidget);
-        if (desktop) {
-          expect(find.byTooltip('Previous creation'), findsOneWidget);
-          expect(find.byTooltip('Next creation'), findsOneWidget);
-        } else {
-          expect(tester.getTopLeft(thumbnail).dx, 16);
-          await tester.tapAt(tester.getCenter(thumbnail) + const Offset(95, 0));
-          await tester.pumpAndSettle();
-          expect(find.byType(InteractiveViewer), findsNothing);
-          await tester.tap(tile);
-          await tester.pumpAndSettle();
-          await tester.tap(thumbnail);
-          await tester.pumpAndSettle();
-          expect(find.byType(InteractiveViewer), findsOneWidget);
-        }
+        expect(tester.getTopLeft(thumbnail).dx, 16);
+        await tester.tapAt(tester.getCenter(thumbnail) + const Offset(95, 0));
+        await tester.pumpAndSettle();
+        expect(find.byType(InteractiveViewer), findsNothing);
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+        await tester.tap(thumbnail);
+        await tester.pumpAndSettle();
+        expect(find.byType(InteractiveViewer), findsOneWidget);
         await tester.tap(find.byTooltip('More').hitTestable().last);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Use as reference'));
@@ -2527,22 +2308,7 @@ void main() {
         );
         expect(media.imageReferences(null), isEmpty);
         final remove = find.byTooltip('Delete');
-        if (desktop) {
-          final mouse = await tester.createGesture(
-            kind: PointerDeviceKind.mouse,
-          );
-          final ref = find.byKey(ValueKey(path));
-          await mouse.addPointer(location: const Offset(0, 0));
-          await mouse.moveTo(tester.getCenter(ref));
-          await tester.pumpAndSettle();
-          final position = tester.getCenter(remove.hitTestable().last);
-          await mouse.moveTo(position);
-          await mouse.down(position);
-          await mouse.up();
-          await mouse.removePointer();
-        } else {
-          await tester.tap(remove.hitTestable().last);
-        }
+        await tester.tap(remove.hitTestable().last);
         await tester.pumpAndSettle();
         expect(media.imageReferences('topic'), isEmpty);
         await tester.pump(const Duration(seconds: 3));
@@ -2557,7 +2323,6 @@ void main() {
     (tester) async {
       final media = await _pumpCreationGallery(
         tester,
-        desktop: true,
         count: 1,
         chatMessageId: 'chat-result',
       );
@@ -2584,11 +2349,11 @@ void main() {
   testWidgets(
     'creation storage drills from the prompt into a saved artwork preview',
     (tester) async {
-      final media = await _pumpCreationGallery(tester, desktop: true, count: 1);
+      final media = await _pumpCreationGallery(tester, count: 1);
       await tester.pumpAndSettle();
       final file = File(media.itemsFor('batch').single.path);
       final stats = StorageUsageStats(fileCount: 1, bytes: file.lengthSync());
-      final host = tester.element(find.byType(DesktopMediaCreationPage));
+      final host = tester.element(find.byType(MediaCreationPage));
       Navigator.of(host).push(
         MaterialPageRoute<void>(
           builder: (_) => Scaffold(
@@ -2638,31 +2403,29 @@ void main() {
             w.tooltip ==
                 AppLocalizations.of(host)!.chatMessageWidgetMoreTooltip,
       );
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: tester.getCenter(more));
+      await tester.runAsync(() => tester.tap(more.hitTestable().last));
       await tester.pumpAndSettle();
-      final painted = tester.widget<AnimatedContainer>(
-        find.descendant(of: more, matching: find.byType(AnimatedContainer)),
-      );
-      expect((painted.decoration! as BoxDecoration).shape, BoxShape.circle);
+      await tester.runAsync(() => tester.tap(find.text('Use as reference')));
+      await tester.pumpAndSettle();
       expect(
-        (painted.decoration! as BoxDecoration).color,
-        isNot(Colors.transparent),
+        media.imageReferences(null).map((reference) => reference.path),
+        contains(media.itemsFor('batch').single.path),
       );
-      await mouse.removePointer();
+      AppSnackBarManager().dismissAll();
+      await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox.shrink());
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  testWidgets('zoomed desktop panning keeps the artwork in the viewer', (
+  testWidgets('zoomed Android panning keeps the artwork in the viewer', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1280, 820);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    await _pumpCreationGallery(tester, desktop: true);
+    await _pumpCreationGallery(tester);
     await tester.tap(find.text('All creations'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(CreationArtworkTile).first);
@@ -2672,34 +2435,32 @@ void main() {
     final controller = tester
         .widget<InteractiveViewer>(stage)
         .transformationController!;
-    final dragSource = tester.widget<drag.DraggableWidget>(
-      find.descendant(of: stage, matching: find.byType(drag.DraggableWidget)),
-    );
-    expect(dragSource.isLocationDraggable(center), isTrue);
-    controller.value = Matrix4.identity()
-      ..translateByDouble(-160, -100, 0, 1)
-      ..scaleByDouble(2, 2, 1, 1);
-    expect(dragSource.isLocationDraggable(center), isFalse);
-    final pan = await tester.startGesture(
-      center,
-      kind: PointerDeviceKind.mouse,
-    );
-    await tester.pump(const Duration(milliseconds: 650));
-    await pan.moveBy(const Offset(10, 5));
+    controller.value = Matrix4.identity()..scaleByDouble(1.5, 1.5, 1, 1);
+    final first = await tester.startGesture(center - const Offset(30, 0));
+    final second = await tester.startGesture(center + const Offset(30, 0));
+    await first.moveTo(center - const Offset(10, -20));
+    await second.moveTo(center + const Offset(50, 20));
     await tester.pump();
-    final before = controller.value.getTranslation();
-    await pan.moveBy(const Offset(22, 15));
+    final beforeMatrix = controller.value.clone();
+    final before = beforeMatrix.getTranslation();
+    await first.moveTo(center + const Offset(12, 35));
+    await second.moveTo(center + const Offset(72, 35));
     await tester.pump();
     final after = controller.value.getTranslation();
-    expect(after.x - before.x, closeTo(22, .1));
-    expect(after.y - before.y, closeTo(15, .1));
-    await pan.up();
+    expect(beforeMatrix.getMaxScaleOnAxis(), greaterThan(1.5));
+    expect(
+      controller.value.getMaxScaleOnAxis(),
+      closeTo(beforeMatrix.getMaxScaleOnAxis(), .0001),
+    );
+    expect(after, isNot(before));
+    await first.up();
+    await second.up();
     await tester.pumpAndSettle();
     expect(stage, findsOneWidget);
     await tester.tapAt(center);
     await tester.pumpAndSettle();
     expect(stage, findsNothing);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'long mobile artwork prompts leave the actions reachable on a small screen',
@@ -2709,12 +2470,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       final prompt = List.filled(80, 'A wide mountain lake').join('\n');
-      await _pumpCreationGallery(
-        tester,
-        desktop: false,
-        count: 1,
-        prompt: prompt,
-      );
+      await _pumpCreationGallery(tester, count: 1, prompt: prompt);
       await tester.tap(find.text('All creations').hitTestable().first);
       await tester.pumpAndSettle();
       await tester.tap(find.byType(CreationArtworkTile).first);
@@ -2756,7 +2512,8 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      await _pumpCreationGallery(tester, desktop: false);
+      await _pumpCreationGallery(tester);
+      await tester.ensureVisible(find.text('Mountain trip').first);
       await tester.tap(find.text('Mountain trip').first);
       await tester.pumpAndSettle();
       await tester.tap(find.byType(CreationArtworkTile).first);
@@ -2807,74 +2564,13 @@ void main() {
   );
 
   testWidgets(
-    'rapid desktop artwork hover and leaving the conversation retire all controls',
-    (tester) async {
-      await _pumpCreationGallery(
-        tester,
-        desktop: true,
-        count: 1,
-        chatMessageId: 'message',
-      );
-      await tester.pumpAndSettle();
-      final image = find.byType(CreationFileImage).first;
-      final inside = tester.getCenter(image);
-      final outside = tester.getBottomRight(image) + const Offset(22, 18);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: outside);
-      await tester.pump();
-      final glass = find.descendant(
-        of: find.byType(ChatCreationImages),
-        matching: find.byType(BackdropFilter),
-      );
-      expect(
-        tester.widgetList<BackdropFilter>(glass).where((w) => w.enabled),
-        isEmpty,
-      );
-      await mouse.moveTo(inside);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      final buttons = tester
-          .widgetList<BackdropFilter>(glass)
-          .where((w) => w.enabled)
-          .toList();
-      expect(buttons, hasLength(1));
-      await mouse.moveTo(outside);
-      await tester.pumpAndSettle();
-      expect(
-        tester.widgetList<BackdropFilter>(glass).where((w) => w.enabled),
-        isEmpty,
-      );
-      for (var i = 0; i < 6; i++) {
-        await mouse.moveTo(inside);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 36));
-        await mouse.moveTo(outside);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 10));
-      }
-      final underGradient = tester.getBottomLeft(image) + const Offset(20, -15);
-      await mouse.moveTo(underGradient);
-      await tester.pumpAndSettle();
-      await mouse.down(underGradient);
-      await mouse.up();
-      await tester.pumpAndSettle();
-      expect(find.byType(InteractiveViewer), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await mouse.removePointer();
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
-
-  testWidgets(
     'iOS topic supports canceling and completing an edge swipe with its draft',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      final media = await _pumpCreationGallery(tester, desktop: false);
+      final media = await _pumpCreationGallery(tester);
       final title = find.text('Mountain trip');
       await tester.tap(title.first);
       await tester.pumpAndSettle();
@@ -2924,7 +2620,6 @@ void main() {
                   textScaler: TextScaler.linear(1.6),
                 ),
                 child: CreationEnhancementPanel(
-                  desktop: false,
                   original: 'Cup',
                   modelName: 'An unusually long model name',
                   spans: null,
@@ -2946,21 +2641,15 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1280.0]) {
     testWidgets(
-      'creation model picker edits a custom model without selecting it (desktop=$desktop)',
+      'creation model picker edits a custom model without selecting it at ${width.toInt()} px',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = desktop
-            ? const Size(1120, 760)
-            : const Size(390, 844);
+        tester.view.physicalSize = Size(width, 844);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
-        final media = await _pumpCreationGallery(
-          tester,
-          desktop: desktop,
-          seedTopic: false,
-        );
+        final media = await _pumpCreationGallery(tester, seedTopic: false);
         final current = media.model!;
         const id = 'private-illustrator';
         final provider = _provider.copyWith(
@@ -2977,25 +2666,13 @@ void main() {
         await tester.tap(find.text(current.spec.displayName).hitTestable());
         await tester.pumpAndSettle();
         final row = find.text(id).hitTestable();
-        if (desktop) {
-          await tester.tap(
-            row,
-            kind: PointerDeviceKind.mouse,
-            buttons: kSecondaryMouseButton,
-          );
-        } else {
-          await tester.longPress(row);
-        }
+        await tester.longPress(row);
         await tester.pumpAndSettle();
         expect(find.text('Edit Model'), findsOneWidget);
         final ratio = find.text('1:1').hitTestable();
         await tester.tap(ratio);
         await tester.runAsync(() async {
-          await tester.tap(
-            find.byKey(
-              ValueKey(desktop ? 'model-spec-confirm' : 'model-spec-save'),
-            ),
-          );
+          await tester.tap(find.byKey(const ValueKey('model-spec-save')));
           await media.preferences.flushPendingWrites();
         });
         await tester.pumpAndSettle();
@@ -3021,11 +2698,7 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      final media = await _pumpCreationGallery(
-        tester,
-        desktop: false,
-        seedTopic: false,
-      );
+      final media = await _pumpCreationGallery(tester, seedTopic: false);
       await tester.runAsync(() async {
         await media.settings.setProviderConfig(
           _provider.id,
@@ -3100,11 +2773,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetViewInsets);
-    final media = await _pumpCreationGallery(
-      tester,
-      desktop: false,
-      seedTopic: false,
-    );
+    final media = await _pumpCreationGallery(tester, seedTopic: false);
     await tester.runAsync(
       () => media.settings.setProviderConfig(
         _provider.id,
@@ -3154,11 +2823,7 @@ void main() {
         tester.view.physicalSize = const Size(390, 640);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
-        final media = await _pumpCreationGallery(
-          tester,
-          desktop: false,
-          count: 0,
-        );
+        final media = await _pumpCreationGallery(tester, count: 0);
         await tester.pumpAndSettle();
         final repo = media.runner.repository;
         await tester.runAsync(() async {
@@ -3174,6 +2839,7 @@ void main() {
           );
         });
         await tester.pump();
+        await tester.ensureVisible(find.text('Mountain trip'));
         await tester.tap(find.text('Mountain trip'));
         for (var frame = 0; frame < 6; frame++) {
           await tester.pump(const Duration(milliseconds: 100));
@@ -3244,11 +2910,7 @@ void main() {
       tester.view.physicalSize = const Size(390, 700);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
-      final media = await _pumpCreationGallery(
-        tester,
-        desktop: false,
-        count: 0,
-      );
+      final media = await _pumpCreationGallery(tester, count: 0);
       final repo = media.runner.repository;
       final prompt = List.generate(40, (i) => 'Mountain study $i').join('\n');
       await tester.runAsync(() async {
@@ -3264,7 +2926,10 @@ void main() {
           (rows) => rows.single.status.isActive,
         );
       });
-      await tester.tap(find.text('Mountain trip'));
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(CreationTopicCard).first) +
+            const Offset(32, 32),
+      );
       for (var frame = 0; frame < 6; frame++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -3415,7 +3080,7 @@ void main() {
                         attachments: [],
                         streaming: true,
                       )
-                    : const CreationTimeline(topicId: 'topic', desktop: true),
+                    : const CreationTimeline(topicId: 'topic'),
               ),
             ),
           ),
@@ -3450,7 +3115,7 @@ void main() {
           );
           expect(placement.footer, isEmpty);
         }
-        await tester.tap(waiting.first);
+        await tester.tap(waiting.hitTestable().first);
         await tester.pump();
         expect(find.bySemanticsLabel('Score 0'), findsOneWidget);
         await tester.runAsync(() async {
@@ -3519,20 +3184,16 @@ void main() {
     );
   }
 
-  for (final desktop in [false, true]) {
+  for (final width in [390.0, 1280.0]) {
     testWidgets(
-      'creation composer exposes supported image controls on ${desktop ? 'desktop' : 'mobile'}',
+      'creation composer exposes supported image controls on ${width.toInt()} px',
       (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = desktop
-            ? const Size(1280, 820)
-            : const Size(390, 844);
-        if (!desktop) {
-          tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
-          tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
-          addTearDown(tester.view.resetPadding);
-          addTearDown(tester.view.resetViewPadding);
-        }
+        tester.view.physicalSize = Size(width, 844);
+        tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+        tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
         final (harness, settings, runner, controller) = (await tester.runAsync(
@@ -3567,9 +3228,7 @@ void main() {
               localizationsDelegates: AppLocalizations.localizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
               locale: const Locale('en'),
-              home: desktop
-                  ? const DesktopMediaCreationPage()
-                  : MediaCreationPage(onOpenDrawer: () {}),
+              home: MediaCreationPage(onOpenDrawer: () {}),
             ),
           ),
         );
@@ -3599,10 +3258,7 @@ void main() {
         );
         controller.setReferences(null, []);
         await tester.pump();
-        expect(
-          find.text(desktop ? '1 image' : 'Auto · 1 image'),
-          findsOneWidget,
-        );
+        expect(find.text('Auto · 1 image'), findsOneWidget);
         final modelAvatars = find.byWidgetPredicate(
           (w) =>
               w is ConfigurableAvatar &&
@@ -3639,7 +3295,7 @@ void main() {
         await tester.tapAt(const Offset(1, 1));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text(desktop ? '1 image' : 'Auto · 1 image'));
+        await tester.tap(find.text('Auto · 1 image'));
         await tester.pumpAndSettle();
         final custom = find.text('Custom').hitTestable();
         expect(
@@ -3662,9 +3318,7 @@ void main() {
         expect(controller.count, 1);
         await tester.tapAt(const Offset(1, 1));
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.text(desktop ? 'More options' : 'Auto · 1 image'),
-        );
+        await tester.tap(find.text('Auto · 1 image'));
         await tester.pumpAndSettle();
         expect(find.text('Extra parameters (JSON)'), findsOneWidget);
         expect(find.text('Quality'), findsOneWidget);
@@ -3680,10 +3334,7 @@ void main() {
           await harness.preferences.flushPendingWrites();
         });
         await tester.pump();
-        expect(
-          find.text(desktop ? '8 seconds' : 'Auto · 8 seconds'),
-          findsOneWidget,
-        );
+        expect(find.text('Auto · 8 seconds'), findsOneWidget);
         expect(find.text('First frame'), findsOneWidget);
         expect(find.text('Last frame'), findsOneWidget);
         expect(controller.canSubmit(null), isFalse);
@@ -3712,7 +3363,6 @@ void main() {
 
 Future<MediaCreationController> _pumpCreationGallery(
   WidgetTester tester, {
-  required bool desktop,
   Map<String, Object?> initial = const {},
   int count = 2,
   MediaMode batchMode = MediaMode.image,
@@ -3814,7 +3464,7 @@ Future<MediaCreationController> _pumpCreationGallery(
                     width: Value(width),
                     height: Value(height),
                     thumbnailPath: Value(thumbnail?.path),
-                    path: file.path,
+                    path: p.canonicalize(file.path),
                     mime: 'image/png',
                     byteSize: await file.length(),
                     status: GenerationItemStatus.ready,
@@ -3890,8 +3540,6 @@ Future<MediaCreationController> _pumpCreationGallery(
                   streaming: false,
                 ),
               )
-            : desktop
-            ? const DesktopMediaCreationPage()
             : MediaCreationPage(onOpenDrawer: () {}),
       ),
     ),

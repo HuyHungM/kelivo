@@ -19,8 +19,6 @@ import '../../media/providers/media_creation_controller.dart';
 import '../../media/widgets/creation_lightbox.dart';
 import '../../workspace/widgets/files/file_browser.dart';
 import '../../workspace/widgets/preview/file_preview.dart';
-import '../../workspace/workspace_layout.dart';
-import 'custom_theme_widgets.dart';
 
 /// The same measured entries supply both the breakdown and its file browser.
 /// No conversation/workspace binding is needed to inspect files left on disk.
@@ -160,7 +158,6 @@ class StorageContentsList extends StatelessWidget {
                 await showCreationLightbox(
                   context,
                   artwork,
-                  desktop: useDesktopWorkspaceLayout(context),
                   gallery: items!
                       .where(
                         (item) => item.status == GenerationItemStatus.ready,
@@ -172,35 +169,19 @@ class StorageContentsList extends StatelessWidget {
               }
             },
     );
-    if (useDesktopWorkspaceLayout(context)) {
-      await showAppDialog<void>(
-        context,
-        maxWidth: 960,
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.8,
-          child: Column(
-            children: [
-              AppDialogHeader(title: title),
-              Expanded(child: browser),
-            ],
-          ),
-        ),
-      );
-    } else {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (context) => Scaffold(
-            appBar: AppBar(
-              title: Text(title),
-              leading: IosIconButton(
-                icon: Lucide.ArrowLeft,
-                onTap: () => Navigator.of(context).pop(),
-              ),
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => Scaffold(
+          appBar: AppBar(
+            title: Text(title),
+            leading: IosIconButton(
+              icon: Lucide.ArrowLeft,
+              onTap: () => Navigator.of(context).pop(),
             ),
-            body: SafeArea(top: false, child: browser),
           ),
+          body: SafeArea(top: false, child: browser),
         ),
-      );
-    }
+      ),
+    );
   }
 }

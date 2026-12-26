@@ -17,15 +17,12 @@ import '../../core/services/subagent/subagent_runtime.dart';
 import '../../l10n/app_localizations.dart';
 import '../../core/models/chat_input_data.dart';
 import '../../core/providers/asr_provider.dart';
-import '../../desktop/desktop_settings_navigation_bus.dart';
 import '../settings/pages/tts_services_page.dart';
-import '../../utils/platform_utils.dart';
 import '../home/widgets/chat_input_bar.dart';
 import '../chat/widgets/frosted/chat_frosted_backdrop.dart';
 import '../chat/widgets/chat_assistant_background.dart';
 import '../home/widgets/chat_input_overlay_layout.dart';
 import '../../core/providers/assistant_provider.dart';
-import '../../desktop/widgets/desktop_pane_surface.dart';
 import '../../shared/widgets/scroll_layout_anchor.dart';
 import '../../shared/widgets/app_selection_area.dart';
 import '../../core/providers/settings_provider.dart';
@@ -43,7 +40,6 @@ import '../home/controllers/scroll_controller.dart';
 import '../home/controllers/streaming_content_notifier.dart';
 import '../home/services/tool_approval_service.dart';
 import 'subagent_avatar.dart';
-import '../side_panel/desktop_side_panel_controller.dart';
 
 part 'subagent_detail_controls.dart';
 part 'subagent_transcript.dart';
@@ -69,24 +65,14 @@ String subagentElapsed(int ms) =>
 String subagentApprovalText(ToolApprovalRequest request) =>
     '${request.toolName}\n${request.arguments['command'] ?? const JsonEncoder.withIndent('  ').convert(request.arguments)}';
 void openSubagent(BuildContext context, Conversation child) {
-  final panel = DesktopSidePanelController.instance;
-  if (panel.isAvailable && panel.conversationId == child.subagent?['parent']) {
-    panel.openSubagent(
-      child.id,
-      child.title,
-      temporary: context.read<ChatService>().isTemporaryConversation(child.id),
-    );
-    return;
-  }
   Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => SubagentDetail(childId: child.id)),
   );
 }
 
 class SubagentDetail extends StatefulWidget {
-  const SubagentDetail({super.key, required this.childId, this.panel = false});
+  const SubagentDetail({super.key, required this.childId});
   final String childId;
-  final bool panel;
   @override
   State<SubagentDetail> createState() => _SubagentDetailState();
 }
@@ -187,7 +173,7 @@ class _SubagentDetailState extends State<SubagentDetail>
     final actions = ChatActions.current;
     void open(String id) {
       if (!mounted) return;
-      if (!widget.panel) Navigator.of(context).pop();
+      Navigator.of(context).pop();
       actions?.viewModel.switchConversation(id);
     }
 
@@ -250,10 +236,8 @@ class _SubagentDetailState extends State<SubagentDetail>
           a?.hasPending == true &&
           a!.pendingRequests.any((r) => r.conversationId == id),
     );
-    final safeTop = widget.panel ? 0.0 : MediaQuery.paddingOf(context).top;
-    final safeBottom = widget.panel
-        ? 0.0
-        : MediaQuery.paddingOf(context).bottom;
+    final safeTop = MediaQuery.paddingOf(context).top;
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
     final scaler = MediaQuery.textScalerOf(context);
     final headerHeight =
         math.max(40.0, scaler.scale(15) * 1.35 + scaler.scale(12) * 1.35 + 2) +
@@ -296,22 +280,18 @@ class _SubagentDetailState extends State<SubagentDetail>
           child: SizedBox(
             height: headerHeight,
             child: Padding(
-              padding: EdgeInsetsDirectional.only(
-                start: widget.panel ? 16 : 6,
-                end: 12,
-              ),
+              padding: const EdgeInsetsDirectional.only(start: 6, end: 12),
               child: Row(
                 children: [
-                  if (!widget.panel)
-                    IosIconButton(
-                      icon: LucideIcons.chevronLeft,
-                      size: 21,
-                      minSize: 40,
-                      tooltip: MaterialLocalizations.of(
-                        context,
-                      ).backButtonTooltip,
-                      onTap: () => Navigator.pop(context),
-                    ),
+                  IosIconButton(
+                    icon: LucideIcons.chevronLeft,
+                    size: 21,
+                    minSize: 40,
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).backButtonTooltip,
+                    onTap: () => Navigator.pop(context),
+                  ),
                   subagentAvatar(context, c, 32),
                   const SizedBox(width: 10),
                   Expanded(
@@ -406,8 +386,6 @@ class _SubagentDetailState extends State<SubagentDetail>
         backgroundImageActive: wallpaper,
         topBackground: !wallpaper
             ? null
-            : widget.panel
-            ? const DesktopPaneSurface(child: SizedBox.expand())
             : const ChatAssistantBackground(
                 expand: false,
                 pinnedToBackdrop: true,
@@ -446,9 +424,6 @@ class _SubagentDetailState extends State<SubagentDetail>
             builder: body,
             child: transcript,
           );
-    if (widget.panel) {
-      return Material(type: MaterialType.transparency, child: content);
-    }
     final wallpaper = context.select<AssistantProvider?, bool>((p) {
       final a = p?.currentAssistant;
       return a?.useGradientBackground == true ||

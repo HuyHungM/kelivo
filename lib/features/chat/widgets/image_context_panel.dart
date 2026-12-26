@@ -1,6 +1,5 @@
 import '../../../core/models/request_budget.dart';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart';
@@ -10,10 +9,8 @@ import 'package:provider/provider.dart';
 import '../../../core/models/image_context.dart';
 import '../../../core/services/api/request_image_context.dart';
 import '../../../core/services/chat/chat_service.dart';
-import '../../../desktop/widgets/desktop_form_dialog.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/custom_bottom_sheet.dart';
 import '../../../shared/widgets/ios_switch.dart';
 import '../../../shared/widgets/ios_tactile.dart';
@@ -21,7 +18,6 @@ import '../../../shared/widgets/ios_text_button.dart';
 import '../../../shared/widgets/section_card.dart';
 import '../../../theme/app_font_weights.dart';
 import '../../../theme/app_semantic_colors.dart';
-import '../../../utils/platform_utils.dart';
 import '../../home/services/context_usage_service.dart';
 import '../../workspace/widgets/files/file_browser_ops.dart';
 import '../../workspace/widgets/files/workspace_file_thumbnail.dart';
@@ -35,10 +31,6 @@ Future<void> showImageContextPanel(
   final chat = context.read<ChatService>();
   final usage = context.read<ContextUsageService>();
   final title = AppLocalizations.of(context)!.imageContextTitle;
-  // Desktop windows can be narrower than the tablet breakpoint. Width controls
-  // density, not whether a desktop app opens a mobile bottom sheet.
-  final desktop =
-      PlatformUtils.isDesktopTarget || ResponsiveHelper.isDesktop(context);
   Widget panel(ScrollController? scroll) => ImageContextPanel(
     conversationId: conversationId,
     chat: chat,
@@ -46,41 +38,13 @@ Future<void> showImageContextPanel(
     onAttach: onAttach,
     scrollController: scroll,
   );
-  if (desktop) {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => DesktopFormDialog(
-        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 700),
-        child: SizedBox(
-          width: 680,
-          height: math.max(
-            0,
-            math.min(700, MediaQuery.sizeOf(dialogContext).height - 48),
-          ),
-          child: Column(
-            children: [
-              DesktopFormDialogHeader(
-                title: title,
-                closeTooltip: MaterialLocalizations.of(
-                  context,
-                ).closeButtonLabel,
-                onClose: () => Navigator.pop(dialogContext),
-              ),
-              Expanded(child: panel(null)),
-            ],
-          ),
-        ),
-      ),
-    );
-  } else {
-    await showCustomBottomSheet<void>(
-      context: context,
-      title: title,
-      partialHeightFactor: 0.72,
-      expandedHeightFactor: 0.92,
-      builder: (_, scroll) => panel(scroll),
-    );
-  }
+  await showCustomBottomSheet<void>(
+    context: context,
+    title: title,
+    partialHeightFactor: 0.72,
+    expandedHeightFactor: 0.92,
+    builder: (_, scroll) => panel(scroll),
+  );
 }
 
 class ImageContextPanel extends StatefulWidget {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -46,17 +47,14 @@ class EnvironmentDependencies extends ChangeNotifier {
   EnvironmentDependencies({
     required this.runtime,
     required this.env,
-    required bool alpine,
     required this.mirrors,
-  }) : _defaultAlpine = alpine {
+  }) {
     env.addListener(_environmentChanged);
   }
 
   final WorkspaceRuntime runtime;
   final EnvironmentProvider env;
-  final bool _defaultAlpine;
-  bool get alpine =>
-      env.state.distro == null ? _defaultAlpine : env.state.distro == 'alpine';
+  bool get alpine => env.state.distro == 'alpine';
   bool get supportsPackages =>
       env.state.distro == null ||
       {'ubuntu', 'debian', 'alpine'}.contains(env.state.distro);
@@ -65,7 +63,9 @@ class EnvironmentDependencies extends ChangeNotifier {
   final Map<EnvironmentDependency, DependencyStatus> _statuses = {};
   final List<int> _output = [];
   String? _runId;
+  StreamIterator<CommandEvent>? _events;
   bool _cancelled = false;
+  bool _disposed = false;
   bool busy = false;
   EnvironmentDependency? installing;
   EnvironmentDependency? lastInstalled;
@@ -105,7 +105,8 @@ class EnvironmentDependencies extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    if (busy ||
+    if (_disposed ||
+        busy ||
         !supportsPackages ||
         env.state.phase != EnvironmentPhase.ready) {
       return;
@@ -122,12 +123,13 @@ class EnvironmentDependencies extends ChangeNotifier {
           : DependencyFailure.check;
     } finally {
       busy = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   Future<void> install(EnvironmentDependency dependency) async {
-    if (busy ||
+    if (_disposed ||
+        busy ||
         !supportsPackages ||
         env.state.phase != EnvironmentPhase.ready) {
       return;
@@ -193,7 +195,7 @@ class EnvironmentDependencies extends ChangeNotifier {
       _mirrorCancel = null;
       installing = null;
       busy = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
@@ -238,15 +240,22 @@ class EnvironmentDependencies extends ChangeNotifier {
     final output = <int>[];
     CommandExited? exit;
     try {
-      await for (final event in runtime.run(
-        CommandRequest(
-          runId: id,
-          command: script,
-          cwd: '/',
-          timeout: timeout,
-          env: config.variables,
+      final events = _events = StreamIterator(
+        runtime.run(
+          CommandRequest(
+            runId: id,
+            command: script,
+            cwd: '/',
+            timeout: timeout,
+            env: config.variables,
+            isCancelled: () => _cancelled || _runId != id,
+            waitForExitOnCancelFailure: true,
+          ),
         ),
-      )) {
+      );
+      while (await events.moveNext()) {
+        if (_disposed) break;
+        final event = events.current;
         if (event is CommandOutput) {
           output.addAll(event.bytes);
           if (output.length > 65536) {
@@ -257,7 +266,7 @@ class EnvironmentDependencies extends ChangeNotifier {
             if (_output.length > 65536) {
               _output.removeRange(0, _output.length - 65536);
             }
-            notifyListeners();
+            if (!_disposed) notifyListeners();
           }
         } else if (event is CommandExited) {
           exit = event;
@@ -275,12 +284,25 @@ class EnvironmentDependencies extends ChangeNotifier {
       return utf8.decode(output, allowMalformed: true);
     } finally {
       _runId = null;
+      final events = _events;
+      _events = null;
+      await events?.cancel();
     }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     env.removeListener(_environmentChanged);
+    // Only teardown can detach without an exit: a live owner must block retries.
+    final events = _events;
+    unawaited(
+      cancel().whenComplete(() => events?.cancel()).catchError((Object _) {
+        debugPrint(
+          'Failed to cancel the active dependency command on disposal',
+        );
+      }),
+    );
     super.dispose();
   }
 }

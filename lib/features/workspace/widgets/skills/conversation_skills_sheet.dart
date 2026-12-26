@@ -6,12 +6,10 @@ import 'package:Kelivo/core/providers/assistant_provider.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
 import 'package:Kelivo/core/services/haptics.dart';
 import 'package:Kelivo/core/services/skills/skills_service.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/features/workspace/widgets/skills/skill_detail.dart';
 import 'package:Kelivo/features/workspace/widgets/skills/skill_labels.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/shared/widgets/form_sheet.dart';
 import 'package:Kelivo/shared/widgets/ios_settings_rows.dart';
 import 'package:Kelivo/shared/widgets/ios_checkbox.dart';
@@ -30,27 +28,6 @@ Future<void> showConversationSkillsSheet(
     conversationId: conversationId,
     assistant: assistant,
   );
-  if (useDesktopWorkspaceLayout(context)) {
-    return showAppDialog<void>(
-      context,
-      maxWidth: 480,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AppDialogHeader(title: l10n.skillsSessionTitle),
-          Flexible(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                child: panel,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
   return showFormSheet<void>(
     context,
     builder: (ctx) =>

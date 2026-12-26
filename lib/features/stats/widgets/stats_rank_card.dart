@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/widgets/adaptive_form.dart';
 import '../../../shared/widgets/ios_tactile.dart';
-import '../../../utils/platform_utils.dart';
 import '../utils/stats_format.dart';
 import 'stats_model_card.dart';
 import 'stats_section_card.dart';
@@ -24,7 +22,7 @@ class StatsRankEntry {
 }
 
 /// A ranking of what the chat history holds: the busiest five, and the rest
-/// behind "show all" (a page on a phone, a dialog on wider screens).
+/// behind "show all".
 class StatsRankCard extends StatelessWidget {
   const StatsRankCard({
     super.key,
@@ -68,15 +66,6 @@ class StatsRankCard extends StatelessWidget {
       rightHeader: rightHeader,
       entries: entries,
     );
-    if (PlatformUtils.isDesktopTarget ||
-        MediaQuery.sizeOf(context).width >= 560) {
-      showDialog<void>(
-        context: context,
-        builder: (_) =>
-            AdaptiveForm(desktop: true, title: title, children: [list]),
-      );
-      return;
-    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => Scaffold(

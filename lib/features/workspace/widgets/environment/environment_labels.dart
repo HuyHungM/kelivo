@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:Kelivo/core/models/environment_state.dart';
@@ -9,20 +8,6 @@ import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/utils/format_bytes.dart';
-
-bool workspaceEnvIsDesktopTarget() {
-  return defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-}
-
-bool workspaceEnvIsAlpine({
-  required EnvironmentState state,
-  RuntimeStatus? status,
-}) {
-  final engine = status?.engine;
-  return engine == 'ish' || state.distro == 'alpine';
-}
 
 bool workspaceEnvIsUbuntu({
   required EnvironmentState state,
@@ -36,14 +21,11 @@ bool workspaceEnvIsUbuntu({
 IconData workspaceEnvEngineIcon({
   required EnvironmentState state,
   RuntimeStatus? status,
-  bool desktopNative = false,
 }) {
-  if (desktopNative || workspaceEnvIsDesktopTarget()) {
-    return Lucide.SquareTerminal;
-  }
   if (status?.engine == 'proot' ||
       workspaceEnvIsUbuntu(state: state, status: status) ||
-      workspaceEnvIsAlpine(state: state, status: status)) {
+      state.distro == 'alpine' ||
+      state.distro == 'debian') {
     return Lucide.Package;
   }
   return Lucide.SquareTerminal;
@@ -71,13 +53,7 @@ String workspaceEnvEngineLabel({
   required EnvironmentState state,
   RuntimeStatus? status,
 }) {
-  if (workspaceEnvIsDesktopTarget()) {
-    return l10n.workspaceEnvEngineLocalShell;
-  }
-  if ((status?.engine == 'proot' ||
-          defaultTargetPlatform == TargetPlatform.android) &&
-      state.distro != null &&
-      state.distro != 'ubuntu') {
+  if (state.distro != null && state.distro != 'ubuntu') {
     final name = state.distro == 'alpine'
         ? 'Alpine'
         : state.distro == 'debian'
@@ -93,13 +69,8 @@ String workspaceEnvEngineLabel({
       ),
     );
   }
-  if (workspaceEnvIsAlpine(state: state, status: status)) {
-    return l10n.workspaceEnvEngineAlpine(
-      workspaceEnvDisplayVersion(state.version, fallback: '3.21'),
-    );
-  }
   final engine = status?.engine;
-  if (engine == 'process' || engine == 'none' || engine == null) {
+  if (engine == 'none' || engine == null) {
     return l10n.workspaceEnvEngineLocalShell;
   }
   if (state.version != null && state.version!.isNotEmpty) {

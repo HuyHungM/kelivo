@@ -13,7 +13,6 @@ import '../services/backup/restore_durability.dart';
 import 'app_database.dart';
 import 'chat_database_repository.dart';
 import 'schema_migrations.dart';
-import '../../utils/app_directories.dart';
 
 final class DatabaseInstallationReceipt {
   const DatabaseInstallationReceipt({
@@ -244,12 +243,8 @@ final class DatabaseInstallationGate {
     return updated;
   }
 
-  static Future<File> _historyFile(Directory root) async {
-    final retained = await AppDirectories.documentsDirectoryFor(root);
-    return File(
-      p.join(retained == null ? root.path : root.parent.path, historyFileName),
-    );
-  }
+  static Future<File> _historyFile(Directory root) async =>
+      File(p.join(root.path, historyFileName));
 
   static Future<void> _recordHistory(
     Directory root,

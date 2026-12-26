@@ -1,6 +1,5 @@
 import '../../../support/business_test_harness.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/desktop/desktop_settings_page.dart';
 import 'package:Kelivo/features/settings/pages/settings_page.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -58,9 +57,9 @@ void main() {
   );
 
   testWidgets(
-    'desktop settings lists Tool Descriptions below Statistics and above About',
+    'wide mobile settings lists Tool Descriptions below Logs and above Sponsor',
     (tester) async {
-      tester.view.physicalSize = const Size(1400, 1200);
+      tester.view.physicalSize = const Size(1400, 4000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -68,6 +67,7 @@ void main() {
       final settings = SettingsProvider(createBusinessTestPreferences());
       addTearDown(settings.dispose);
       await settings.loaded;
+      await settings.setRequestLogEnabled(true);
 
       await tester.pumpWidget(
         ChangeNotifierProvider<SettingsProvider>.value(
@@ -76,7 +76,7 @@ void main() {
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             locale: Locale('en'),
-            home: Scaffold(body: DesktopSettingsPage()),
+            home: SettingsPage(),
           ),
         ),
       );
@@ -85,10 +85,10 @@ void main() {
       final labels = _listTexts(tester);
       expect(
         labels.indexOf('Tool Descriptions'),
-        greaterThan(labels.indexOf('Statistics')),
+        greaterThan(labels.indexOf('Logs')),
       );
       expect(
-        labels.indexOf('About'),
+        labels.indexOf('Sponsor'),
         greaterThan(labels.indexOf('Tool Descriptions')),
       );
       expect(

@@ -1,7 +1,5 @@
-import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart' as lucide;
@@ -10,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../core/providers/tts_provider.dart';
 import '../../core/services/tts/tts_playback_models.dart';
 import '../../l10n/app_localizations.dart';
+import '../utils/save_file_picker.dart';
 import 'ios_tactile.dart';
 import '../../theme/app_font_weights.dart';
 import 'snackbar.dart';
@@ -388,21 +387,13 @@ class _SaveButtonState extends State<_SaveButton> {
       final extension = audio.$2;
       final fileName =
           'kelivo_tts_${DateTime.now().millisecondsSinceEpoch}.$extension';
-      final isDesktop =
-          Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-      final savePath = await FilePicker.platform.saveFile(
-        dialogTitle: widget.l10n.ttsSaveDialogTitle,
+      final savePath = await saveBytesWithPicker(
+        bytes: bytes,
         fileName: fileName,
-        type: FileType.custom,
-        allowedExtensions: [extension],
-        bytes: isDesktop ? null : bytes,
+        dialogTitle: widget.l10n.ttsSaveDialogTitle,
       );
       if (savePath == null || !mounted) return;
 
-      if (isDesktop) {
-        await File(savePath).writeAsBytes(bytes, flush: true);
-        if (!mounted) return;
-      }
       showAppSnackBar(
         context,
         message: widget.l10n.ttsSaveSuccess,

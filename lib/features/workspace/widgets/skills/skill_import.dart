@@ -2,12 +2,9 @@ import 'dart:async';
 
 import 'package:Kelivo/core/services/haptics.dart';
 import 'package:Kelivo/core/services/skills/skills_service.dart';
-import 'package:Kelivo/desktop/menu_anchor.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/features/workspace/widgets/skills/skill_labels.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/shared/utils/format_bytes.dart';
 import 'package:Kelivo/shared/widgets/action_sheet.dart';
 import 'package:Kelivo/shared/widgets/animated_progress_bar.dart';
@@ -23,11 +20,8 @@ import 'package:provider/provider.dart';
 
 enum SkillImportKind { paste, file, github }
 
-Future<void> startSkillImport(
-  BuildContext context, {
-  GlobalKey? anchorKey,
-}) async {
-  final kind = await showSkillImportMenu(context, anchorKey: anchorKey);
+Future<void> startSkillImport(BuildContext context) async {
+  final kind = await showSkillImportMenu(context);
   if (kind == null || !context.mounted) return;
   await runSkillImport(context, kind);
 }
@@ -43,23 +37,11 @@ Future<void> runSkillImport(BuildContext context, SkillImportKind kind) async {
   }
 }
 
-Offset _menuAnchor(BuildContext context, GlobalKey? anchorKey) {
-  final box = anchorKey?.currentContext?.findRenderObject() as RenderBox?;
-  if (box != null && box.hasSize) {
-    return box.localToGlobal(Offset.zero);
-  }
-  return DesktopMenuAnchor.positionOrCenter(context);
-}
-
-Future<SkillImportKind?> showSkillImportMenu(
-  BuildContext context, {
-  GlobalKey? anchorKey,
-}) async {
+Future<SkillImportKind?> showSkillImportMenu(BuildContext context) async {
   final l10n = AppLocalizations.of(context)!;
   SkillImportKind? selected;
-  await showAdaptiveActionMenu(
+  await showMobileActionSheet(
     context,
-    anchor: _menuAnchor(context, anchorKey),
     items: [
       ActionSheetItem(
         icon: Lucide.ClipboardPaste,
@@ -172,14 +154,6 @@ Future<bool> showSkillTextImport({
     onSubmit: onSubmit,
   );
 
-  if (useDesktopWorkspaceLayout(context)) {
-    final result = await showAppDialog<bool>(
-      context,
-      maxWidth: 520,
-      child: form,
-    );
-    return result == true;
-  }
   final result = await showFormSheet<bool>(context, builder: (_) => form);
   return result == true;
 }
@@ -304,29 +278,6 @@ class _SkillTextImportFormState extends State<SkillTextImportForm> {
       busy: _busy,
     );
 
-    if (useDesktopWorkspaceLayout(context)) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppDialogHeader(title: widget.title),
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.65,
-            ),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: fields,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: actions,
-          ),
-        ],
-      );
-    }
-
     return FormSheet(title: widget.title, actions: actions, children: [fields]);
   }
 }
@@ -419,7 +370,7 @@ class _SkillsImportPlusButtonState extends State<SkillsImportPlusButton> {
         semanticLabel: l10n.skillsImportTooltip,
         onTap: () {
           Haptics.light();
-          unawaited(startSkillImport(context, anchorKey: _anchorKey));
+          unawaited(startSkillImport(context));
         },
       ),
     );

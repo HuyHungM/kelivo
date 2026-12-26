@@ -1,7 +1,5 @@
 import 'package:flutter/foundation.dart';
 
-import 'desktop_shell.dart';
-
 /// Classification of a resolved path relative to the workspace zones.
 enum WorkspaceZone { workspace, chat, skills, tmp, external, outside }
 
@@ -49,22 +47,17 @@ class CommandRequest {
     this.env = const <String, String>{},
     this.mounts = const <Mount>[],
     this.isCancelled,
+    this.waitForExitOnCancelFailure = false,
     this.keepStdinOpen = false,
-    this.shell,
   });
 
   final String runId;
   final String command;
 
-  /// Native shell used when generating this command. Preserve its syntax
-  /// while awaiting approval even if the user changes the default shell.
-  final DesktopShell? shell;
-
   /// Keep a raw stdin pipe open for a persistent protocol process.
   final bool keepStdinOpen;
 
-  /// Resolved path in the runtime's vocabulary (guest path when sandboxed,
-  /// host path when native).
+  /// Resolved path in the Android guest's vocabulary.
   final String cwd;
   final Duration timeout;
   final Map<String, String> env;
@@ -72,6 +65,9 @@ class CommandRequest {
 
   /// Rechecked after asynchronous platform startup, before issuing exec.
   final bool Function()? isCancelled;
+
+  /// Keep the run active if its owner must serialize work until the guest exits.
+  final bool waitForExitOnCancelFailure;
 }
 
 sealed class CommandEvent {
@@ -113,21 +109,13 @@ class CommandExited extends CommandEvent {
 }
 
 class RuntimeStatus {
-  const RuntimeStatus({
-    required this.ready,
-    this.reason,
-    required this.engine,
-    required this.sandboxed,
-    this.shell,
-  });
+  const RuntimeStatus({required this.ready, this.reason, required this.engine});
 
   final bool ready;
   final String? reason;
 
-  /// One of `proot`, `ish`, `process`, `fake`.
+  /// One of `proot`, `fake`, `none`.
   final String engine;
-  final bool sandboxed;
-  final DesktopShell? shell;
 }
 
 abstract class PtySession {
@@ -146,8 +134,6 @@ abstract class WorkspaceRuntime {
   Future<void> cancel(String runId);
 
   bool get supportsPty => false;
-  bool get supportsSystemTerminal => false;
-  bool get supportsFileManager => false;
 
   Future<PtySession> openPty({
     required List<Mount> mounts,
@@ -157,16 +143,6 @@ abstract class WorkspaceRuntime {
     required int rows,
   }) {
     throw UnsupportedError('PTY is not supported by this runtime');
-  }
-
-  Future<void> openInSystemTerminal(String hostDir) {
-    throw UnsupportedError('System terminal is not supported by this runtime');
-  }
-
-  Future<void> revealInFileManager(String hostPath) {
-    throw UnsupportedError(
-      'Reveal in file manager is not supported by this runtime',
-    );
   }
 }
 
@@ -182,6 +158,12 @@ class WorkspaceRuntimeProvider extends ChangeNotifier {
   WorkspaceRuntime? runtime;
   RuntimeStatus? lastStatus;
   int _refreshGeneration = 0;
+
+  @override
+  void dispose() {
+    _refreshGeneration++;
+    super.dispose();
+  }
 
   void register(WorkspaceRuntime runtime) {
     this.runtime = runtime;
@@ -199,7 +181,6 @@ class WorkspaceRuntimeProvider extends ChangeNotifier {
         ready: false,
         reason: 'no runtime registered',
         engine: 'none',
-        sandboxed: false,
       );
     } else {
       status = await current.status();

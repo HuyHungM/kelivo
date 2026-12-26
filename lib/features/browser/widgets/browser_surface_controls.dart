@@ -15,14 +15,6 @@ import '../models/browser_models.dart';
 import 'browser_switch_lens.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
 
-bool _desktopControls(BuildContext context) =>
-    switch (Theme.of(context).platform) {
-      TargetPlatform.macOS ||
-      TargetPlatform.windows ||
-      TargetPlatform.linux => true,
-      _ => false,
-    };
-
 /// Management controls use a stationary fill for feedback. There is no press
 /// transform or drag recognizer, so a list remains steady under the pointer.
 class BrowserSurfaceButton extends StatefulWidget {
@@ -209,7 +201,7 @@ class BrowserSurfaceIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final moving = pressMotion && !_desktopControls(context);
+    final moving = pressMotion;
     final iconWidget = Icon(
       icon,
       size: iconSize,
@@ -284,7 +276,7 @@ class BrowserSurfaceIconGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BrowserPress(
-    draggable: !_desktopControls(context),
+    draggable: true,
     child: BrowserGlass(
       radius: 1000,
       child: Row(mainAxisSize: MainAxisSize.min, children: children),
@@ -361,22 +353,15 @@ class BrowserTextButton extends StatelessWidget {
             child: content,
           )
         : Opacity(opacity: opacity, child: content);
-    if (!_desktopControls(context)) {
-      return _BrowserControlBoundary(
-        child: BrowserPress(
-          enabled: onPressed != null,
-          onTap: onPressed,
-          draggable: filled || backgroundColor != null,
-          child: filled || backgroundColor != null
-              ? surface
-              : BrowserControlFeedback(radius: 28, child: surface),
-        ),
-      );
-    }
-    return BrowserSurfaceButton(
-      onPressed: onPressed,
-      radius: 28,
-      child: surface,
+    return _BrowserControlBoundary(
+      child: BrowserPress(
+        enabled: onPressed != null,
+        onTap: onPressed,
+        draggable: filled || backgroundColor != null,
+        child: filled || backgroundColor != null
+            ? surface
+            : BrowserControlFeedback(radius: 28, child: surface),
+      ),
     );
   }
 }
@@ -412,7 +397,6 @@ class BrowserSurfaceField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final desktop = _desktopControls(context);
     final appTextStyle = Theme.of(context).textTheme.bodyMedium!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -453,19 +437,16 @@ class BrowserSurfaceField extends StatelessWidget {
             maxLines: maxLines,
             onChanged: onChanged,
             onSubmitted: onSubmitted,
-            padding: EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: desktop ? 8 : 14,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             style: TextStyle(
               fontFamily: appTextStyle.fontFamily,
               fontFamilyFallback: appTextStyle.fontFamilyFallback,
               color: colors.onSurface,
-              fontSize: desktop ? 13 : 16,
+              fontSize: 16,
             ),
             placeholderStyle: TextStyle(
               color: colors.onSurfaceVariant,
-              fontSize: desktop ? 13 : 16,
+              fontSize: 16,
             ),
             cursorColor: colors.primary,
             prefix: prefixIcon == null
@@ -474,7 +455,7 @@ class BrowserSurfaceField extends StatelessWidget {
                     padding: const EdgeInsets.only(left: 16),
                     child: Icon(
                       prefixIcon,
-                      size: desktop ? 16 : 19,
+                      size: 19,
                       color: colors.onSurfaceVariant,
                     ),
                   ),
@@ -500,19 +481,14 @@ class BrowserSurfaceGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final desktop = _desktopControls(context);
     final contrast = MediaQuery.highContrastOf(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(26),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: !filled
-              ? Colors.transparent
-              : desktop
-              ? colors.onSurface.withValues(alpha: .035)
-              : context.appColors.surfaceCard,
+          color: filled ? context.appColors.surfaceCard : Colors.transparent,
           borderRadius: BorderRadius.circular(26),
-          border: filled && (desktop || contrast)
+          border: filled && contrast
               ? Border.all(
                   color: colors.onSurface.withValues(
                     alpha: contrast ? .6 : .055,
@@ -583,29 +559,19 @@ class BrowserSurfaceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final foreground = destructive ? colors.error : colors.onSurface;
-    final desktop = _desktopControls(context);
     final row = Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: 17,
-        vertical: desktop ? 10 : 16,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: 17, vertical: 16),
       child: Row(
         children: [
           if (icon != null) ...[
-            Icon(icon, size: desktop ? 18 : 22, color: foreground),
+            Icon(icon, size: 22, color: foreground),
             const SizedBox(width: 14),
           ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: desktop ? 13 : 15,
-                    color: foreground,
-                  ),
-                ),
+                Text(label, style: TextStyle(fontSize: 15, color: foreground)),
                 if (subtitle != null) ...[
                   const SizedBox(height: 5),
                   Text(
@@ -729,69 +695,7 @@ class _BrowserSwitchState extends State<BrowserSwitch>
   }
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final desktop = _desktopControls(context);
-    final duration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 240);
-    if (!desktop) return _mobile(context);
-    return Semantics(
-      label: widget.semanticLabel,
-      toggled: widget.value,
-      enabled: widget.onChanged != null,
-      child: BrowserSurfaceButton(
-        onPressed: widget.onChanged == null
-            ? null
-            : () => widget.onChanged!(!widget.value),
-        child: SizedBox(
-          width: desktop ? 40 : 56,
-          height: desktop ? 32 : 44,
-          child: Center(
-            child: AnimatedContainer(
-              duration: duration,
-              curve: Curves.easeOutCubic,
-              width: desktop ? 36 : 54,
-              height: desktop ? 22 : 32,
-              padding: EdgeInsets.all(desktop ? 2 : 3),
-              decoration: BoxDecoration(
-                color: widget.value
-                    ? colors.primary
-                    : colors.onSurface.withValues(alpha: .15),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: AnimatedAlign(
-                duration: duration,
-                curve: Curves.easeOutCubic,
-                alignment: widget.value
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
-                child: Container(
-                  width: desktop ? 18 : 27,
-                  height: desktop ? 18 : 26,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Colors.white, Color(0xffeeeeee)],
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x25000000),
-                        blurRadius: 3,
-                        offset: Offset(0, 1),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _mobile(context);
 
   Widget _mobile(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -955,21 +859,13 @@ class BrowserDialogHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      22,
-      _desktopControls(context) ? 8 : 14,
-      12,
-      _desktopControls(context) ? 6 : 12,
-    ),
+    padding: const EdgeInsets.fromLTRB(22, 14, 12, 12),
     child: Row(
       children: [
         Expanded(
           child: Text(
             title,
-            style: TextStyle(
-              fontSize: _desktopControls(context) ? 17 : 21,
-              fontWeight: AppFontWeights.semibold,
-            ),
+            style: TextStyle(fontSize: 21, fontWeight: AppFontWeights.semibold),
           ),
         ),
         BrowserSurfaceIconButton(

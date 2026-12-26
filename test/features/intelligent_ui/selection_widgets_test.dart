@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:Kelivo/desktop/widgets/desktop_select_dropdown.dart';
 import 'package:Kelivo/features/intelligent_ui/catalog/ui_catalog.dart';
 import 'package:Kelivo/features/intelligent_ui/runtime/ui_surface_controller.dart';
 import 'package:Kelivo/features/intelligent_ui/runtime/ui_surface_state.dart';
@@ -74,7 +73,7 @@ Finder _radio() => find.byWidgetPredicate(
 );
 void main() {
   testWidgets(
-    'desktop Select fills its field and opens an equally wide menu from the trailing edge',
+    'Android Select fills its field and opens a scrollable choice sheet',
     (tester) async {
       tester.view.physicalSize = const Size(1100, 900);
       tester.view.devicePixelRatio = 1;
@@ -89,12 +88,7 @@ root = Select(label="复杂度系数",bind=$complexity,options=[{"value":1,"labe
           await tester.pumpWidget(_app(c, width: width, rtl: rtl, scale: 1.3));
           await tester.pumpAndSettle();
           final field = tester.getRect(find.byType(GenUiFieldSurface));
-          final trigger = find
-              .descendant(
-                of: find.byType(DesktopSelectDropdown<Object?>),
-                matching: find.byType(AnimatedContainer),
-              )
-              .first;
+          final trigger = find.byType(GenUiFieldSurface);
           expect(tester.getRect(trigger).width, field.width);
           final arrow = tester.getRect(
             find.descendant(of: trigger, matching: find.byType(Icon)),
@@ -107,16 +101,8 @@ root = Select(label="复杂度系数",bind=$complexity,options=[{"value":1,"labe
             Offset(rtl ? field.left + 40 : field.right - 40, field.center.dy),
           );
           await tester.pumpAndSettle();
-          final theme = GenUiTheme.of(
-            tester.element(find.byType(GenUiChoiceInput)),
-          );
-          final menu = find.byWidgetPredicate(
-            (w) =>
-                w is Container &&
-                w.decoration is BoxDecoration &&
-                (w.decoration as BoxDecoration).color == theme.popover,
-          );
-          expect(tester.getSize(menu).width, field.width);
+          final menu = find.byType(FormSheet);
+          expect(menu, findsOneWidget);
           for (final label in ['基础 ×1.0', '标准 ×1.3', '复杂 ×1.8']) {
             final text = find.descendant(of: menu, matching: find.text(label));
             final paragraph = tester.renderObject<RenderParagraph>(
@@ -134,7 +120,7 @@ root = Select(label="复杂度系数",bind=$complexity,options=[{"value":1,"labe
         }
       }
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
   testWidgets('unselected radio arrows choose endpoints in both directions', (
     tester,
@@ -167,40 +153,10 @@ root = RadioGroup(label="Mode",bind=$mode,options=[{"value":"a","label":"A"},{"v
       await tester.pump();
     }
   });
-  testWidgets('open desktop popover refreshes its surface when theme changes', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final c = _controller(
-      r'''$mode: string = "a"
-root = Select(label="Mode",bind=$mode,options=[{"value":"a","label":"One"},{"value":"b","label":"Two"}])''',
-    );
-    await tester.pumpWidget(_app(c));
-    await tester.tap(find.byType(DesktopSelectDropdown<Object?>));
-    await tester.pumpAndSettle();
-    await tester.pumpWidget(_app(c, dark: true));
-    await tester.pumpAndSettle();
-    expect(find.text('Two'), findsOneWidget);
-    final theme = GenUiTheme.of(tester.element(find.byType(GenUiChoiceInput)));
-    expect(
-      find.byWidgetPredicate(
-        (w) =>
-            w is Container &&
-            w.decoration is BoxDecoration &&
-            (w.decoration as BoxDecoration).color == theme.popover,
-      ),
-      findsOneWidget,
-    );
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(c.captureRead().inputs['mode'], 'a');
-    debugDefaultTargetPlatformOverride = null;
-  });
   testWidgets(
     'mobile sheet shows keyboard focus and closes when its source is replaced',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final c = _controller(
         r'''$mode: string = "a"
@@ -504,50 +460,9 @@ root = RadioGroup(label="Mode",bind=$mode,options=[{"value":"a","label":"One"},{
     },
   );
   testWidgets(
-    'desktop select uses a bounded popover, keyboard selection and Esc restore focus',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      final c = _controller(
-        r'''$mode: string = "a"
-root = Select(label="Mode",bind=$mode,options=[{"value":"a","label":"One"},{"value":"b","label":"Two"},{"value":"c","label":"Three"}])''',
-      );
-      await tester.pumpWidget(_app(c));
-      final trigger = find.byType(DesktopSelectDropdown<Object?>);
-      await tester.tap(trigger);
-      await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(c.captureRead().inputs['mode'], 'b');
-      expect(
-        tester
-            .widget<DesktopSelectDropdown<Object?>>(trigger)
-            .focusNode!
-            .hasFocus,
-        isTrue,
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<DesktopSelectDropdown<Object?>>(trigger)
-            .focusNode!
-            .hasFocus,
-        isTrue,
-      );
-      expect(find.text('Three'), findsNothing);
-      expect(tester.takeException(), isNull);
-      debugDefaultTargetPlatformOverride = null;
-    },
-  );
-  testWidgets(
     'mobile select distinguishes choosing null from cancelling and returns focus',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final c = _controller(
         r'''$mode: string? = "a"

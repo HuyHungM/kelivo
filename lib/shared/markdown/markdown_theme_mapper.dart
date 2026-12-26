@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:markstream/markstream.dart';
 import 'package:Kelivo/features/chat/widgets/frosted/chat_frosted_backdrop.dart';
 import 'package:Kelivo/shared/widgets/export_capture_scope.dart';
@@ -36,10 +35,6 @@ MarkstreamTheme mapMarkdownTheme(
                     : .05),
             color: DefaultTextStyle.of(context).style.color ?? scheme.onSurface,
           );
-  final desktop =
-      defaultTargetPlatform == TargetPlatform.linux ||
-      defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows;
   final backdrop = resolveMarkdownBackdrop(context, settings);
   final surface = MarkdownSurfaceScope.maybeOf(context);
   final customBackground =
@@ -77,7 +72,7 @@ MarkstreamTheme mapMarkdownTheme(
         ? null
         : scheme.surface,
     bodyStyle: body,
-    desktop: desktop,
+    desktop: false,
     codeFontFamily: (settings.codeFontFamily?.isNotEmpty ?? false)
         ? settings.codeFontFamily!
         : 'monospace',

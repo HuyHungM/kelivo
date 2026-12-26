@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -25,6 +26,7 @@ import 'package:Kelivo/features/workspace/widgets/environment/environment_pane.d
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/theme/theme_factory.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
+import 'package:Kelivo/shared/widgets/snackbar.dart';
 
 import '../../../core/services/sandbox/dependency_test_runtime.dart'
     show DependencyTestRuntime;
@@ -56,13 +58,17 @@ class _LogDependencies extends EnvironmentDependencies {
     required super.env,
     required super.runtime,
     required super.mirrors,
-  }) : super(alpine: false) {
+  }) {
     lastAttempt = EnvironmentDependency.python;
   }
 
   String _log = '';
+  Future<void> Function()? onCancel;
   @override
   String get log => _log;
+
+  @override
+  Future<void> cancel() => onCancel?.call() ?? super.cancel();
 
   void showLog(String text) {
     _log = text;
@@ -101,6 +107,7 @@ void main() {
       await env.setState(
         EnvironmentState(
           phase: ready ? EnvironmentPhase.ready : EnvironmentPhase.notInstalled,
+          distro: ready ? (alpine ? 'alpine' : 'ubuntu') : null,
         ),
       );
       mirrors = FakeMirrorService(env);
@@ -110,7 +117,6 @@ void main() {
           : EnvironmentDependencies(
               runtime: runtime,
               env: env,
-              alpine: alpine,
               mirrors: mirrors,
             );
       final directory = await Directory.systemTemp.createTemp('kelivo_env_ui_');
@@ -364,11 +370,81 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+  testWidgets('dependency cancellation failure stays busy and can be retried', (
+    tester,
+  ) async {
+    await setup(tester, logOnly: true);
+    final logs = service as _LogDependencies;
+    logs.busy = true;
+    logs.installing = EnvironmentDependency.python;
+    var cancelCalls = 0;
+    logs.onCancel = () async {
+      cancelCalls += 1;
+      if (cancelCalls == 1) throw StateError('native cancellation details');
+    };
+    await pump(
+      tester,
+      AppSnackBarOverlay(
+        child: EnvironmentDependencyPage(
+          service: logs,
+          dependency: EnvironmentDependency.python,
+        ),
+      ),
+    );
+    await tester.pump();
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(EnvironmentDependencyPage)),
+    )!;
+    await tester.tap(find.text(l10n.workspaceEnvCancel));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(cancelCalls, 1);
+    expect(logs.busy, isTrue);
+    expect(find.text(l10n.workspaceEnvErrorGeneric), findsOneWidget);
+    expect(find.textContaining('native cancellation details'), findsNothing);
+
+    await tester.tap(find.text(l10n.workspaceEnvCancel));
+    await tester.pump();
+    expect(cancelCalls, 2);
+    expect(logs.busy, isTrue);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets(
+    'late dependency cancellation failure ignores an unmounted page',
+    (tester) async {
+      await setup(tester, logOnly: true);
+      final logs = service as _LogDependencies;
+      logs.busy = true;
+      logs.installing = EnvironmentDependency.python;
+      final cancelling = Completer<void>();
+      logs.onCancel = () => cancelling.future;
+      await pump(
+        tester,
+        EnvironmentDependencyPage(
+          service: logs,
+          dependency: EnvironmentDependency.python,
+        ),
+      );
+      await tester.pump();
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(EnvironmentDependencyPage)),
+      )!;
+      await tester.tap(find.text(l10n.workspaceEnvCancel));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      cancelling.completeError(StateError('late native failure'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  for (final alpine in [false, true]) {
     testWidgets(
-      '$platform presets install and expose the platform package source',
+      'Android presets install and expose the ${alpine ? 'Alpine' : 'Ubuntu'} package source',
       (tester) async {
-        await setup(tester, alpine: platform == TargetPlatform.iOS);
+        await setup(tester, alpine: alpine);
         await tester.runAsync(service.refresh);
         await pump(
           tester,
@@ -388,15 +464,13 @@ void main() {
           find.byKey(const ValueKey('environment-dependency-python')),
         );
         await tester.pumpAndSettle();
-        final category = platform == TargetPlatform.iOS ? 'APK' : 'APT';
+        final category = alpine ? 'APK' : 'APT';
         expect(find.text(category), findsOneWidget);
         expect(find.text('pip'), findsOneWidget);
         await tester.tap(find.text(category));
         await tester.pumpAndSettle();
         expect(find.byType(MirrorPage), findsOneWidget);
-        final mirrorCategory = platform == TargetPlatform.iOS
-            ? MirrorCategory.apk
-            : MirrorCategory.apt;
+        final mirrorCategory = alpine ? MirrorCategory.apk : MirrorCategory.apt;
         final toggle = find.byKey(EnvironmentPane.useMirrorKey(mirrorCategory));
         await tester.tap(toggle);
         await tester.runAsync(
@@ -406,7 +480,7 @@ void main() {
         expect(env.mirrors[mirrorCategory]?.useMirror, isTrue);
         expect(
           env.mirrors[mirrorCategory]?.mirrorId,
-          platform == TargetPlatform.iOS ? 'alpine.tuna' : 'apt.tuna',
+          alpine ? 'alpine.tuna' : 'apt.tuna',
         );
         await tester.tap(toggle);
         await tester.runAsync(
@@ -456,7 +530,7 @@ void main() {
         expect(find.text('安装日志'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
-      variant: TargetPlatformVariant.only(platform),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 }

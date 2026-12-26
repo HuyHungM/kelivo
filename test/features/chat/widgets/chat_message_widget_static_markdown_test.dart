@@ -92,10 +92,10 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       }
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  for (final platform in [TargetPlatform.macOS, TargetPlatform.android]) {
+  for (final platform in [TargetPlatform.android]) {
     for (final translation in [false, true]) {
       testWidgets(
         'static ${translation ? "translation" : "user"} uses markstream on $platform',

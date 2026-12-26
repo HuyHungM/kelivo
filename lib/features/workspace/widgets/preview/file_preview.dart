@@ -1,5 +1,3 @@
-import '../../../side_panel/desktop_side_panel_controller.dart';
-import '../../../../utils/platform_utils.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,10 +8,8 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import 'package:Kelivo/core/models/workspace_file_owner.dart';
 import 'package:Kelivo/features/chat/pages/image_viewer_page.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import 'package:Kelivo/features/workspace/widgets/preview/code_file_preview.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/features/workspace/workspace_layout.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
 
 import 'binary_file_preview.dart';
@@ -99,7 +95,6 @@ Future<bool> fileSniffsAsUtf8Text(File file) async {
 
 bool get htmlPreviewSupported {
   if (kIsWeb) return false;
-  if (Platform.isLinux) return false;
   return WebViewPlatform.instance != null;
 }
 
@@ -114,16 +109,6 @@ Future<void> showFilePreview(
   bool startEditing = false,
   bool readOnly = false,
 }) async {
-  final panel = DesktopSidePanelController.instance;
-  if (PlatformUtils.isDesktopTarget && panel.isAvailable) {
-    panel.openPreview(
-      file.path,
-      source: source,
-      owner: readOnly ? null : owner,
-      startEditing: startEditing,
-    );
-    return;
-  }
   if (!file.existsSync()) {
     final l10n = AppLocalizations.of(context)!;
     showAppSnackBar(
@@ -138,32 +123,18 @@ Future<void> showFilePreview(
   if (!context.mounted) return;
 
   final resolvedTitle = title ?? p.basename(file.path);
-  final desktop = useDesktopWorkspaceLayout(context);
 
   if (!readOnly && owner != null && isWorkspaceTextKind(resolvedKind)) {
     final preview = WorkspaceTextPreview(
       session: WorkspaceTextEditing(file, owner),
-      surface: desktop
-          ? WorkspacePreviewSurface.dialog
-          : WorkspacePreviewSurface.page,
+      surface: WorkspacePreviewSurface.page,
       markdown: resolvedKind == FilePreviewKind.markdown,
       startEditing: startEditing,
       title: resolvedTitle,
     );
-    if (desktop) {
-      await showAppDialog<void>(
-        context,
-        maxWidth: 960,
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * .8,
-          child: preview,
-        ),
-      );
-    } else {
-      await Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => preview));
-    }
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => preview));
     return;
   }
 
@@ -172,7 +143,6 @@ Future<void> showFilePreview(
       context,
       file: file,
       title: resolvedTitle,
-      desktop: desktop,
       autoLoad: autoLoad,
     );
     return;
@@ -200,25 +170,6 @@ Future<void> showFilePreview(
       ],
     );
   }
-  if (desktop) {
-    final height = MediaQuery.sizeOf(context).height * 0.8;
-    await showAppDialog<void>(
-      context,
-      maxWidth: 960,
-      child: SizedBox(
-        height: height,
-        child: FilePreviewFrame(
-          file: file,
-          title: resolvedTitle,
-          kind: resolvedKind,
-          dialog: true,
-          child: body,
-        ),
-      ),
-    );
-    return;
-  }
-
   await Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => FilePreviewPage(
@@ -259,27 +210,8 @@ Future<void> _showImagePreview(
   BuildContext context, {
   required File file,
   required String title,
-  required bool desktop,
   bool autoLoad = true,
 }) async {
-  if (desktop) {
-    final height = MediaQuery.sizeOf(context).height * 0.8;
-    await showAppDialog<void>(
-      context,
-      maxWidth: 960,
-      child: SizedBox(
-        height: height,
-        child: FilePreviewFrame(
-          file: file,
-          title: title,
-          kind: FilePreviewKind.image,
-          dialog: true,
-          child: ImageFilePreview(file: file, autoLoad: autoLoad),
-        ),
-      ),
-    );
-    return;
-  }
   final page = ImageViewerPage(images: [file.path]);
   await Navigator.of(context).push(
     PageRouteBuilder<void>(

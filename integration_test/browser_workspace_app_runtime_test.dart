@@ -190,6 +190,22 @@ const frame=document.createElement('iframe');frame.src='$address/frame';document
       ).write('backend.txt', 'native filesystem check', null);
       Future<Object?> evaluate(String script) =>
           browser.evaluateJavascript(script, tabId: tab.id, awaitPromise: true);
+      expect(
+        await evaluate('''(async () => {
+          const original = location.href.split('#')[0];
+          for (const href of ['#settings', '#', original + '#notes']) {
+            const expected = new URL(href, location.href).href;
+            const link = document.createElement('a');
+            link.href = href; document.body.append(link); link.click(); link.remove();
+            await new Promise(resolve => setTimeout(resolve, 0));
+            if (location.href !== expected || typeof kelivo === 'undefined') return false;
+          }
+          history.replaceState(null, '', original);
+          return true;
+        })()'''),
+        true,
+        reason: 'Android app anchors remain same-document navigations',
+      );
       await expectLater(
         evaluate('Promise.reject(new Error("storage-probe-failure"))'),
         throwsA(
@@ -216,10 +232,7 @@ const frame=document.createElement('iframe');frame.src='$address/frame';document
           final cookies = await CookieManager.instance().getCookies(
             url: WebUri(
               ordinary
-                  .internalUrl(
-                    'kelivo://workspace/ordinary.html',
-                    android: true,
-                  )
+                  .internalUrl('kelivo://workspace/ordinary.html')
                   .toString(),
             ),
           );

@@ -5,7 +5,6 @@ const _foldMilliseconds = 200;
 class _PickerList extends StatefulWidget {
   const _PickerList({
     super.key,
-    required this.desktop,
     required this.twoLine,
     required this.grouped,
     required this.sections,
@@ -24,7 +23,7 @@ class _PickerList extends StatefulWidget {
     required this.onReset,
     required this.rightRail,
   });
-  final bool desktop, twoLine, grouped, sorting, rightRail;
+  final bool twoLine, grouped, sorting, rightRail;
   double get rightInset => rightRail ? 2 : _PickerListState._listSideInset;
   final List<_PickerSection> sections;
   final Set<String?> folded;
@@ -55,29 +54,6 @@ class _PickerEntry {
   final _PickerModel? model; // null inside a section is its heading.
   final double top, extent, before;
   double get bottom => top + extent;
-}
-
-// Only the old and new rows depend on the part of the highlight that changed.
-class _RowHighlight extends InheritedModel<int> {
-  const _RowHighlight(this.index, {required super.child});
-  final int? index;
-
-  static bool active(BuildContext context, int? index) =>
-      index != null &&
-      InheritedModel.inheritFrom<_RowHighlight>(
-            context,
-            aspect: index,
-          )?.index ==
-          index;
-
-  @override
-  bool updateShouldNotify(_RowHighlight oldWidget) => index != oldWidget.index;
-
-  @override
-  bool updateShouldNotifyDependent(
-    _RowHighlight oldWidget,
-    Set<int> dependencies,
-  ) => dependencies.contains(index) || dependencies.contains(oldWidget.index);
 }
 
 class _PickerListState extends State<_PickerList>
@@ -148,10 +124,8 @@ class _PickerListState extends State<_PickerList>
     }
     _measuredSections = widget.sections;
     _sectionRows.clear();
-    final layout = widget.desktop
-        ? _PickerRowLayout.desktop
-        : _PickerRowLayout.mobile;
-    final twoLine = !widget.desktop && widget.twoLine;
+    final layout = _PickerRowLayout.mobile;
+    final twoLine = widget.twoLine;
     final scaler = MediaQuery.textScalerOf(context);
     final minimum = twoLine
         ? math.max(
@@ -206,10 +180,7 @@ class _PickerListState extends State<_PickerList>
         final rows = _sectionRows[section] = [];
         var top = 0.0;
         for (final model in section.models) {
-          final caps = ModelCapsulesRow.picker(
-            model: model.spec,
-            mobile: !widget.desktop,
-          );
+          final caps = ModelCapsulesRow.picker(model: model.spec, mobile: true);
           final double textWidth;
           final double subHeight;
           if (twoLine) {
@@ -283,9 +254,8 @@ class _PickerListState extends State<_PickerList>
     _rows.clear();
     _headers.clear();
     _selectedRow = null;
-    final desktop = widget.desktop;
     final scaledLine = MediaQuery.textScalerOf(context).scale(16) * 1.35;
-    final headerHeight = math.max(desktop ? 32.0 : 40.0, scaledLine + 4);
+    final headerHeight = math.max(40.0, scaledLine + 4);
     var top = 4.0;
     void add(
       _PickerSection? section,
@@ -303,12 +273,7 @@ class _PickerListState extends State<_PickerList>
       final pk = section.providerKey;
       if (widget.grouped) {
         _headers[pk] = _rows.length;
-        add(
-          section,
-          null,
-          headerHeight,
-          before: desktop ? 4 : (_rows.isEmpty ? 0 : 6),
-        );
+        add(section, null, headerHeight, before: (_rows.isEmpty ? 0 : 6));
         if (widget.folded.contains(pk)) continue;
       }
       final rows = _sectionRows[section]!;
@@ -334,8 +299,7 @@ class _PickerListState extends State<_PickerList>
   @override
   void didUpdateWidget(_PickerList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.desktop != oldWidget.desktop ||
-        widget.twoLine != oldWidget.twoLine ||
+    if (widget.twoLine != oldWidget.twoLine ||
         widget.rightInset != oldWidget.rightInset) {
       _measuredWidth = null;
     }
@@ -346,7 +310,7 @@ class _PickerListState extends State<_PickerList>
       _foldStarts.clear();
       _foldMotion.value = 1;
       // A search can replace the first provider while the scroll offset stays zero.
-      if (_opened && !widget.desktop) {
+      if (_opened) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _scroll.hasClients) _scrolled();
         });
@@ -409,10 +373,7 @@ class _PickerListState extends State<_PickerList>
   void _scrolled() {
     if (!_scroll.position.hasContentDimensions) return;
     _updateEdges(_scroll.position);
-    if (widget.desktop ||
-        !widget.grouped ||
-        _rows.isEmpty ||
-        _activeJump != null) {
+    if (!widget.grouped || _rows.isEmpty || _activeJump != null) {
       return;
     }
     // Resolve the first visible provider without visiting its model rows.
@@ -496,9 +457,7 @@ class _PickerListState extends State<_PickerList>
     final start = pos.pixels;
     final end = start + pos.viewportDimension;
     final topInset = pos.extentBefore > .5 ? 28.0 : 0.0;
-    final bottomInset = pos.extentAfter > .5
-        ? (widget.desktop && topInset == 0 ? 30.0 : 34.0)
-        : 0.0;
+    final bottomInset = pos.extentAfter > .5 ? 34.0 : 0.0;
     if (row.top + row.before >= start + topInset &&
         row.bottom - _rowGap <= end - bottomInset) {
       return;
@@ -506,9 +465,7 @@ class _PickerListState extends State<_PickerList>
     if (row.extent > pos.viewportDimension - 28 - 34) {
       _moveTo(row.top - 28, animate: !opening);
     } else if (opening) {
-      final inset = widget.desktop
-          ? (pos.viewportDimension - row.extent) / 2
-          : 28.0;
+      const inset = 28.0;
       _moveTo(row.top - inset, animate: false);
     } else {
       _moveTo(
@@ -635,7 +592,6 @@ class _PickerListState extends State<_PickerList>
   }
 
   Widget _row(
-    int? index,
     _PickerSection? section,
     _PickerModel? model, {
     double before = 0,
@@ -644,25 +600,17 @@ class _PickerListState extends State<_PickerList>
   }) {
     Widget content = Builder(
       builder: (context) {
-        final highlighted =
-            widget.desktop && _RowHighlight.active(context, index);
+        const highlighted = false;
         if (section == null) {
           return Padding(
             padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: highlighted ? context._fill : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: widget.inherit,
-            ),
+            child: widget.inherit,
           );
         }
         final pk = section.providerKey;
         if (model != null) {
           Widget tile({required bool selected, bool enabled = true}) =>
               _PickerModelTile(
-                desktop: widget.desktop,
                 twoLine: widget.twoLine,
                 model: model,
                 name: name!,
@@ -691,7 +639,6 @@ class _PickerListState extends State<_PickerList>
           );
         }
         return _SectionHeader(
-          desktop: widget.desktop,
           section: section,
           folded: widget.folded.contains(pk),
           highlighted: highlighted,
@@ -700,7 +647,7 @@ class _PickerListState extends State<_PickerList>
             _highlight.value = null;
             widget.onToggle(pk);
           },
-          onLongPress: !widget.desktop && pk != null
+          onLongPress: pk != null
               ? () {
                   Haptics.medium();
                   widget.onProviderSettings(pk);
@@ -714,27 +661,10 @@ class _PickerListState extends State<_PickerList>
                   widget.query.isEmpty
               ? widget.onSort
               : null,
-          onSettings: pk != null && widget.desktop
-              ? () => widget.onProviderSettings(pk)
-              : null,
+          onSettings: null,
         );
       },
     );
-    if (widget.desktop && index != null) {
-      content = MouseRegion(
-        onEnter: (_) {
-          if (!navigating) _highlight.value = index;
-        },
-        onHover: (_) {
-          navigating = false;
-          _highlight.value = index;
-        },
-        onExit: (_) {
-          if (!navigating && _highlight.value == index) _highlight.value = null;
-        },
-        child: content,
-      );
-    }
     return Padding(
       key: ValueKey((section?.providerKey, model?.key, section == null)),
       padding: EdgeInsets.only(top: before, bottom: _rowGap),
@@ -745,9 +675,6 @@ class _PickerListState extends State<_PickerList>
   Widget _sectionSliver(_PickerSection section) {
     final key = section.providerKey;
     final header = _headers[key];
-    final start = header == null
-        ? (widget.inherit == null ? 0 : 1)
-        : header + 1;
     final folded = widget.grouped && widget.folded.contains(key);
     final models = section.models;
     final rows = _sectionRows[section]!;
@@ -757,20 +684,17 @@ class _PickerListState extends State<_PickerList>
         models.length > 1 &&
         widget.query.isEmpty;
     Widget modelRow(BuildContext context, int i) => _row(
-      folded ? null : start + i,
       section,
       models[i],
       favoriteIndex: sortable ? i : null,
-      name:
-          (widget.desktop ? _PickerRowLayout.desktop : _PickerRowLayout.mobile)
-              .nameSpan(
-                context,
-                models[i],
-                selected: models[i].isSelected(widget.selected),
-                favorite: key == null,
-                twoLine: !widget.desktop && widget.twoLine,
-                pattern: _searchPattern,
-              ),
+      name: _PickerRowLayout.mobile.nameSpan(
+        context,
+        models[i],
+        selected: models[i].isSelected(widget.selected),
+        favorite: key == null,
+        twoLine: widget.twoLine,
+        pattern: _searchPattern,
+      ),
     );
     Widget modelList(int count, {bool reorder = false}) {
       final last = rows[count - 1];
@@ -815,7 +739,7 @@ class _PickerListState extends State<_PickerList>
           SliverToBoxAdapter(
             child: SizedBox(
               height: _rows[header].extent,
-              child: _row(header, section, null, before: _rows[header].before),
+              child: _row(section, null, before: _rows[header].before),
             ),
           ),
         if (!_foldStarts.containsKey(key) || !_foldMotion.isAnimating)
@@ -893,11 +817,7 @@ class _PickerListState extends State<_PickerList>
               _listSideInset,
               4,
               widget.rightInset,
-              widget.sections.isEmpty
-                  ? 0
-                  : widget.desktop
-                  ? 14
-                  : 16,
+              widget.sections.isEmpty ? 0 : 16,
             ),
             sliver: SliverMainAxisGroup(
               slivers: [
@@ -905,7 +825,7 @@ class _PickerListState extends State<_PickerList>
                   SliverToBoxAdapter(
                     child: SizedBox(
                       height: _rows.first.extent,
-                      child: _row(0, null, null),
+                      child: _row(null, null),
                     ),
                   ),
                 for (final section in widget.sections) _sectionSliver(section),
@@ -922,19 +842,13 @@ class _PickerListState extends State<_PickerList>
     );
     return ValueListenableBuilder(
       valueListenable: _edges,
-      child: widget.desktop
-          ? ValueListenableBuilder<int?>(
-              valueListenable: _highlight,
-              child: list,
-              builder: (_, index, child) => _RowHighlight(index, child: child!),
-            )
-          : list,
+      child: list,
       builder: (context, edges, child) => OptionalShaderMask(
         enabled: edges.top || edges.bottom,
         blendMode: BlendMode.dstIn,
         shaderCallback: (rect) {
           final h = math.max(1.0, rect.height);
-          final bottomFade = widget.desktop && !edges.top ? 30.0 : 34.0;
+          final bottomFade = 34.0;
           return LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
@@ -968,7 +882,7 @@ class _PickerListState extends State<_PickerList>
             child: Container(
               decoration: BoxDecoration(
                 color: context.appColors.surfaceCard,
-                borderRadius: BorderRadius.circular(widget.desktop ? 10 : 12),
+                borderRadius: BorderRadius.circular(12),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(

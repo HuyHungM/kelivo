@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'dart:io';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:path/path.dart' as p;
 import '../../../support/claude_test_api.dart' show FakePathProviderPlatform;
+import '../../../support/pending_images.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'dart:convert';
 
@@ -74,6 +76,32 @@ Widget _harness(Widget child, {SettingsProvider? settings}) {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (final name in [
+      'flutter_tts',
+      'xyz.luan/audioplayers.global',
+      'xyz.luan/audioplayers.global/events',
+      'xyz.luan/audioplayers',
+    ]) {
+      final channel = MethodChannel(name);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (name == 'flutter_tts' && call.method == 'getLanguages') {
+          return <String>['en-US'];
+        }
+        if (call.method == 'create') {
+          final id = (call.arguments as Map)['playerId'];
+          final events = MethodChannel('xyz.luan/audioplayers/events/$id');
+          messenger.setMockMethodCallHandler(events, (_) async => null);
+          addTearDown(() => messenger.setMockMethodCallHandler(events, null));
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    }
   });
 
   for (final role in ['user', 'assistant']) {
@@ -711,7 +739,7 @@ more text
       final page = tester.widget<ImageViewerPage>(find.byType(ImageViewerPage));
       expect(page.images, hasLength(2));
       expect(
-        page.images.every((src) => src.startsWith('${root.path}/cache/')),
+        page.images.every((src) => p.isWithin(p.join(root.path, 'cache'), src)),
         isTrue,
       );
       for (var i = 0; i < 2; i++) {
@@ -722,7 +750,7 @@ more text
       }
       expect(Directory('${root.path}/images').existsSync(), isFalse);
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
+      await drainPendingImages(tester);
     },
   );
 

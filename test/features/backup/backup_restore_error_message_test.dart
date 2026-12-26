@@ -98,32 +98,12 @@ void main() {
 
     final l10n = AppLocalizations.of(context)!;
     expect(
-      backupRestoreErrorMessage(
-        l10n,
-        const BackupMacKeychainAccessError(MacBackupAuthorization.denied),
-      ),
-      l10n.backupMacKeychainAccessDenied,
+      backupRestoreErrorMessage(l10n, const BackupKeychainUnavailable()),
+      l10n.backupAutoKeychainUnavailable,
     );
     expect(
-      backupRestoreErrorMessage(
-        l10n,
-        const BackupMacKeychainAccessError(MacBackupAuthorization.cancelled),
-      ),
-      l10n.backupProgressCancelled,
-    );
-    expect(
-      backupRestoreErrorMessage(
-        l10n,
-        const BackupMacKeychainAccessError(MacBackupAuthorization.locked),
-      ),
-      l10n.backupMacKeychainNeedsUnlock,
-    );
-    expect(
-      automaticBackupErrorMessage(
-        l10n,
-        const BackupMacKeychainAccessError(MacBackupAuthorization.locked),
-      ),
-      l10n.backupMacKeychainNeedsUnlock,
+      automaticBackupErrorMessage(l10n, const BackupKeychainUnavailable()),
+      l10n.backupAutoKeychainUnavailable,
     );
     expect(
       backupRestoreErrorMessage(
@@ -138,13 +118,6 @@ void main() {
         const BackupCancelledException(),
       ),
       'Cancelled',
-    );
-    expect(
-      backupRestoreErrorMessage(
-        AppLocalizations.of(context)!,
-        PlatformException(code: 'backup_destination_inside_app'),
-      ),
-      AppLocalizations.of(context)!.backupPageChooseExternalFolder,
     );
     expect(
       backupRestoreErrorMessage(

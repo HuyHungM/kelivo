@@ -1,4 +1,4 @@
-import 'package:Kelivo/desktop/widgets/desktop_menu.dart';
+import 'package:Kelivo/shared/widgets/ios_tactile.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:Kelivo/features/chat/widgets/conversation_find_highlights.dart';
 import 'dart:async';
@@ -173,9 +173,12 @@ void main() {
       expect(field.selection.textInside(field.text), 'match');
       await tester.tap(find.byTooltip('Find options'));
       await tester.pumpAndSettle();
-      expect(find.byType(DesktopMenuSurface), findsOneWidget);
-      expect(find.byType(DesktopMenuRow), findsNWidgets(3));
-      expect(tester.getSize(find.byType(DesktopMenuRow).first).height, 32);
+      final rows = find.descendant(
+        of: find.byType(MenuAnchor),
+        matching: find.byType(IosCardPress),
+      );
+      expect(rows, findsNWidgets(3));
+      expect(tester.getSize(rows.first).height, 44);
       expect(find.byIcon(LucideIcons.check), findsNothing);
       await tester.tap(find.text('Match case'));
       await tester.pumpAndSettle();
@@ -275,7 +278,6 @@ void main() {
       expect(find.text('2/12345'), findsOneWidget);
       await tester.tap(find.byTooltip('Find options'));
       await tester.pumpAndSettle();
-      expect(find.byType(DesktopMenuSurface), findsNothing);
       await tester.tap(find.text('Whole word'));
       await tester.pumpAndSettle();
       expect(controller.options.wholeWord, isTrue);

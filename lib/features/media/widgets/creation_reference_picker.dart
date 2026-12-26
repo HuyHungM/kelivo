@@ -1,11 +1,9 @@
 import '../../../theme/app_semantic_colors.dart';
-import 'creation_menu.dart';
 import 'creation_controls.dart';
 import 'creation_picker.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -18,7 +16,6 @@ import '../../../core/services/media/media_request.dart';
 import '../../../core/services/tool_image.dart';
 import '../../../core/services/workspace/workspace_image_download.dart';
 import '../../../core/utils/multimodal_input_utils.dart';
-import '../../../desktop/desktop_context_menu.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/action_sheet.dart';
@@ -35,24 +32,11 @@ typedef ReferencePathsCallback = void Function(List<String> paths);
 
 Future<void> showCreationReferenceSources(
   BuildContext context, {
-  required bool desktop,
   required int limit,
   required ReferencePathsCallback onSelected,
   MediaReferenceRole? frameRole,
 }) async {
   final l10n = AppLocalizations.of(context)!;
-  Future<void> chooseFiles() async {
-    final files = await FilePicker.platform.pickFiles(
-      type: FileType.image,
-      allowMultiple: limit > 1,
-    );
-    if (!context.mounted || files == null) return;
-    onSelected([
-      for (final file in files.files)
-        if (file.path case final path?) path,
-    ]);
-  }
-
   Future<void> choosePhotos() async {
     final files = limit == 1
         ? [
@@ -74,7 +58,6 @@ Future<void> showCreationReferenceSources(
   Future<void> recent() async {
     final selected = await _showRecentImages(
       context,
-      desktop: desktop,
       limit: limit,
       frameRole: frameRole,
     );
@@ -111,52 +94,29 @@ Future<void> showCreationReferenceSources(
     }
   }
 
-  final items = [
-    ActionSheetItem(
-      icon: desktop ? Lucide.FolderOpen : Lucide.Image,
-      label: desktop
-          ? l10n.creationChooseReferenceFile
-          : l10n.creationChooseFromLibrary,
-      onTap: () => run(desktop ? chooseFiles : choosePhotos),
-    ),
-    if (!desktop)
+  await showCreationActions(
+    context,
+    title: l10n.creationAddReference,
+    items: [
+      ActionSheetItem(
+        icon: Lucide.Image,
+        label: l10n.creationChooseFromLibrary,
+        onTap: () => run(choosePhotos),
+      ),
       ActionSheetItem(
         icon: Lucide.Camera,
         label: l10n.creationTakeReferencePhoto,
         onTap: () => run(camera),
       ),
-    ActionSheetItem(
-      icon: LucideIcons.images,
-      label: l10n.creationRecentImages,
-      onTap: () => run(recent),
-    ),
-    ActionSheetItem(
-      icon: Lucide.Clipboard,
-      label: l10n.creationPasteReference,
-      onTap: () => run(paste),
-    ),
-  ];
-  if (!desktop) {
-    await showCreationActions(
-      context,
-      title: l10n.creationAddReference,
-      items: items,
-    );
-    return;
-  }
-  await showCreationMenu(
-    context,
-    preferAbove: true,
-    items: [
-      for (final item in items)
-        DesktopContextMenuItem(
-          icon: item.icon,
-          label: item.label,
-          onTap: item.onTap,
-        ),
-      DesktopContextMenuItem(
-        label: l10n.creationReferenceDropHint,
-        startsGroup: true,
+      ActionSheetItem(
+        icon: LucideIcons.images,
+        label: l10n.creationRecentImages,
+        onTap: () => run(recent),
+      ),
+      ActionSheetItem(
+        icon: Lucide.Clipboard,
+        label: l10n.creationPasteReference,
+        onTap: () => run(paste),
       ),
     ],
   );
@@ -194,7 +154,6 @@ List<String> creationImagePaths(Iterable<String> files) => [
 
 Future<List<String>?> _showRecentImages(
   BuildContext context, {
-  required bool desktop,
   required int limit,
   MediaReferenceRole? frameRole,
 }) {
@@ -202,55 +161,25 @@ Future<List<String>?> _showRecentImages(
   final media = context.read<MediaCreationController>();
   final screen = MediaQuery.sizeOf(context);
   final content = ConstrainedBox(
-    constraints: BoxConstraints(
-      maxHeight: math.min(screen.height * (desktop ? .69 : .62), 550),
-    ),
-    child: _RecentImages(
-      media: media,
-      desktop: desktop,
-      limit: limit,
-      frameRole: frameRole,
-    ),
+    constraints: BoxConstraints(maxHeight: math.min(screen.height * .62, 550)),
+    child: _RecentImages(media: media, limit: limit, frameRole: frameRole),
   );
-  if (!desktop) {
-    return showCreationPicker<List<String>>(
-      context,
-      desktop: false,
-      title: l10n.creationRecentImages,
-      scroll: false,
-      builder: (_) => content,
-    );
-  }
-  return showCreationDialog<List<String>>(
+  return showCreationPicker<List<String>>(
     context,
-    maxWidth: 560,
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            l10n.creationRecentImages,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          Flexible(child: content),
-        ],
-      ),
-    ),
+    title: l10n.creationRecentImages,
+    scroll: false,
+    builder: (_) => content,
   );
 }
 
 class _RecentImages extends StatefulWidget {
   const _RecentImages({
     required this.media,
-    required this.desktop,
     required this.limit,
     required this.frameRole,
   });
 
   final MediaCreationController media;
-  final bool desktop;
   final int limit;
   final MediaReferenceRole? frameRole;
 
@@ -447,7 +376,7 @@ class _RecentImagesState extends State<_RecentImages> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               const gap = 8.0;
-              final columns = widget.desktop ? 5 : 3;
+              const columns = 3;
               final itemCount = _images.length + (_loading || _error ? 1 : 0);
               final rows = (itemCount / columns).ceil();
               final tile =
@@ -658,7 +587,7 @@ class _RecentImagesState extends State<_RecentImages> {
             alignment: WrapAlignment.end,
             children: [
               CreationAction(
-                minHeight: widget.desktop ? 34 : 44,
+                minHeight: 44,
                 foreground: colors.onSurfaceVariant,
                 fill: context.appColors.surfaceFill,
                 onPressed: () => Navigator.of(context).pop(),
@@ -667,7 +596,7 @@ class _RecentImagesState extends State<_RecentImages> {
                 ),
               ),
               CreationAction(
-                minHeight: widget.desktop ? 34 : 44,
+                minHeight: 44,
                 tone: CreationActionTone.primary,
                 onPressed: _selected.isEmpty || _adding ? null : _confirm,
                 child: _adding

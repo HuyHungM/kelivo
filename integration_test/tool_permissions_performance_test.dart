@@ -13,7 +13,6 @@ import 'package:path/path.dart' as p;
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:provider/provider.dart';
-import 'package:window_manager/window_manager.dart';
 import 'package:Kelivo/core/database/app_database.dart';
 import 'package:Kelivo/core/database/business_preferences.dart';
 import 'package:Kelivo/core/database/extension_entity_store.dart';
@@ -31,12 +30,11 @@ import 'package:Kelivo/core/services/chat/chat_service.dart';
 import 'package:Kelivo/core/services/sandbox/environment_manager.dart';
 import 'package:Kelivo/core/services/workspace/tool_run_registry.dart';
 import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
-import 'package:Kelivo/desktop/tools_popover.dart';
-import 'package:Kelivo/desktop/workspace_dialog.dart';
 import 'package:Kelivo/features/chat/widgets/chat_message_widget.dart';
 import 'package:Kelivo/features/chat/widgets/chat_tools_sheet.dart';
 import 'package:Kelivo/features/home/services/ask_user_interaction_service.dart';
 import 'package:Kelivo/features/home/services/tool_approval_service.dart';
+import 'package:Kelivo/features/workspace/widgets/workspace_section.dart';
 import 'package:Kelivo/icons/lucide_adapter.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 import 'package:Kelivo/shared/widgets/action_sheet.dart';
@@ -91,12 +89,6 @@ void main() {
   testWidgets('profile conversation scrolling and permission surfaces', (
     tester,
   ) async {
-    if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
-      await windowManager.ensureInitialized();
-      await windowManager.setSize(const Size(1100, 800));
-      await windowManager.show();
-      await windowManager.focus();
-    }
     final root = await Directory.systemTemp.createTemp(
       'kelivo_permission_profile_',
     );
@@ -133,7 +125,6 @@ void main() {
     );
     final approvals = ToolApprovalService();
     final navigator = GlobalKey<NavigatorState>();
-    final anchor = GlobalKey();
     final surface = GlobalKey();
     final scroll = ScrollController();
     late BuildContext hostContext;
@@ -199,6 +190,20 @@ void main() {
       print('PERMISSION_PROFILE $label $name ${jsonEncode(results[name])}');
     }
 
+    Future<void> showWorkspacePermissions() => showModalBottomSheet<void>(
+      context: hostContext,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: WorkspaceSection(
+            conversationId: chat.conversation.id,
+            assistantId: assistantId,
+          ),
+        ),
+      ),
+    );
+
     try {
       await tester.pumpWidget(
         MultiProvider(
@@ -238,11 +243,6 @@ void main() {
                     hostContext = context;
                     return Column(
                       children: [
-                        IconButton(
-                          key: anchor,
-                          onPressed: () {},
-                          icon: const Icon(Lucide.ToolCase),
-                        ),
                         Expanded(
                           child: ListView.builder(
                             controller: scroll,
@@ -274,16 +274,9 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
       });
-      await measure('workspace_dialog', () async {
+      await measure('workspace_sheet', () async {
         for (var i = 0; i < rounds; i++) {
-          unawaited(
-            showDesktopWorkspaceDialog(
-              hostContext,
-              conversationListenable: chat,
-              conversationId: () => chat.conversation.id,
-              assistantId: assistantId,
-            ),
-          );
+          unawaited(showWorkspacePermissions());
           await tester.pump(const Duration(milliseconds: 350));
           navigator.currentState!.pop();
           await tester.pump(const Duration(milliseconds: 350));
@@ -291,38 +284,23 @@ void main() {
       });
       await measure('tools_menu', () async {
         for (var i = 0; i < rounds; i++) {
-          if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
-            unawaited(
-              showDesktopToolsPopover(
-                hostContext,
-                anchorKey: anchor,
-                assistantId: assistantId,
-                supportsModelTools: true,
-              ),
-            );
-            await tester.pump(const Duration(milliseconds: 350));
-            await tester.tapAt(const Offset(2, 2));
-          } else {
-            unawaited(
-              showChatToolsSheet(
-                hostContext,
-                assistantId: assistantId,
-                conversationId: chat.conversation.id,
-              ),
-            );
-            await tester.pump(const Duration(milliseconds: 350));
-            navigator.currentState!.pop();
-          }
+          unawaited(
+            showChatToolsSheet(
+              hostContext,
+              assistantId: assistantId,
+              conversationId: chat.conversation.id,
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 350));
+          navigator.currentState!.pop();
           await tester.pump(const Duration(milliseconds: 350));
         }
       });
       await measure('permission_menu', () async {
         for (var i = 0; i < rounds; i++) {
-          final size = MediaQuery.sizeOf(hostContext);
           unawaited(
-            showAdaptiveActionMenu(
+            showMobileActionSheet(
               hostContext,
-              anchor: Offset(size.width * .5, 80),
               title: 'Permissions',
               items: [
                 ActionSheetItem(
@@ -339,23 +317,12 @@ void main() {
             ),
           );
           await tester.pump(const Duration(milliseconds: 300));
-          if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
-            await tester.tapAt(const Offset(2, 2));
-          } else {
-            navigator.currentState!.pop();
-          }
+          navigator.currentState!.pop();
           await tester.pump(const Duration(milliseconds: 300));
         }
       });
       if (capture) {
-        unawaited(
-          showDesktopWorkspaceDialog(
-            hostContext,
-            conversationListenable: chat,
-            conversationId: () => chat.conversation.id,
-            assistantId: assistantId,
-          ),
-        );
+        unawaited(showWorkspacePermissions());
         await screenshot('workspace_ask');
         await chat.updateConversationExtras(
           chat.conversation.id,

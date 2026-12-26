@@ -459,6 +459,7 @@ extension _SettingsCommands on AppControlService {
     final body = await rootBundle.loadString(
       'assets/app_control/manual/${path.replaceAll(" ", "-")}.md',
     );
+    if (path == 'provider') return '${AppCommand.help(path)}\n\n$body';
     return 'Now: $flags\n\n$body';
   }
 }

@@ -6,23 +6,18 @@ import 'package:provider/provider.dart';
 
 import '../../../core/models/mcp_presentation.dart';
 import '../../../core/providers/mcp_provider.dart';
-import '../../../desktop/setting/mcp_edit_dialog.dart';
-import '../../../desktop/desktop_context_menu.dart';
 import '../../../shared/widgets/collapsible_group_header.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/ios_text_button.dart';
 import '../../../shared/widgets/selection_back_scope.dart';
 import '../../../shared/widgets/adaptive_form.dart';
 import 'mcp_group_picker.dart';
-import '../../../desktop/setting/mcp_json_edit_dialog.dart';
-import '../../../desktop/setting/mcp_timeout_dialog.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../../utils/provider_grouping_logic.dart';
-import '../../../theme/app_semantic_colors.dart';
 import 'mcp_error_details_sheet.dart';
 import 'mcp_icon_picker.dart';
 import 'mcp_json_edit_sheet.dart';
@@ -35,16 +30,9 @@ import '../../../shared/widgets/text_input_dialog.dart';
 const _other = '__ungrouped__';
 typedef _Row = ({String groupId, McpServerConfig? server});
 
-/// Both settings layouts share organization and selection behavior. Desktop
-/// stays embedded in its settings pane; mobile retains its own scaffold.
+/// Mobile MCP management with shared organization and selection behavior.
 class McpManagementView extends StatefulWidget {
-  const McpManagementView({
-    super.key,
-    required this.desktop,
-    this.embedded = false,
-  });
-  final bool desktop;
-  final bool embedded;
+  const McpManagementView({super.key});
 
   @override
   State<McpManagementView> createState() => _McpManagementViewState();
@@ -127,9 +115,8 @@ class _McpManagementViewState extends State<McpManagementView> {
     if (!selection.remove(id)) selection.add(id);
   });
 
-  Future<void> _edit(String? id) => widget.desktop
-      ? showDesktopMcpEditDialog(context, serverId: id)
-      : showMcpServerEditSheet(context, serverId: id);
+  Future<void> _edit(String? id) =>
+      showMcpServerEditSheet(context, serverId: id);
 
   List<_Row> _rows(McpProvider mcp) {
     if (mcp.groups.isEmpty) {
@@ -261,8 +248,8 @@ class _McpManagementViewState extends State<McpManagementView> {
   Future<void> _groupName({McpGroup? group}) async {
     final mcp = context.read<McpProvider>();
     final l10n = AppLocalizations.of(context)!;
-    final name = await showDialog<String>(
-      context: context,
+    final name = await showFormSheet<String>(
+      context,
       builder: (_) => TextInputDialog(
         cancelLabel: l10n.mcpPageCancel,
         title: group == null
@@ -296,7 +283,7 @@ class _McpManagementViewState extends State<McpManagementView> {
 
   Future<void> _move(Set<String> ids) async {
     final mcp = context.read<McpProvider>();
-    final result = await showMcpGroupPicker(context, desktop: widget.desktop);
+    final result = await showMcpGroupPicker(context);
     if (!mounted || result == null) return;
     final groupId = result.groupId;
     final moved = await _run(() => mcp.moveServersToGroup(ids, groupId));
@@ -307,9 +294,7 @@ class _McpManagementViewState extends State<McpManagementView> {
     final l10n = AppLocalizations.of(context)!;
     return await showAdaptiveForm<bool>(
           context,
-          desktop: widget.desktop,
           builder: (ctx) => AdaptiveForm(
-            desktop: widget.desktop,
             title: title,
             actions: FormSheetActions(
               cancelLabel: l10n.mcpPageCancel,
@@ -376,16 +361,6 @@ class _McpManagementViewState extends State<McpManagementView> {
       if (recovered && ctx.mounted) Navigator.of(ctx).pop();
     }
 
-    if (widget.desktop) {
-      return showDialog<void>(
-        context: context,
-        builder: (ctx) => McpErrorDetailsDialog(
-          serverName: server.name,
-          message: message,
-          onReconnect: () => reconnect(ctx),
-        ),
-      );
-    }
     return showFormSheet<void>(
       context,
       builder: (ctx) => McpErrorDetailsSheet(
@@ -396,17 +371,11 @@ class _McpManagementViewState extends State<McpManagementView> {
     );
   }
 
-  void _serverMenu(
-    BuildContext rowContext,
-    McpServerConfig server, {
-    Offset? anchor,
-  }) {
+  void _serverMenu(BuildContext rowContext, McpServerConfig server) {
     final l10n = AppLocalizations.of(context)!;
-    final box = rowContext.findRenderObject() as RenderBox;
     unawaited(
       _showMenu(
         rowContext,
-        anchor: anchor ?? box.localToGlobal(box.size.center(Offset.zero)),
         title: server.name,
         items: [
           ActionSheetItem(
@@ -419,7 +388,6 @@ class _McpManagementViewState extends State<McpManagementView> {
             label: l10n.mcpIconTitle,
             onTap: () => showMcpIconPicker(
               rowContext,
-              desktop: widget.desktop,
               currentIcon: context
                   .read<McpProvider>()
                   .presentationFor(server.id)
@@ -453,30 +421,8 @@ class _McpManagementViewState extends State<McpManagementView> {
   Future<void> _showMenu(
     BuildContext anchorContext, {
     String? title,
-    Offset? anchor,
     required List<ActionSheetItem> items,
-  }) {
-    if (!widget.desktop) {
-      return showMobileActionSheet(context, title: title, items: items);
-    }
-    final box = anchorContext.findRenderObject() as RenderBox;
-    return showDesktopContextMenuAt(
-      context,
-      backgroundColor: context.appColors.surfaceCard.withValues(alpha: .96),
-      globalPosition:
-          anchor ??
-          box.localToGlobal(Offset(box.size.width - 220, box.size.height)),
-      items: [
-        for (final item in items)
-          DesktopContextMenuItem(
-            icon: item.icon,
-            label: item.label,
-            danger: item.destructive,
-            onTap: item.onTap,
-          ),
-      ],
-    );
-  }
+  }) => showMobileActionSheet(context, title: title, items: items);
 
   Widget _menuButton({
     required String tooltip,
@@ -497,7 +443,6 @@ class _McpManagementViewState extends State<McpManagementView> {
 
   Widget _groupHeader(McpProvider mcp, String id, int index) {
     final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
     final group = mcp.groups.where((group) => group.id == id).firstOrNull;
     final members = (_pendingRows ?? _rows(mcp))
         .where((row) => row.server != null && row.groupId == id)
@@ -527,23 +472,6 @@ class _McpManagementViewState extends State<McpManagementView> {
             }),
           )
         else if (group != null) ...[
-          if (widget.desktop)
-            ReorderableDragStartListener(
-              index: index,
-              enabled: !_busy,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.grab,
-                child: SizedBox(
-                  width: 32,
-                  height: 44,
-                  child: Icon(
-                    Lucide.GripVertical,
-                    size: 15,
-                    color: cs.onSurface.withValues(alpha: .3),
-                  ),
-                ),
-              ),
-            ),
           _menuButton(
             tooltip: l10n.providerGroupsManageAction,
             key: ValueKey('mcp-group-menu-$id'),
@@ -572,7 +500,7 @@ class _McpManagementViewState extends State<McpManagementView> {
         ],
       ],
     );
-    if (!widget.desktop && _selected == null && group != null) {
+    if (_selected == null && group != null) {
       header = ReorderableDelayedDragStartListener(
         index: index,
         enabled: !_busy,
@@ -607,21 +535,17 @@ class _McpManagementViewState extends State<McpManagementView> {
           ActionSheetItem(
             icon: Lucide.Timer,
             label: l10n.mcpTimeoutSettingsTooltip,
-            onTap: () => widget.desktop
-                ? showDesktopMcpTimeoutDialog(context)
-                : showMcpTimeoutSheet(context),
+            onTap: () => showMcpTimeoutSheet(context),
           ),
           ActionSheetItem(
             icon: Lucide.Download,
             label: l10n.mcpImportJson,
-            onTap: () => showMcpJsonImport(context, desktop: widget.desktop),
+            onTap: () => showMcpJsonImport(context),
           ),
           ActionSheetItem(
             icon: Lucide.Code,
             label: l10n.mcpJsonEditButtonTooltip,
-            onTap: () => widget.desktop
-                ? showDesktopMcpJsonEditDialog(context)
-                : showMcpJsonEditSheet(context),
+            onTap: () => showMcpJsonEditSheet(context),
           ),
         ],
       ),
@@ -805,46 +729,26 @@ class _McpManagementViewState extends State<McpManagementView> {
                       );
                     }
                     Widget card = Builder(
-                      builder: (rowContext) => GestureDetector(
-                        onSecondaryTapDown: (details) => _serverMenu(
-                          rowContext,
-                          server,
-                          anchor: details.globalPosition,
-                        ),
-                        child: McpServerCard(
-                          server: server,
-                          status: mcp.statusFor(server.id),
-                          error: mcp.errorFor(server.id),
-                          selectionMode: selected != null,
-                          selected: selected?.contains(server.id) ?? false,
-                          onTap: () {
-                            if (selected != null) {
-                              _toggle(server.id);
-                            } else {
-                              _edit(server.id);
-                            }
-                          },
-                          onMore: () => _serverMenu(rowContext, server),
-                          onEnabledChanged: widget.desktop
-                              ? (value) => _run(
-                                  () => mcp.updateServerMetadata(
-                                    server.copyWith(enabled: value),
-                                  ),
-                                )
-                              : null,
-                          onDetails: () => _details(server),
-                          onAuthorize: () => mcp.authorize(server.id),
-                        ),
+                      builder: (rowContext) => McpServerCard(
+                        server: server,
+                        status: mcp.statusFor(server.id),
+                        error: mcp.errorFor(server.id),
+                        selectionMode: selected != null,
+                        selected: selected?.contains(server.id) ?? false,
+                        onTap: () {
+                          if (selected != null) {
+                            _toggle(server.id);
+                          } else {
+                            _edit(server.id);
+                          }
+                        },
+                        onMore: () => _serverMenu(rowContext, server),
+                        onEnabledChanged: null,
+                        onDetails: () => _details(server),
+                        onAuthorize: () => mcp.authorize(server.id),
                       ),
                     );
-                    if (selected == null && widget.desktop) {
-                      card = ReorderableDragStartListener(
-                        index: index,
-                        enabled: !_busy,
-                        child: card,
-                      );
-                    }
-                    if (!widget.desktop && selected == null) {
+                    if (selected == null) {
                       card = ReorderableDelayedDragStartListener(
                         index: index,
                         enabled: !_busy,
@@ -873,9 +777,7 @@ class _McpManagementViewState extends State<McpManagementView> {
                       );
                     }
                     return KeyedSubtree(
-                      key: ValueKey(
-                        '${widget.desktop ? 'desktop-mcp' : 'mcp'}-${server.id}',
-                      ),
+                      key: ValueKey('mcp-${server.id}'),
                       child: AnimatedSize(
                         duration: const Duration(milliseconds: 260),
                         curve: Curves.easeInOutCubic,
@@ -897,48 +799,10 @@ class _McpManagementViewState extends State<McpManagementView> {
           );
     final body = Column(
       children: [
-        if (widget.embedded)
-          SizedBox(
-            height: 48,
-            child: selected != null
-                ? Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      title,
-                      Align(alignment: Alignment.centerLeft, child: cancel),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: actions,
-                        ),
-                      ),
-                    ],
-                  )
-                : Row(
-                    children: [
-                      if (cancel != null) cancel,
-                      Expanded(child: title),
-                      ...actions,
-                    ],
-                  ),
-          ),
         Expanded(child: list),
         if (selected != null) _selectionBar(mcp, selected),
       ],
     );
-    if (widget.embedded) {
-      return Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 992),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: body,
-          ),
-        ),
-      );
-    }
     final page = Scaffold(
       appBar: AppBar(
         centerTitle: selected != null,

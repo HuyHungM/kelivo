@@ -493,7 +493,13 @@ class AppControlService {
               {'baseUrl', 'base-url', 'url'}.contains(e.key) &&
               _privateEndpoint(e.value),
         );
+    // Conflicting accounts cannot be re-enabled or accept an API key.
+    final providerConflict =
+        object == 'provider' &&
+        old != null &&
+        settings.getProviderConfig(old.id).hasAuthConflict;
     final undoable =
+        !providerConflict &&
         !removing &&
         !cascades &&
         !credential &&
@@ -575,7 +581,11 @@ class AppControlService {
                 'payload': payload,
                 'signature': ControlReceipts.signature(signer, payload),
               },
-        fillKey: object == 'provider' && !_hasValue(saved.fields['apiKey'])
+        fillKey:
+            object == 'provider' &&
+                !providerConflict &&
+                !settings.getProviderConfig(saved.id).isOAuth &&
+                !_hasValue(saved.fields['apiKey'])
             ? saved.id
             : null,
       );

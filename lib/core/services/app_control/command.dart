@@ -151,7 +151,10 @@ const providerFields = {
     key: 'multiKeyEnabled',
   ),
   'name': nameOption,
-  'enabled': enabledOption,
+  'enabled': ControlOption(
+    'true or false. Default true. For conflicting accounts, set only --enabled false.',
+    kind: ValueKind.boolean,
+  ),
   'type': ControlOption(
     'API protocol. Default openai.',
     kind: ValueKind.choice,
@@ -163,7 +166,11 @@ const providerFields = {
     kind: ValueKind.url,
     key: 'baseUrl',
   ),
-  'api-key': ControlOption('Write-only API key.', key: 'apiKey', secret: true),
+  'api-key': ControlOption(
+    'Write-only API key for providers without OAuth.',
+    key: 'apiKey',
+    secret: true,
+  ),
 };
 const bookFields = {
   'name': nameOption,
@@ -565,6 +572,7 @@ Iterable<CommandSpec> _resource(
 }
 
 const manualTopics = [
+  'provider',
   'subagent',
   'rendering',
   'rendering math',
@@ -574,7 +582,12 @@ const manualTopics = [
   'message-style',
 ];
 final commandSpecs = [
-  ..._resource('provider', providerFields),
+  ..._resource(
+    'provider',
+    providerFields,
+    help:
+        'Enable an OAuth provider here and sign in from provider settings. OAuth accounts manage their own credentials and endpoints. Providers with conflicting authentication can only be disabled.',
+  ),
   ..._resource(
     'provider models',
     {

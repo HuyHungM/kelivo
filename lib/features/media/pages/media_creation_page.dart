@@ -1,17 +1,12 @@
-import '../widgets/creation_reference_actions.dart';
 import 'dart:async';
 
-import '../../../shared/widgets/desktop_file_drop_target.dart';
 import 'package:flutter/material.dart';
-import '../../../core/services/media/media_request.dart'
-    show MediaReferenceRole;
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/models/media_creation.dart';
-import '../../../desktop/hotkeys/chat_action_bus.dart';
+import '../../home/services/chat_action_bus.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../shared/widgets/sliding_segmented_tabs.dart';
 import '../../../l10n/app_localizations.dart';
@@ -23,7 +18,6 @@ import '../widgets/creation_composer.dart';
 import '../widgets/creation_controls.dart';
 import '../widgets/creation_gallery.dart';
 import '../widgets/creation_display_menu.dart';
-import '../widgets/creation_reference_picker.dart';
 import '../widgets/creation_timeline.dart';
 import '../widgets/creation_topic_card.dart';
 
@@ -155,11 +149,9 @@ class _MediaCreationPageState extends State<MediaCreationPage> {
             ),
             Expanded(
               child: CreationComposerStack(
-                desktop: false,
-                composer: CreationComposer(desktop: false, onSent: _openTopic),
+                composer: CreationComposer(onSent: _openTopic),
                 content: _gallery
                     ? CreationGallery(
-                        desktop: false,
                         mobileQuery: _query,
                         artworkRequest: widget.artworkRequest,
                         onArtworkOpened: widget.onArtworkOpened,
@@ -232,8 +224,7 @@ class _MobileTopics extends StatelessWidget {
                     size: 18,
                     minSize: 36,
                     tooltip: l10n.creationDisplayAndGames,
-                    onTap: () =>
-                        showCreationDisplayMenu(anchor, desktop: false),
+                    onTap: () => showCreationDisplayMenu(anchor),
                   ),
                 ),
               ],
@@ -272,7 +263,6 @@ class _MobileTopics extends StatelessWidget {
                     itemBuilder: (_, i) => card(items[i]),
                   )
                 : CreationTopicGrid(
-                    desktop: false,
                     covers: covers,
                     itemCount: items.length - (showFirst ? 1 : 0),
                     itemBuilder: (_, i) => card(items[i + (showFirst ? 1 : 0)]),
@@ -349,23 +339,16 @@ class _MobileTopicPage extends StatelessWidget {
                         onTap: () => showCreationTopicMenu(
                           context,
                           topic,
-                          desktop: false,
                           onDeleted: () => Navigator.of(context).pop(),
                         ),
                       ),
               ),
               Expanded(
                 child: CreationComposerStack(
-                  desktop: false,
                   topicId: topicId,
-                  composer: CreationComposer(
-                    topicId: topicId,
-                    desktop: false,
-                    onSent: (_) {},
-                  ),
+                  composer: CreationComposer(topicId: topicId, onSent: (_) {}),
                   content: CreationTimeline(
                     topicId: topicId,
-                    desktop: false,
                     highlightBatchId: highlightBatchId,
                   ),
                 ),
@@ -381,13 +364,11 @@ class _MobileTopicPage extends StatelessWidget {
 class CreationComposerStack extends StatefulWidget {
   const CreationComposerStack({
     super.key,
-    required this.desktop,
     required this.content,
     required this.composer,
     this.topicId,
   });
 
-  final bool desktop;
   final String? topicId;
   final Widget content, composer;
 
@@ -422,10 +403,7 @@ class _CreationComposerStackState extends State<CreationComposerStack> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final media = context.read<MediaCreationController>();
-    final l10n = AppLocalizations.of(context)!;
     final surface = colors.surface;
-    final desktop = widget.desktop;
     final stack = Stack(
       children: [
         Positioned.fill(
@@ -449,8 +427,8 @@ class _CreationComposerStackState extends State<CreationComposerStack> {
           ),
         ),
         Positioned(
-          left: desktop ? 24 : 10,
-          right: desktop ? 24 : 10,
+          left: 10,
+          right: 10,
           bottom: 0,
           child: NotificationListener<SizeChangedLayoutNotification>(
             onNotification: (_) {
@@ -472,39 +450,6 @@ class _CreationComposerStackState extends State<CreationComposerStack> {
         ),
       ],
     );
-    if (!desktop) return stack;
-    return DesktopFileDropTarget(
-      overlay: Container(
-        margin: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: colors.primary, width: 2),
-          color: surface.withValues(alpha: .86),
-        ),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(LucideIcons.imagePlus, color: colors.primary, size: 30),
-              const SizedBox(height: 10),
-              Text(switch (context
-                  .select<MediaCreationController, MediaReferenceRole?>(
-                    (state) => state.nextImageFrame(widget.topicId),
-                  )) {
-                MediaReferenceRole.firstFrame => l10n.creationFirstFrameDrop,
-                MediaReferenceRole.lastFrame => l10n.creationLastFrameDrop,
-                _ => l10n.creationReferenceDrop,
-              }),
-            ],
-          ),
-        ),
-      ),
-      onFiles: (files) {
-        final paths = creationImagePaths(files.map((file) => file.path));
-        if (paths.isEmpty) return;
-        addCreationReferences(context, media, widget.topicId, paths);
-      },
-      child: stack,
-    );
+    return stack;
   }
 }

@@ -8,7 +8,6 @@ import '../search/settings_search_index.dart';
 import '../search/settings_search_navigation.dart';
 import '../widgets/settings_search_view.dart';
 import '../widgets/settings_search_field.dart';
-import '../widgets/custom_theme_widgets.dart';
 
 /// A modal layer keeps the settings page still beneath the moving field.
 Future<void> showMobileSettingsSearch(
@@ -199,21 +198,6 @@ class SettingsSearchPage extends StatelessWidget {
     ),
   );
 }
-
-Future<SettingsSearchItem?> showDesktopSettingsSearch(BuildContext context) =>
-    showAppDialog<SettingsSearchItem>(
-      context,
-      maxWidth: 640,
-      child: SizedBox(
-        height: 640,
-        child: Builder(
-          builder: (context) => _SettingsSearch(
-            onSelected: (item) => Navigator.of(context).pop(item),
-            onClose: () => Navigator.of(context).pop(),
-          ),
-        ),
-      ),
-    );
 
 class _SettingsSearch extends StatefulWidget {
   const _SettingsSearch({

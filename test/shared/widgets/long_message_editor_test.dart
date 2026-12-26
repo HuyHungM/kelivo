@@ -653,9 +653,7 @@ void main() {
     },
     variant: TargetPlatformVariant({
       TargetPlatform.iOS,
-      TargetPlatform.macOS,
-      TargetPlatform.windows,
-      TargetPlatform.linux,
+      TargetPlatform.android,
     }),
   );
 

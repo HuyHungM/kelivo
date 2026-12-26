@@ -12,16 +12,12 @@ import 'package:uuid/uuid.dart';
 import '../../../core/models/media_creation.dart';
 import '../../../core/models/model_spec.dart';
 import '../../../core/models/request_budget.dart';
-import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/api/chat_api_service.dart';
 import '../../../core/services/media/creation_prompt_enhancer.dart';
 import '../../../core/services/media/media_models.dart';
 import '../../../core/services/media/media_request.dart';
-import '../../../desktop/desktop_context_menu.dart' show DesktopContextMenuItem;
-import '../../../desktop/model_spec_edit_dialog.dart';
 import 'creation_picker.dart';
 import 'creation_ratio_grid.dart';
-import '../../../desktop/desktop_settings_navigation_bus.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/ios_tactile.dart';
@@ -42,7 +38,6 @@ import 'creation_controls.dart';
 import '../../../shared/widgets/plain_text_input.dart';
 import 'creation_enhancement_panel.dart';
 import 'creation_lightbox.dart';
-import 'creation_menu.dart';
 import 'creation_reference_picker.dart';
 import 'creation_slider.dart';
 
@@ -59,15 +54,9 @@ typedef _Enhancement = ({
 });
 
 class CreationComposer extends StatefulWidget {
-  const CreationComposer({
-    super.key,
-    this.topicId,
-    required this.desktop,
-    required this.onSent,
-  });
+  const CreationComposer({super.key, this.topicId, required this.onSent});
 
   final String? topicId;
-  final bool desktop;
   final ValueChanged<String> onSent;
 
   @override
@@ -114,7 +103,7 @@ class _CreationComposerState extends State<CreationComposer> {
       if (!mounted || id == null || widget.topicId != origin) return;
       _dismissEnhancement();
       _prompt.text = _controller.draftFor(origin).prompt;
-      if (!widget.desktop) _focus.unfocus();
+      _focus.unfocus();
       widget.onSent(id);
     } catch (error) {
       if (mounted) {
@@ -148,7 +137,6 @@ class _CreationComposerState extends State<CreationComposer> {
     if (maximum <= 0) return;
     await showCreationReferenceSources(
       context,
-      desktop: widget.desktop,
       limit: maximum,
       frameRole: role,
       onSelected: (paths) {
@@ -235,23 +223,19 @@ class _CreationComposerState extends State<CreationComposer> {
         actionLabel: l10n.creationDefaultEnhance,
         onAction: () {
           if (!mounted) return;
-          if (widget.desktop) {
-            DesktopSettingsNavigationBus.instance.openDefaultModel();
-          } else {
-            Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => SettingsSearchTarget(
-                  label: l10n.creationDefaultEnhance,
-                  child: const DefaultModelPage(),
-                ),
+          Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => SettingsSearchTarget(
+                label: l10n.creationDefaultEnhance,
+                child: const DefaultModelPage(),
               ),
-            );
-          }
+            ),
+          );
         },
       );
       return;
     }
-    if (!widget.desktop) _focus.unfocus();
+    _focus.unfocus();
     final _Enhancement request = (
       requestId: const Uuid().v4(),
       original: original,
@@ -332,7 +316,7 @@ class _CreationComposerState extends State<CreationComposer> {
     _dismissEnhancement();
   }
 
-  KeyEventResult _handleDesktopKey(FocusNode node, KeyEvent event) {
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final composing = _prompt.value.composing;
     if (composing.isValid && !composing.isCollapsed) {
@@ -349,9 +333,7 @@ class _CreationComposerState extends State<CreationComposer> {
         key != LogicalKeyboardKey.numpadEnter) {
       return KeyEventResult.ignored;
     }
-    final ctrlEnter =
-        _controller.settings.desktopSendShortcut ==
-        DesktopSendShortcut.ctrlEnter;
+    final ctrlEnter = !_controller.settings.enterToSendOnMobile;
     if (ctrlEnter ? modified : !modified && !keyboard.isShiftPressed) {
       unawaited(_send());
     } else {
@@ -408,11 +390,9 @@ class _CreationComposerState extends State<CreationComposer> {
         ? l10n.creationOptionalTitle
         : caps?.requiresPrompt == false
         ? l10n.falOptionalPrompt
-        : switch ((state.mode, widget.desktop && widget.topicId == null)) {
-            (MediaMode.image, true) => l10n.creationNewImagePrompt,
-            (MediaMode.image, false) => l10n.creationImagePrompt,
-            (MediaMode.video, true) => l10n.creationNewVideoPrompt,
-            (MediaMode.video, false) => l10n.creationVideoPrompt,
+        : switch (state.mode) {
+            MediaMode.image => l10n.creationImagePrompt,
+            MediaMode.video => l10n.creationVideoPrompt,
           };
     if (_enhancement case final value?
         when !_matchesEnhancement(value, state)) {
@@ -420,7 +400,7 @@ class _CreationComposerState extends State<CreationComposer> {
     }
     final enhancement = _enhancement;
     final limit = state.referenceLimitFor(widget.topicId);
-    final radius = BorderRadius.circular(widget.desktop ? 28 : 26);
+    final radius = BorderRadius.circular(26);
     final unavailable =
         model == null &&
         state.modelsFor(video ? MediaMode.image : MediaMode.video).isEmpty;
@@ -461,10 +441,8 @@ class _CreationComposerState extends State<CreationComposer> {
                     ),
                     child: LayoutBuilder(
                       builder: (context, constraints) {
-                        final compact =
-                            !widget.desktop || constraints.maxWidth < 650;
-                        final buttonSize = widget.desktop ? 34.0 : 36.0;
-                        final fontSize = widget.desktop ? 15.0 : 16.0;
+                        final buttonSize = 36.0;
+                        final fontSize = 16.0;
                         final lineHeight = 24 / fontSize;
                         final scaledLineHeight =
                             MediaQuery.textScalerOf(context).scale(fontSize) *
@@ -479,7 +457,6 @@ class _CreationComposerState extends State<CreationComposer> {
                             if (enhancement != null)
                               CreationEnhancementPanel(
                                 key: ValueKey(enhancement.requestId),
-                                desktop: widget.desktop,
                                 original: enhancement.original,
                                 modelName: enhancement.modelName,
                                 spans: enhancement.spans,
@@ -489,7 +466,6 @@ class _CreationComposerState extends State<CreationComposer> {
                               ),
                             if (!frames && references.isNotEmpty)
                               _ReferenceStrip(
-                                desktop: widget.desktop,
                                 video: video,
                                 references: references,
                                 limit: limit,
@@ -504,7 +480,6 @@ class _CreationComposerState extends State<CreationComposer> {
                               ),
                             if (frames && caps != null)
                               _VideoFrames(
-                                desktop: widget.desktop,
                                 topicId: widget.topicId,
                                 capabilities: caps,
                                 onPick: (anchor, role) =>
@@ -512,7 +487,7 @@ class _CreationComposerState extends State<CreationComposer> {
                               ),
                             Padding(
                               padding: EdgeInsetsDirectional.fromSTEB(
-                                widget.desktop ? 20 : 18,
+                                18,
                                 10,
                                 10,
                                 2,
@@ -523,9 +498,7 @@ class _CreationComposerState extends State<CreationComposer> {
                                   Expanded(
                                     child: Focus(
                                       canRequestFocus: false,
-                                      onKeyEvent: widget.desktop
-                                          ? _handleDesktopKey
-                                          : null,
+                                      onKeyEvent: _handleKey,
                                       child: ConstrainedBox(
                                         constraints: BoxConstraints(
                                           minHeight: buttonSize,
@@ -569,10 +542,8 @@ class _CreationComposerState extends State<CreationComposer> {
                                           builder: (context, value, _) =>
                                               IosIconButton(
                                                 icon: Lucide.WandSparkles,
-                                                size: widget.desktop ? 16 : 17,
-                                                visualSize: widget.desktop
-                                                    ? 27
-                                                    : 30,
+                                                size: 17,
+                                                visualSize: 30,
                                                 color: cs.onSurfaceVariant,
                                                 tooltip: l10n.creationEnhance,
                                                 minSize: buttonSize,
@@ -629,8 +600,8 @@ class _CreationComposerState extends State<CreationComposer> {
                             ),
                             Padding(
                               padding: EdgeInsetsDirectional.fromSTEB(
-                                widget.desktop ? 12 : 10,
-                                widget.desktop ? 6 : 4,
+                                10,
+                                4,
                                 10,
                                 10,
                               ),
@@ -655,11 +626,11 @@ class _CreationComposerState extends State<CreationComposer> {
                                   ),
                                   const SizedBox(width: 2),
                                   SizedBox(
-                                    width: compact ? 64 : 132,
+                                    width: 64,
                                     child: SlidingSegmentedTabs(
                                       height: 30,
                                       compact: true,
-                                      iconOnly: compact,
+                                      iconOnly: true,
 
                                       index: state.mode.index,
                                       tabs: [
@@ -677,17 +648,6 @@ class _CreationComposerState extends State<CreationComposer> {
                                       ),
                                     ),
                                   ),
-                                  if (!compact)
-                                    Container(
-                                      height: 16,
-                                      width: 1,
-                                      margin: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                      ),
-                                      color: cs.onSurface.withValues(
-                                        alpha: .11,
-                                      ),
-                                    ),
                                   const SizedBox(width: 2),
                                   Flexible(
                                     child: _ComposerChip(
@@ -712,13 +672,11 @@ class _CreationComposerState extends State<CreationComposer> {
                                           ? null
                                           : (anchor) => _showPicker(
                                               anchor,
-                                              width: 340,
                                               scroll: false,
                                               title: video
                                                   ? l10n.creationVideoModels
                                                   : l10n.creationImageModels,
                                               content: (close) => _ModelOptions(
-                                                desktop: widget.desktop,
                                                 onSelected: (value) {
                                                   state.selectModel(value);
                                                   close();
@@ -728,185 +686,40 @@ class _CreationComposerState extends State<CreationComposer> {
                                     ),
                                   ),
                                   if (model != null) ...[
-                                    if (compact)
-                                      _ComposerChip(
-                                        maxWidth: (constraints.maxWidth - 170)
-                                            .clamp(80.0, 300.0),
-                                        label: [
-                                          aspectRatio == 'auto'
-                                              ? l10n.creationAuto
-                                              : aspectRatio,
-                                          if (!video) countLabel,
-                                          if (selectedDuration
-                                              case final int duration
-                                              when video)
-                                            creationDurationLabel(
-                                              l10n,
-                                              duration,
-                                            ),
-                                        ].join(' · '),
-                                        leading: const Icon(
-                                          Lucide.SlidersHorizontal,
-                                          size: 15,
-                                        ),
-                                        trailing: frames
-                                            ? LucideIcons.film
-                                            : null,
-                                        onTap: (anchor) => _showPicker(
-                                          anchor,
-                                          width: 320,
-                                          title:
-                                              '${l10n.creationParameters} · ${model.spec.displayName}',
-                                          content: (_) => _ParameterOptions(
-                                            ratio: true,
-                                            count: !video,
-                                            duration: video,
-                                            resolution: video,
-                                            frames: video,
-                                            advanced: true,
-                                            topicId: widget.topicId,
-                                          ),
-                                        ),
-                                      )
-                                    else ...[
-                                      _ComposerChip(
-                                        maxWidth: 84,
-                                        label: aspectRatio == 'auto'
+                                    _ComposerChip(
+                                      maxWidth: (constraints.maxWidth - 170)
+                                          .clamp(80.0, 300.0),
+                                      label: [
+                                        aspectRatio == 'auto'
                                             ? l10n.creationAuto
                                             : aspectRatio,
-                                        leading: CreationRatioGlyph(
-                                          aspectRatio,
-                                          size: 14,
-                                        ),
-                                        onTap:
-                                            state.framesLockRatio(
-                                              widget.topicId,
-                                            )
-                                            ? null
-                                            : (anchor) => _showPicker(
-                                                anchor,
-                                                width: 300,
-                                                title: l10n.creationAspectRatio,
-                                                content: (close) =>
-                                                    _ParameterOptions(
-                                                      ratio: true,
-                                                      topicId: widget.topicId,
-                                                      afterRatio: close,
-                                                    ),
-                                              ),
+                                        if (!video) countLabel,
+                                        if (selectedDuration
+                                            case final int duration when video)
+                                          creationDurationLabel(l10n, duration),
+                                      ].join(' · '),
+                                      leading: const Icon(
+                                        Lucide.SlidersHorizontal,
+                                        size: 15,
                                       ),
-                                      if (selectedDuration
-                                          case final int duration when video)
-                                        _ComposerChip(
-                                          maxWidth: 96,
-                                          label: creationDurationLabel(
-                                            l10n,
-                                            duration,
-                                          ),
-                                          leading: const Icon(
-                                            Lucide.Timer,
-                                            size: 15,
-                                          ),
-                                          onTap: (anchor) => _showPicker(
-                                            anchor,
-                                            width: 280,
-                                            title: l10n.creationDuration,
-                                            content: (_) => _ParameterOptions(
-                                              duration: true,
-                                              resolution: true,
-                                              topicId: widget.topicId,
-                                            ),
-                                          ),
-                                        ),
-                                      if (state.resolutionFor(widget.topicId)
-                                          case final String resolution
-                                          when video)
-                                        _ComposerChip(
-                                          maxWidth: 72,
-                                          label: resolution,
-                                          onTap: (anchor) => _showPicker(
-                                            anchor,
-                                            width: 280,
-                                            title: l10n.creationResolution,
-                                            content: (_) => _ParameterOptions(
-                                              resolution: true,
-                                              duration: true,
-                                              topicId: widget.topicId,
-                                            ),
-                                          ),
-                                        ),
-                                      if (video &&
-                                          caps != null &&
-                                          caps.usesReferenceImages &&
-                                          caps.frameRoles.isNotEmpty)
-                                        _VideoImageUse(
+                                      trailing: frames
+                                          ? LucideIcons.film
+                                          : null,
+                                      onTap: (anchor) => _showPicker(
+                                        anchor,
+                                        title:
+                                            '${l10n.creationParameters} · ${model.spec.displayName}',
+                                        content: (_) => _ParameterOptions(
+                                          ratio: true,
+                                          count: !video,
+                                          duration: video,
+                                          resolution: video,
+                                          frames: video,
+                                          advanced: true,
                                           topicId: widget.topicId,
-                                          inToolbar: true,
-                                        )
-                                      else if (video &&
-                                          caps?.frameRoles.isNotEmpty == true)
-                                        _FrameToggle(
-                                          label:
-                                              caps!.frameRoles.contains(
-                                                MediaReferenceRole.lastFrame,
-                                              )
-                                              ? l10n.creationFirstLastFrame
-                                              : l10n.creationFirstFrame,
-                                          selected: frames,
-                                          onTap: caps.requiresFirstFrame
-                                              ? null
-                                              : () => state.showFrames(
-                                                  widget.topicId,
-                                                  !frames,
-                                                ),
-                                        ),
-                                      if (!video)
-                                        _ComposerChip(
-                                          maxWidth: 100,
-                                          label: countLabel,
-                                          leading: const Icon(
-                                            LucideIcons.images,
-                                            size: 15,
-                                          ),
-                                          onTap: (anchor) => _showPicker(
-                                            anchor,
-                                            width: 304,
-                                            title: l10n.creationCountLabel,
-                                            content: (_) => _ParameterOptions(
-                                              count: true,
-                                              topicId: widget.topicId,
-                                            ),
-                                          ),
-                                        ),
-                                      _ComposerChip(
-                                        maxWidth: 109,
-                                        label: l10n.creationMoreOptions,
-                                        leading: const Icon(
-                                          Lucide.SlidersHorizontal,
-                                          size: 14,
-                                        ),
-                                        onTap: (anchor) => _showPicker(
-                                          anchor,
-                                          width: 360,
-                                          title: l10n.creationMoreOptions,
-                                          content: (_) => ConstrainedBox(
-                                            constraints: BoxConstraints(
-                                              maxHeight:
-                                                  (MediaQuery.sizeOf(
-                                                            context,
-                                                          ).height -
-                                                          144)
-                                                      .clamp(160.0, 500.0),
-                                            ),
-                                            child: SingleChildScrollView(
-                                              child: CreationAdvancedOptions(
-                                                topicId: widget.topicId,
-                                              ),
-                                            ),
-                                          ),
                                         ),
                                       ),
-                                    ],
+                                    ),
                                   ],
                                 ],
                               ),
@@ -927,15 +740,12 @@ class _CreationComposerState extends State<CreationComposer> {
 
   Future<void> _showPicker(
     BuildContext anchor, {
-    required double width,
     required String title,
     required Widget Function(VoidCallback) content,
     bool scroll = true,
   }) {
     return showCreationPicker<void>(
       anchor,
-      desktop: widget.desktop,
-      width: width,
       scroll: scroll,
       title: title,
       builder: (context) => content(() => Navigator.of(context).pop()),
@@ -1012,8 +822,7 @@ class _ComposerChip extends StatelessWidget {
 }
 
 class _ModelOptions extends StatefulWidget {
-  const _ModelOptions({required this.onSelected, required this.desktop});
-  final bool desktop;
+  const _ModelOptions({required this.onSelected});
   final ValueChanged<MediaModelChoice> onSelected;
 
   @override
@@ -1046,15 +855,15 @@ class _ModelOptionsState extends State<_ModelOptions> {
     ];
     final selectedKey = state.model?.key;
     // Keep the search box in place while filtering a long mobile catalog.
-    final fillHeight = !widget.desktop && models.length >= 8;
+    final fillHeight = models.length >= 8;
     return Column(
       mainAxisSize: fillHeight ? MainAxisSize.max : MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CreationSearchBox(
           hint: l10n.creationSearchModels,
-          mobile: !widget.desktop,
-          autofocus: widget.desktop,
+          mobile: true,
+          autofocus: false,
           onChanged: (value) =>
               setState(() => _query = value.trim().toLowerCase()),
         ),
@@ -1071,9 +880,7 @@ class _ModelOptionsState extends State<_ModelOptions> {
         if (groups.isNotEmpty)
           Flexible(
             child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: widget.desktop ? 320 : double.infinity,
-              ),
+              constraints: BoxConstraints(maxHeight: double.infinity),
               child: ListView.builder(
                 primary: false,
                 padding: EdgeInsets.zero,
@@ -1103,13 +910,11 @@ class _ModelOptionsState extends State<_ModelOptions> {
                     padding: const EdgeInsets.only(bottom: 3),
                     child: IosCardPress(
                       onTap: () => widget.onSelected(model),
-                      onLongPress: widget.desktop
-                          ? null
-                          : () => showModelSpecEditPage(
-                              context,
-                              providerKey: model.provider.id,
-                              modelKey: model.spec.id,
-                            ),
+                      onLongPress: () => showModelSpecEditPage(
+                        context,
+                        providerKey: model.provider.id,
+                        modelKey: model.spec.id,
+                      ),
                       focusable: true,
                       baseColor: selectedKey == model.key
                           ? cs.primary.withValues(
@@ -1236,16 +1041,7 @@ class _ModelOptionsState extends State<_ModelOptions> {
                       ),
                     ),
                   );
-                  return widget.desktop
-                      ? GestureDetector(
-                          onSecondaryTap: () => showDesktopModelSpecEditDialog(
-                            context,
-                            providerKey: model.provider.id,
-                            modelKey: model.spec.id,
-                          ),
-                          child: option,
-                        )
-                      : option;
+                  return option;
                 },
               ),
             ),
@@ -1278,11 +1074,9 @@ class _ParameterOptions extends StatelessWidget {
     this.frames = false,
     this.advanced = false,
     this.topicId,
-    this.afterRatio,
   });
 
   final bool ratio, count, duration, resolution, frames, advanced;
-  final VoidCallback? afterRatio;
   final String? topicId;
 
   @override
@@ -1315,7 +1109,6 @@ class _ParameterOptions extends StatelessWidget {
             selected: state.ratioFor(topicId),
             onChanged: (ratio) {
               state.selectRatio(ratio);
-              afterRatio?.call();
             },
           ),
         ],
@@ -1656,7 +1449,6 @@ class _CountInputState extends State<_CountInput> {
 
 class _ReferenceStrip extends StatefulWidget {
   const _ReferenceStrip({
-    required this.desktop,
     required this.video,
     required this.references,
     required this.limit,
@@ -1664,7 +1456,7 @@ class _ReferenceStrip extends StatefulWidget {
     required this.onRemove,
     required this.onAdd,
   });
-  final bool desktop, video;
+  final bool video;
   final List<MediaReference> references;
   final int limit;
   final String model;
@@ -1691,7 +1483,6 @@ class _ReferenceStripState extends State<_ReferenceStrip> {
     final cs = Theme.of(context).colorScheme;
     final references = widget.references;
     final limit = widget.limit;
-    final desktop = widget.desktop;
     final left = limit - references.length;
     final unavailable = limit == 0;
     final over = widget.video && left < 0;
@@ -1708,7 +1499,6 @@ class _ReferenceStripState extends State<_ReferenceStrip> {
         key: ValueKey(references[i].path),
         references: references,
         index: i,
-        desktop: desktop,
         unavailable: unavailable || widget.video && i >= limit,
         onRemove: () => widget.onRemove(references[i]),
       ),
@@ -1734,11 +1524,7 @@ class _ReferenceStripState extends State<_ReferenceStrip> {
         ),
       ),
     );
-    final visible = desktop
-        ? 6
-        : left <= 3
-        ? 2
-        : 3;
+    final visible = left <= 3 ? 2 : 3;
     final count = references.length;
     final tiles = <Widget>[];
     if (!widget.video || _expanded || unavailable || count <= visible) {
@@ -1746,18 +1532,12 @@ class _ReferenceStripState extends State<_ReferenceStrip> {
         tiles.add(tile(i));
       }
     } else if (over) {
-      final start = (limit - (desktop ? 3 : 1)).clamp(0, limit);
+      final start = (limit - 1).clamp(0, limit);
       if (start > 0) tiles.add(more(start));
       for (var i = start; i < limit; i++) {
         tiles.add(tile(i));
       }
-      if (desktop && count - limit <= 3) {
-        for (var i = limit; i < count; i++) {
-          tiles.add(tile(i));
-        }
-      } else {
-        tiles.add(more(count - limit, dim: true));
-      }
+      tiles.add(more(count - limit, dim: true));
     } else {
       for (var i = 0; i < visible - 1; i++) {
         tiles.add(tile(i));
@@ -1807,7 +1587,7 @@ class _ReferenceStripState extends State<_ReferenceStrip> {
               ),
             const SizedBox(width: 10),
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: desktop ? 240 : 165),
+              constraints: BoxConstraints(maxWidth: 165),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1833,28 +1613,23 @@ class _ReferenceTile extends StatefulWidget {
     super.key,
     required this.references,
     required this.index,
-    required this.desktop,
     required this.unavailable,
     required this.onRemove,
   });
   final List<MediaReference> references;
   final int index;
-  final bool desktop, unavailable;
+  final bool unavailable;
   final VoidCallback onRemove;
   @override
   State<_ReferenceTile> createState() => _ReferenceTileState();
 }
 
 class _ReferenceTileState extends State<_ReferenceTile> {
-  bool _hover = false, _focused = false;
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Focus(
-      onFocusChange: (f) => setState(() => _focused = f),
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: SizedBox.square(
@@ -1889,7 +1664,7 @@ class _ReferenceTileState extends State<_ReferenceTile> {
                   top: 3,
                   end: 3,
                   child: CreationHoverActions(
-                    visible: !widget.desktop || _hover || _focused,
+                    visible: true,
                     child: DecoratedBox(
                       decoration: const BoxDecoration(
                         shape: BoxShape.circle,
@@ -1947,9 +1722,8 @@ class _AddRefBorder extends CustomPainter {
 }
 
 class _VideoImageUse extends StatelessWidget {
-  const _VideoImageUse({required this.topicId, this.inToolbar = false});
+  const _VideoImageUse({required this.topicId});
   final String? topicId;
-  final bool inToolbar;
 
   @override
   Widget build(BuildContext context) {
@@ -1967,55 +1741,6 @@ class _VideoImageUse extends StatelessWidget {
     final framesLabel = hasLast
         ? l.creationFirstLastFrame
         : l.creationFirstFrame;
-    if (inToolbar) {
-      final frameHint = caps.requiresLastFrame
-          ? l.creationBothFramesRequired
-          : hasLast
-          ? l.creationFirstFrameRequired
-          : l.creationFirstFrameOnly;
-      return Tooltip(
-        message: l.creationImageUse,
-        child: Semantics(
-          button: true,
-          child: _ComposerChip(
-            maxWidth: 180,
-            label: frames ? framesLabel : referencesLabel,
-            leading: Icon(
-              frames ? LucideIcons.film : LucideIcons.images,
-              size: 15,
-            ),
-            trailing: Lucide.ChevronDown,
-            onTap: (anchor) => showCreationMenu(
-              anchor,
-              preferAbove: true,
-              items: [
-                DesktopContextMenuItem(
-                  groupLabel: l.creationImageUse,
-                  icon: LucideIcons.images,
-                  label: referencesLabel,
-                  subtitle: frames && retained > 0
-                      ? l.creationKeptImageCount(retained)
-                      : l.creationModelReferenceLimit(
-                          caps.referenceLimits(state.parameters).max,
-                        ),
-                  checked: !frames,
-                  onTap: () => state.showFrames(topicId, false),
-                ),
-                DesktopContextMenuItem(
-                  icon: LucideIcons.film,
-                  label: framesLabel,
-                  subtitle: !frames && retained > 0
-                      ? l.creationKeptImageCount(retained)
-                      : frameHint,
-                  checked: frames,
-                  onTap: () => state.showFrames(topicId, true),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
     return Tooltip(
       message: retained > 0
           ? l.creationKeptImageCount(retained)
@@ -2042,60 +1767,14 @@ class _VideoImageUse extends StatelessWidget {
   }
 }
 
-class _FrameToggle extends StatelessWidget {
-  const _FrameToggle({required this.label, required this.selected, this.onTap});
-
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final foreground = selected ? cs.primary : cs.onSurfaceVariant;
-    return Semantics(
-      toggled: selected,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 158),
-        child: IosCardPress(
-          focusable: true,
-          borderRadius: BorderRadius.circular(15),
-          baseColor: selected
-              ? cs.primary.withValues(alpha: .08)
-              : Colors.transparent,
-          onTap: onTap,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(LucideIcons.film, size: 15, color: foreground),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5, color: foreground),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _VideoFrames extends StatelessWidget {
   const _VideoFrames({
     required this.topicId,
-    required this.desktop,
     required this.capabilities,
     required this.onPick,
   });
 
   final String? topicId;
-  final bool desktop;
   final MediaCapabilities capabilities;
   final void Function(BuildContext, MediaReferenceRole) onPick;
 
@@ -2122,7 +1801,6 @@ class _VideoFrames extends StatelessWidget {
         children: [
           for (final role in capabilities.frameRoles) ...[
             _FrameSlot(
-              desktop: desktop,
               label: role == MediaReferenceRole.firstFrame
                   ? l10n.creationFirstFrame
                   : l10n.creationLastFrame,
@@ -2163,14 +1841,13 @@ class _VideoFrames extends StatelessWidget {
 
 class _FrameSlot extends StatefulWidget {
   const _FrameSlot({
-    required this.desktop,
     required this.label,
     required this.value,
     required this.warn,
     required this.onPick,
     required this.onRemove,
   });
-  final bool desktop, warn;
+  final bool warn;
   final String label;
   final MediaReference? value;
   final VoidCallback onPick, onRemove;
@@ -2190,7 +1867,7 @@ class _FrameSlotState extends State<_FrameSlot> {
         : _hover || _focus
         ? cs.primary
         : cs.onSurface.withValues(alpha: .42);
-    final remove = value != null && (!widget.desktop || _hover || _focus);
+    final remove = value != null;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),

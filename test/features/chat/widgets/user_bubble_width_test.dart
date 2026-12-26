@@ -96,7 +96,7 @@ void main() {
               bounds.right - paragraph.localToGlobal(Offset(rightEdge, 0)).dx;
           expect(rightPadding, closeTo(leftPadding, 1));
         },
-        variant: TargetPlatformVariant.only(TargetPlatform.windows),
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
       );
     }
   }

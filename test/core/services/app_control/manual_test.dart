@@ -9,6 +9,26 @@ import 'package:Kelivo/shared/markdown/kelivo_markdown_extensions.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'Nous provider manual examples enable and disable without an API key',
+    () async {
+      final page = await rootBundle.loadString(
+        'assets/app_control/manual/provider.md',
+      );
+      final example = RegExp(r'Example: `([^`]+)`').firstMatch(page)!.group(1)!;
+      final parsed = AppCommand.parse({'command': example});
+      expect(parsed.spec.path, 'provider enable');
+      expect(parsed.target, 'Nous Research');
+      expect(parsed.options, isEmpty);
+      final disable = RegExp(
+        r'`(kelivo provider disable [^`]+)`',
+      ).firstMatch(page)!.group(1)!;
+      final command = AppCommand.parse({'command': disable});
+      expect(command.spec.path, 'provider disable');
+      expect(command.target, 'Nous Research');
+      expect(command.options, isEmpty);
+    },
+  );
   test('installed manual examples agree with the message renderer', () async {
     final pages = <String, String>{
       for (final topic in manualTopics)

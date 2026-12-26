@@ -15,7 +15,7 @@ class DependencyTestRuntime extends WorkspaceRuntime {
 
   @override
   Future<RuntimeStatus> status() async =>
-      const RuntimeStatus(ready: true, engine: 'fake', sandboxed: true);
+      const RuntimeStatus(ready: true, engine: 'fake');
   @override
   Stream<CommandEvent> run(CommandRequest request) async* {
     requests.add(request);

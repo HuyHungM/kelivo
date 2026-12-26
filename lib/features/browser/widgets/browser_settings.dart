@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -535,9 +534,7 @@ class _SurfaceChoice extends StatelessWidget {
                   elevated: false,
                   // This sample sits on a uniform page color; blurring that
                   // color is identical to drawing it, but allocates a GPU pass.
-                  blur:
-                      defaultTargetPlatform != TargetPlatform.android ||
-                      style != BrowserSurfaceStyle.frosted,
+                  blur: style != BrowserSurfaceStyle.frosted,
                   child: Center(
                     child: Icon(
                       switch (style) {

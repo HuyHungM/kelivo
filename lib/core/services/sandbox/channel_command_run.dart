@@ -7,105 +7,97 @@ import 'package:Kelivo/core/services/workspace/workspace_runtime.dart';
 
 /// Maps workspace channel exec events for [request.runId] into [CommandEvent]s.
 ///
-/// [before] / [after] wrap the exec lifetime (iOS background task). The stream
-/// closes after the matching `exit` event. If [WorkspaceChannel.exec] throws,
-/// the stream errors.
+/// Start only on listen: the outer stream can be cancelled during the readiness probe.
 Stream<CommandEvent> runChannelCommand({
   required WorkspaceChannel channel,
   required CommandRequest request,
   required ExecArgs args,
-  Future<void> Function()? before,
-  Future<void> Function()? after,
 }) {
   final controller = StreamController<CommandEvent>();
   late final StreamSubscription<Map<String, Object?>> subscription;
-  var began = false;
   var finished = false;
-  var closing = false;
-  var execIssued = false;
   final startupDone = Completer<void>();
 
-  Future<void> finish() async {
+  Future<void> finish({bool cancel = false}) async {
+    if (finished) return;
     finished = true;
-    if (closing) return;
-    closing = true;
-    await startupDone.future;
-    await subscription.cancel();
-    if (began && after != null) {
-      try {
-        await after();
-      } catch (_) {}
-    }
-    if (!controller.isClosed) {
+    try {
+      if (cancel) {
+        // A stop can arrive before exec is registered. Await both attempts so
+        // a failed retry reaches the cancelling subscription.
+        await Future.wait([
+          channel.cancel(request.runId),
+          if (!startupDone.isCompleted)
+            startupDone.future.then((_) => channel.cancel(request.runId)),
+        ]);
+      } else {
+        await startupDone.future;
+      }
+    } finally {
+      await subscription.cancel();
       await controller.close();
     }
   }
 
-  subscription = channel.events.listen(
-    (event) {
-      if (event['runId']?.toString() != request.runId) return;
-      switch (event['type']) {
-        case 'started':
-          if (!finished) {
-            controller.add(CommandStarted(pid: event['pid'] as int?));
-          }
-        case 'stdout':
-          if (!finished && !controller.isClosed) {
-            controller.add(
-              CommandOutput(
-                OutputStreamKind.stdout,
-                _eventBytes(event['data']),
-              ),
-            );
-          }
-        case 'stderr':
-          if (!finished && !controller.isClosed) {
-            controller.add(
-              CommandOutput(
-                OutputStreamKind.stderr,
-                _eventBytes(event['data']),
-              ),
-            );
-          }
-        case 'exit':
-          if (finished) return;
-          if (!controller.isClosed) {
-            controller.add(_exitFrom(event));
-          }
-          unawaited(finish());
-      }
-    },
-    onError: (Object error, StackTrace stack) {
-      if (!controller.isClosed) {
+  controller.onListen = () async {
+    subscription = channel.events.listen(
+      (event) {
+        if (event['runId']?.toString() != request.runId) return;
+        switch (event['type']) {
+          case 'started':
+            if (!finished) {
+              controller.add(CommandStarted(pid: event['pid'] as int?));
+            }
+          case 'stdout':
+            if (!finished && !controller.isClosed) {
+              controller.add(
+                CommandOutput(
+                  OutputStreamKind.stdout,
+                  _eventBytes(event['data']),
+                ),
+              );
+            }
+          case 'stderr':
+            if (!finished && !controller.isClosed) {
+              controller.add(
+                CommandOutput(
+                  OutputStreamKind.stderr,
+                  _eventBytes(event['data']),
+                ),
+              );
+            }
+          case 'exit':
+            if (finished) return;
+            if (!controller.isClosed) {
+              controller.add(_exitFrom(event));
+            }
+            unawaited(finish());
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        if (finished) return;
         controller.addError(error, stack);
-      }
-      unawaited(finish());
-    },
-  );
+        // Losing the event stream leaves the command running, even during startup.
+        unawaited(
+          finish(cancel: true).catchError((Object _) {
+            debugPrint('Workspace command cleanup failed after an event error');
+          }),
+        );
+      },
+    );
 
-  controller.onCancel = () async {
-    if (!finished) {
-      finished = true;
-      if (execIssued) await channel.cancel(request.runId);
-    }
-    await finish();
-  };
-
-  unawaited(() async {
     try {
-      if (before != null) {
-        await before();
-        began = true;
-      }
       if (finished || request.isCancelled?.call() == true) {
         throw StateError('command_cancelled');
       }
-      execIssued = true;
       await channel.exec(args);
-      // Cancellation may have reached native code before the queued exec was
-      // registered. Repeat it after the platform acknowledges startup.
-      if (finished || request.isCancelled?.call() == true) {
-        await channel.cancel(request.runId);
+      if (!finished && request.isCancelled?.call() == true) {
+        try {
+          await channel.cancel(request.runId);
+        } catch (_) {
+          if (!request.waitForExitOnCancelFailure) rethrow;
+          debugPrint('Failed to stop workspace command after startup');
+        }
       }
     } catch (error, stack) {
       if (!finished && !controller.isClosed) {
@@ -115,7 +107,9 @@ Stream<CommandEvent> runChannelCommand({
     } finally {
       startupDone.complete();
     }
-  }());
+  };
+
+  controller.onCancel = () => finish(cancel: true);
 
   return controller.stream;
 }
@@ -131,7 +125,6 @@ CommandExited _exitFrom(Map<String, Object?> event) {
   );
 }
 
-/// Treats `true` and `1` as set. iOS `NSNumber` bools can decode as ints.
 bool _eventFlag(Object? value) {
   if (value == true || value == 1) return true;
   if (value is String) {

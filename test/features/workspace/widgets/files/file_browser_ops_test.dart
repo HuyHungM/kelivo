@@ -83,6 +83,135 @@ void main() {
     expect(await file.readAsString(), 'keep');
   });
 
+  test(
+    'hides and rejects directories that resolve outside the browser root',
+    () async {
+      final outside = await Directory(p.join(temp.path, 'outside')).create();
+      await File(p.join(outside.path, 'private.txt')).writeAsString('secret');
+      final link = Link(p.join(source.path, 'escape'));
+      await link.create(outside.path);
+
+      final entries = await FileBrowserOps.listDir(
+        source,
+        rootPath: source.path,
+        showHidden: true,
+        sort: FileBrowserSortField.name,
+        ascending: true,
+      );
+      expect(entries.map((entry) => entry.name), isNot(contains('escape')));
+      await expectLater(
+        FileBrowserOps.listDir(
+          Directory(link.path),
+          rootPath: source.path,
+          showHidden: true,
+          sort: FileBrowserSortField.name,
+          ascending: true,
+        ),
+        throwsStateError,
+      );
+
+      await expectLater(
+        FileBrowserOps.createFile(
+          rootPath: source.path,
+          parent: Directory(link.path),
+          name: 'created.txt',
+        ),
+        throwsStateError,
+      );
+      expect(File(p.join(outside.path, 'created.txt')).existsSync(), isFalse);
+    },
+  );
+
+  test(
+    'rejects a ZIP source root that is a symlink outside the browser root',
+    () async {
+      final outside = await Directory(p.join(temp.path, 'outside')).create();
+      await File(p.join(outside.path, 'private.txt')).writeAsString('secret');
+      final link = Link(p.join(source.path, 'outside'));
+      await link.create(outside.path);
+      final dest = File(p.join(temp.path, 'outside-source.zip'));
+
+      await expectLater(
+        FileBrowserOps.zipDirectory(
+          rootPath: source.path,
+          source: Directory(link.path),
+          dest: dest,
+        ),
+        throwsStateError,
+      );
+      expect(dest.existsSync(), isFalse);
+    },
+  );
+
+  test('opens only aliases to an authorized mount root', () async {
+    final mount = await Directory(p.join(temp.path, 'mount')).create();
+    final nested = await Directory(p.join(mount.path, 'nested')).create();
+    await File(p.join(nested.path, 'note.txt')).writeAsString('mount');
+    final nestedLink = Link(p.join(source.path, 'nested-link'));
+    final fileLink = Link(p.join(source.path, 'file-link'));
+    await Link(p.join(source.path, 'mount-link')).create(mount.path);
+    await nestedLink.create(nested.path);
+    await fileLink.create(p.join(nested.path, 'note.txt'));
+
+    final entries = await FileBrowserOps.listDir(
+      source,
+      rootPath: source.path,
+      mountRoots: [mount.path],
+      showHidden: true,
+      sort: FileBrowserSortField.name,
+      ascending: true,
+    );
+    expect(entries.map((entry) => entry.name), ['mount-link']);
+    expect(
+      (await FileBrowserOps.listDir(
+        source,
+        rootPath: source.path,
+        mountRoots: [mount.path],
+        showHidden: true,
+        sort: FileBrowserSortField.name,
+        ascending: true,
+        directoriesOnly: true,
+      )).map((entry) => entry.name),
+      isEmpty,
+    );
+
+    final children = await FileBrowserOps.listDir(
+      Directory(p.join(source.path, 'mount-link', 'nested')),
+      rootPath: source.path,
+      mountRoots: [mount.path],
+      showHidden: true,
+      sort: FileBrowserSortField.name,
+      ascending: true,
+    );
+    expect(children.map((entry) => entry.name), ['note.txt']);
+
+    final zip = await FileBrowserOps.zipDirectory(
+      rootPath: source.path,
+      mountRoots: [mount.path],
+      source: Directory(p.join(source.path, 'mount-link')),
+      dest: File(p.join(temp.path, 'mount.zip')),
+    );
+    expect(
+      ZipDecoder()
+          .decodeBytes(await zip.readAsBytes())
+          .files
+          .map((f) => f.name),
+      ['nested/note.txt'],
+    );
+
+    await expectLater(
+      FileBrowserOps.listDir(
+        Directory(nestedLink.path),
+        rootPath: source.path,
+        mountRoots: [mount.path],
+        showHidden: true,
+        sort: FileBrowserSortField.name,
+        ascending: true,
+      ),
+      throwsStateError,
+    );
+  });
+
   test('failed export removes its partial ZIP and scratch directory', () async {
     final dest = File(p.join(temp.path, 'failed.zip'));
     await expectLater(

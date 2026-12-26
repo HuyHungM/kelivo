@@ -7,19 +7,16 @@ import '../../../shared/widgets/adaptive_form.dart';
 import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/ios_form_text_field.dart';
 import '../../../shared/widgets/ios_settings_rows.dart';
-import '../../../utils/platform_utils.dart';
 import '../../../theme/app_font_weights.dart';
 import '../../stats/utils/stats_format.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
 
-/// Edits what a provider bills against the models' list prices: a dialog on
-/// desktop, a sheet on a phone.
+/// Edits what a provider bills against the models' list prices.
 Future<void> showProviderPricing(
   BuildContext context, {
   required String providerKey,
 }) => showAdaptiveForm<void>(
   context,
-  desktop: PlatformUtils.isDesktopTarget,
   builder: (_) => ProviderPricingForm(providerKey: providerKey),
 );
 
@@ -126,7 +123,6 @@ class _ProviderPricingFormState extends State<ProviderPricingForm> {
     final config = settings.getProviderConfig(widget.providerKey);
     final symbol = statsCurrencySymbol(_topUpCurrency).trim();
     return AdaptiveForm(
-      desktop: PlatformUtils.isDesktopTarget,
       title: l10n.providerPricingTitle(config.name),
       actions: FormSheetActions(
         cancelLabel: l10n.statsPageCustomRangeCancel,

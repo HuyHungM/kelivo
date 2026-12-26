@@ -365,8 +365,9 @@ class ClaudeOAuthAdapter extends ProviderOAuthAdapter {
   @override
   Future<List<Map<String, dynamic>>> models(
     OAuthWire wire,
-    ProviderOAuthCredentials credentials,
-  ) async {
+    ProviderOAuthCredentials credentials, {
+    String? baseUrl,
+  }) async {
     final rows = <Map<String, dynamic>>[];
     final cursors = <String>{};
     String? cursor;

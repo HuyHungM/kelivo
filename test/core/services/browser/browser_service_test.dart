@@ -388,20 +388,17 @@ void main() {
   });
 
   test(
-    'initial content mode follows the host OS and retains explicit choice',
+    'initial content mode starts mobile and retains explicit choice',
     () async {
-      expect(
-        service.settings.desktopMode,
-        Platform.isMacOS || Platform.isWindows || Platform.isLinux,
-      );
+      expect(service.settings.desktopMode, isFalse);
       await service.updateSettings(
-        service.settings.copyWith(desktopMode: false),
+        service.settings.copyWith(desktopMode: true),
       );
       await service.flush();
       service.dispose();
       service = createService();
       await service.initialize();
-      expect(service.settings.desktopMode, isFalse);
+      expect(service.settings.desktopMode, isTrue);
     },
   );
 
@@ -1912,9 +1909,9 @@ void main() {
   );
 
   testWidgets(
-    'macOS tab viewport retains painted hosts and evicts hidden runtimes at the limit',
+    'Android tab viewport retains offstage hosts and evicts hidden runtimes at the limit',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
         service.dispose();
         service = createService(
@@ -1951,12 +1948,13 @@ void main() {
         expect(engines[first.id]!.viewBuilds, 1);
         expect(engines[second.id]!.viewBuilds, 1);
         expect(engines[first.id]!.paints, greaterThan(firstPaints));
-        expect(engines[second.id]!.paints, greaterThan(secondPaints));
+        expect(engines[second.id]!.paints, secondPaints);
         expect(engines[first.id]!.visibility.last, isTrue);
         expect(engines[second.id]!.visibility.last, isFalse);
-        expect(find.byType(Offstage), findsNothing);
+        expect(find.byType(Offstage), findsNWidgets(2));
         await service.selectTab(second.id);
         await tester.pumpAndSettle();
+        expect(engines[second.id]!.paints, greaterThan(secondPaints));
         expect(
           identical(
             tester.element(find.byKey(ValueKey('${second.id}:0'))),

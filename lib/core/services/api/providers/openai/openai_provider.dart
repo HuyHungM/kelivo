@@ -26,6 +26,8 @@ import '../../builtin_tools.dart';
 import '../../chat_api_helpers.dart';
 import '../../response_speed.dart';
 import '../../native_input_attachments.dart';
+import '../../opencode_free.dart';
+import '../../provider_request_headers.dart';
 import '../../generation/tool_loop_runner.dart';
 import '../../kimi_formula_search.dart';
 import '../../reasoning/reasoning_dialects.dart';
@@ -67,6 +69,7 @@ Stream<StreamChunk> sendOpenAIStream(
   StreamRoundRunner? retryRound,
 }) async* {
   final upstreamModelId = apiModelId(config, modelId);
+  final openCode = isOpenCodeFreeProvider(config);
   final cacheKey = conversationId?.trim() ?? '';
   final promptCacheKey =
       config.promptCacheKeyEnabled && !config.isOAuth && cacheKey.isNotEmpty
@@ -175,6 +178,13 @@ Stream<StreamChunk> sendOpenAIStream(
     },
     assistantHeaders: extraHeaders,
   );
+  final openCodeSessionHeaders = openCode
+      ? providerSessionHeaders(
+          config,
+          conversationId: conversationId,
+          extraHeaders: headers,
+        )
+      : null;
   baseRequest.headers.addAll(headers);
   ResponsesMediaInput? media;
   Map<String, dynamic> body;
@@ -308,12 +318,26 @@ Stream<StreamChunk> sendOpenAIStream(
       configuredTools: configuredBuiltInTools,
     );
   }
-  final (request, grokTools) = await prepareOpenAIRequest(
-    baseRequest,
-    body,
-    config,
-    media,
-  );
+  OpenCodeFreeBody? firstOpenCodeBody;
+  final prepared = openCode
+      ? null
+      : await prepareOpenAIRequest(baseRequest, body, config, media);
+  final request = prepared?.$1 ?? baseRequest;
+  final grokTools = prepared?.$2;
+  if (openCode) {
+    final encoded = await encodeOpenCodeFreeBody(body);
+    request.bodyBytes = encoded.bytes;
+    firstOpenCodeBody = encoded.policy;
+    final finalizedHeaders = Map<String, String>.of(request.headers);
+    applyOpenCodeFreeHeaders(
+      finalizedHeaders,
+      sessionId: openCodeSessionHeaders!['x-opencode-session']!,
+      stream: true,
+    );
+    request.headers
+      ..clear()
+      ..addAll(finalizedHeaders);
+  }
 
   final response = await client.send(request);
   if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -601,6 +625,8 @@ Stream<StreamChunk> sendOpenAIStream(
           needsReasoningEcho: needsReasoningEcho,
           allowReasoningSnapshots: reasoningDetailsAllowSnapshots,
           initialUsage: usage,
+          toolAliases: firstOpenCodeBody?.toolAliases ?? const {},
+          placeholderTools: firstOpenCodeBody?.placeholderTools ?? const {},
           sourceId: 'round-${streamRound++}',
         );
 
@@ -764,6 +790,9 @@ Stream<StreamChunk> sendOpenAIStream(
       initialRequest: request,
       approxCompletionBytes: approxCompletionBytes,
       includeReasoningDetailsOnDone: true,
+      firstOpenCodeBody: firstOpenCodeBody,
+      firstOpenCodeToolWireNames: chatDecoder.toolWireNames,
+      openCodeSessionHeaders: openCodeSessionHeaders,
       retryRound: retryRound,
     );
     return;

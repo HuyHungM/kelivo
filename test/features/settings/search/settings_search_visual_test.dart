@@ -63,8 +63,8 @@ void main() {
         insets: const EdgeInsets.only(left: 47, right: 47, bottom: 21),
       ),
       (
-        name: 'desktop',
-        size: const Size(640, 640),
+        name: 'wide',
+        size: const Size(1280, 800),
         scale: 1.0,
         query: '',
         keyboard: 0.0,
@@ -82,9 +82,7 @@ void main() {
       testWidgets('${scenario.name} ${brightness.name} fits and renders', (
         tester,
       ) async {
-        debugDefaultTargetPlatformOverride = scenario.name == 'desktop'
-            ? TargetPlatform.macOS
-            : TargetPlatform.iOS;
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
         tester.view.physicalSize = scenario.size;
         tester.view.devicePixelRatio = 1;
@@ -120,9 +118,7 @@ void main() {
                   body: SettingsSearchView(
                     index: SettingsSearchIndex(
                       AppLocalizations.of(context)!,
-                      platform: scenario.name == 'desktop'
-                          ? TargetPlatform.macOS
-                          : TargetPlatform.iOS,
+                      platform: TargetPlatform.android,
                     ),
                     autofocus: false,
                     safeAreaInsets: scenario.insets,

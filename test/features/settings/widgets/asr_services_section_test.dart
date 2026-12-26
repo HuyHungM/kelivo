@@ -66,11 +66,11 @@ void main() {
     expect(statusRect.right, nameRect.right);
   });
 
-  for (final desktop in [false, true]) {
+  for (final wide in [false, true]) {
     testWidgets(
-      'Qwen Token Plan settings can be saved, edited and restored on ${desktop ? 'desktop' : 'mobile'}',
+      'Qwen Token Plan settings can be saved, edited and restored on ${wide ? 'wide' : 'mobile'}',
       (tester) async {
-        await tester.binding.setSurfaceSize(Size(desktop ? 1100 : 420, 900));
+        await tester.binding.setSurfaceSize(Size(wide ? 1280 : 420, 900));
         addTearDown(() => tester.binding.setSurfaceSize(null));
         final preferences = createBusinessTestPreferences();
         final settings = SettingsProvider(preferences);
@@ -80,19 +80,10 @@ void main() {
           tester,
           settings: settings,
           modelManager: fixture.manager,
-          desktop: desktop,
+          wide: wide,
         );
         await tester.tap(find.byTooltip('Add speech recognition service'));
         await tester.pumpAndSettle();
-        if (desktop) {
-          await tester.tap(
-            find.descendant(
-              of: find.byType(VoiceServiceSelectRow<AsrServiceKind>),
-              matching: find.text('System'),
-            ),
-          );
-          await tester.pumpAndSettle();
-        }
         await tester.ensureVisible(find.text('Qwen Audio'));
         await tester.tap(find.text('Qwen Audio'));
         await tester.pumpAndSettle();
@@ -107,9 +98,9 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        final modeRow = desktop
-            ? find.byType(VoiceServiceSelectRow<QwenAudioAsrMode>)
-            : find.byType(VoiceServiceMobileSelectRow<QwenAudioAsrMode>);
+        final modeRow = find.byType(
+          VoiceServiceMobileSelectRow<QwenAudioAsrMode>,
+        );
         await select(modeRow, 'Recorded audio');
         expect(
           tester
@@ -119,9 +110,7 @@ void main() {
           'qwen-audio-3.0-asr-flash',
         );
         await select(
-          desktop
-              ? find.byType(VoiceServiceSelectRow<String>)
-              : find.byType(VoiceServiceMobileSelectRow<String>),
+          find.byType(VoiceServiceMobileSelectRow<String>),
           'ap-southeast-1',
         );
         final values = [
@@ -145,11 +134,7 @@ void main() {
               .hintText,
           'https://token-plan.ap-southeast-1.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
         );
-        await tester.tap(
-          desktop
-              ? find.widgetWithText(FilledButton, 'Add')
-              : find.byTooltip('Add'),
-        );
+        await tester.tap(find.byTooltip('Add'));
         await tester.pumpAndSettle();
         final saved = settings.asrServices.single as QwenAudioAsrOptions;
         expect(saved.mode, QwenAudioAsrMode.transcription);
@@ -177,11 +162,7 @@ void main() {
         final endpoint = find.byType(TextField).at(3);
         await tester.ensureVisible(endpoint);
         await tester.enterText(endpoint, 'wss://proxy.test/wrong-protocol');
-        await tester.tap(
-          desktop
-              ? find.widgetWithText(FilledButton, 'Save')
-              : find.byTooltip('Save'),
-        );
+        await tester.tap(find.byTooltip('Save'));
         await tester.pumpAndSettle();
         expect(find.textContaining('Enter a complete http://'), findsOneWidget);
         expect(
@@ -193,11 +174,7 @@ void main() {
           endpoint,
           'https://proxy.test/custom/asr?project=one',
         );
-        await tester.tap(
-          desktop
-              ? find.widgetWithText(FilledButton, 'Save')
-              : find.byTooltip('Save'),
-        );
+        await tester.tap(find.byTooltip('Save'));
         await tester.pumpAndSettle();
         final edited = settings.asrServices.single as QwenAudioAsrOptions;
         expect(edited.id, saved.id);
@@ -217,9 +194,9 @@ void main() {
       (AsrServiceKind.elevenLabs, 'ElevenLabs'),
     ]) {
       testWidgets(
-        '${kind.name} can be added, edited and restored on ${desktop ? 'desktop' : 'mobile'}',
+        '${kind.name} can be added, edited and restored on ${wide ? 'wide' : 'mobile'}',
         (tester) async {
-          await tester.binding.setSurfaceSize(Size(desktop ? 1100 : 420, 900));
+          await tester.binding.setSurfaceSize(Size(wide ? 1280 : 420, 900));
           addTearDown(() => tester.binding.setSurfaceSize(null));
           final preferences = createBusinessTestPreferences();
           final settings = SettingsProvider(preferences);
@@ -229,19 +206,10 @@ void main() {
             tester,
             settings: settings,
             modelManager: fixture.manager,
-            desktop: desktop,
+            wide: wide,
           );
           await tester.tap(find.byTooltip('Add speech recognition service'));
           await tester.pumpAndSettle();
-          if (desktop) {
-            await tester.tap(
-              find.descendant(
-                of: find.byType(VoiceServiceSelectRow<AsrServiceKind>),
-                matching: find.text('System'),
-              ),
-            );
-            await tester.pumpAndSettle();
-          }
           await tester.ensureVisible(find.text(title));
           await tester.tap(find.text(title));
           await tester.pumpAndSettle();
@@ -278,11 +246,7 @@ void main() {
             await tester.enterText(field, values[index]);
           }
           await tester.pumpAndSettle();
-          await tester.tap(
-            desktop
-                ? find.widgetWithText(FilledButton, 'Add')
-                : find.byTooltip('Add'),
-          );
+          await tester.tap(find.byTooltip('Add'));
           await tester.pumpAndSettle();
           final saved =
               settings.asrServices.single as AudioTranscriptionAsrOptions;
@@ -313,11 +277,7 @@ void main() {
           final nameField = find.byType(TextField).first;
           await tester.ensureVisible(nameField);
           await tester.enterText(nameField, '$title edited');
-          await tester.tap(
-            desktop
-                ? find.widgetWithText(FilledButton, 'Save')
-                : find.byTooltip('Save'),
-          );
+          await tester.tap(find.byTooltip('Save'));
           await tester.pumpAndSettle();
           final edited =
               settings.asrServices.single as AudioTranscriptionAsrOptions;
@@ -502,7 +462,7 @@ void main() {
     },
   );
 
-  testWidgets('desktop ASR editor reuses the custom TTS-style selector', (
+  testWidgets('wide ASR editor reuses the mobile provider grid', (
     tester,
   ) async {
     final settings = SettingsProvider(createBusinessTestPreferences());
@@ -513,19 +473,26 @@ void main() {
       tester,
       settings: settings,
       modelManager: fixture.manager,
-      desktop: true,
+      wide: true,
     );
 
     await tester.tap(find.byTooltip('Add speech recognition service'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(Dialog), findsOneWidget);
-    expect(find.byType(VoiceServiceSelectRow<AsrServiceKind>), findsOneWidget);
+    expect(find.byType(Dialog), findsNothing);
+    expect(
+      find.byKey(const ValueKey('asr-provider-choice-grid')),
+      findsOneWidget,
+    );
+    expect(
+      find.byType(VoiceServiceMobileSelectRow<AsrServiceKind>),
+      findsNothing,
+    );
     expect(find.byType(DropdownButton<dynamic>), findsNothing);
     final nameField = tester.widget<TextField>(find.byType(TextField).first);
-    expect(nameField.decoration?.filled, isNot(isTrue));
+    expect(nameField.decoration?.filled, isTrue);
     final border = nameField.decoration?.border as OutlineInputBorder;
-    expect(border.borderRadius, BorderRadius.circular(10));
+    expect(border.borderRadius, BorderRadius.circular(12));
     final nameRect = tester.getRect(find.byType(TextField).first);
     final statusRect = tester.getRect(
       find.byKey(const ValueKey('asr-system-status')),
@@ -580,7 +547,7 @@ void main() {
     ]);
   });
 
-  testWidgets('desktop reorders speech recognition by dragging a card', (
+  testWidgets('wide reorders speech recognition by dragging a card', (
     tester,
   ) async {
     final settings = SettingsProvider(createBusinessTestPreferences());
@@ -595,13 +562,13 @@ void main() {
       tester,
       settings: settings,
       modelManager: fixture.manager,
-      desktop: true,
+      wide: true,
     );
 
     final first = tester.getCenter(find.text('Alpha ASR'));
     final second = tester.getCenter(find.text('Beta ASR'));
     final drag = await tester.startGesture(first);
-    await tester.pump();
+    await tester.pump(kLongPressTimeout);
     final distance = second.dy - first.dy + 40;
     for (double dy = 8; dy <= distance; dy += 8) {
       await drag.moveTo(first + Offset(0, dy));
@@ -621,12 +588,15 @@ Future<void> _pumpSection(
   WidgetTester tester, {
   required SettingsProvider settings,
   required SherpaModelManager modelManager,
-  bool desktop = false,
-}) {
+  bool wide = false,
+}) async {
+  await tester.binding.setSurfaceSize(Size(wide ? 1280 : 420, 900));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
   return tester.pumpWidget(
     ChangeNotifierProvider<SettingsProvider>.value(
       value: settings,
       child: MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.android),
         localizationsDelegates: const [
           AppLocalizations.delegate,
           GlobalMaterialLocalizations.delegate,
@@ -639,10 +609,7 @@ Future<void> _pumpSection(
             slivers: [
               SliverPadding(
                 padding: const EdgeInsets.all(16),
-                sliver: AsrServicesSection(
-                  desktop: desktop,
-                  modelManager: modelManager,
-                ),
+                sliver: AsrServicesSection(modelManager: modelManager),
               ),
             ],
           ),

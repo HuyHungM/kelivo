@@ -90,6 +90,89 @@ void main() {
 
   for (final merge in [false, true]) {
     test(
+      'Nous auth conflicts fail before ${merge ? 'merge' : 'overwrite'} commits',
+      () async {
+        await service.overwrite({
+          'provider_configs_v1': jsonEncode({
+            'oauth_nous_real': {
+              'id': 'oauth_nous_real',
+              'name': 'OpenCode Free',
+              'oauthProvider': 'nous',
+            },
+            'custom': {'id': 'custom', 'name': 'Nous Research'},
+          }),
+        });
+        final before = await service.exportSettings();
+        for (final (key, payload) in [
+          ('OpenCode Free', {'id': 'OpenCode Free', 'oauthProvider': 'nous'}),
+          ('OPENCODE FREE', {'id': 'oauth_nous_real', 'oauthProvider': 'nous'}),
+          ('copy', {'id': 'opencode free', 'oauthProvider': 'nous'}),
+          ('Nous Research', {'id': 'Nous Research'}),
+          ('NOUS RESEARCH', {'id': 'custom'}),
+          ('copy', {'id': 'nous research', 'oauthProvider': 'grok'}),
+          ('copy', {'id': 'Nous Research'}),
+          ('legacy', {'name': 'Nous Research'}),
+          ('legacy', {'name': 'OpenCode Free', 'oauthProvider': 'nous'}),
+          ('Nous Research', {'id': 'oauth_nous_real', 'oauthProvider': 'nous'}),
+          ('oauth_nous_copy', {'id': 'Nous Research', 'oauthProvider': 'nous'}),
+          (
+            'oauth_nous_copy',
+            {'id': 'oauth_nous_real', 'oauthProvider': 'nous'},
+          ),
+          ('copy', {'name': 'Nous Research', 'oauthProvider': 'nous'}),
+          ('OpenCode Free', {'id': 'OpenCode Zen'}),
+          ('OpenCode Zen', {'id': 'custom'}),
+          ('copy', {'id': 'opencode free'}),
+        ]) {
+          final incoming = {
+            'provider_configs_v1': jsonEncode({key: payload}),
+            'theme_mode_v1': 'dark',
+          };
+          await expectLater(
+            merge ? service.merge(incoming) : service.overwrite(incoming),
+            throwsFormatException,
+            reason: '$key / $payload',
+          );
+          expect(await service.exportSettings(), before);
+        }
+      },
+    );
+
+    test(
+      'rejects Zen OAuth before ${merge ? 'merge' : 'overwrite'} commits',
+      () async {
+        await service.overwrite({
+          'provider_configs_v1': jsonEncode({
+            'custom': {
+              'id': 'custom',
+              'name': 'OpenCode Zen',
+              'oauthProvider': 'grok',
+            },
+          }),
+          'theme_mode_v1': 'light',
+        });
+        final before = await service.exportSettings();
+        for (final (key, id) in [
+          ('OpenCode Zen', 'OpenCode Zen'),
+          ('OPENCODE ZEN', 'account'),
+          ('account', 'opencode zen'),
+        ]) {
+          final incoming = {
+            'provider_configs_v1': jsonEncode({
+              key: {'id': id, 'oauthProvider': 'grok'},
+            }),
+            'theme_mode_v1': 'dark',
+          };
+          await expectLater(
+            merge ? service.merge(incoming) : service.overwrite(incoming),
+            throwsFormatException,
+          );
+          expect(await service.exportSettings(), before);
+        }
+      },
+    );
+
+    test(
       'invalid prompt cache key setting leaves existing data intact during ${merge ? 'merge' : 'overwrite'}',
       () async {
         await service.overwrite({

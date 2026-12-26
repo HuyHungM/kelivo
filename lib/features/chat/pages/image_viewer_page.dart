@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/gestures.dart';
 import 'package:syncfusion_flutter_sliders/sliders.dart';
 import 'package:syncfusion_flutter_core/theme.dart';
 import '../../../core/models/image_upload_quality.dart';
@@ -13,7 +12,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
@@ -21,11 +19,9 @@ import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:image_gallery_saver_plus/image_gallery_saver_plus.dart';
 import '../../../utils/clipboard_image_data.dart';
-import '../../../core/services/native_file_save.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../utils/sandbox_path_resolver.dart';
 import '../../../utils/safe_resize_image.dart';
-import '../../../utils/clipboard_images.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../../l10n/app_localizations.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
@@ -245,8 +241,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   final Map<String, int> _fileSizes = {};
   bool _qualityPanelOpen = false;
   bool _openingEditor = false;
-  Timer? _zoomBadgeTimer;
-  bool _zoomBadgeVisible = false;
   bool get _currentFailed =>
       !_hasImages || _failedImages.contains(_images[_index]);
   late final List<GlobalKey> _imageFrameKeys;
@@ -261,10 +255,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   Animation<double>? _dismissAnimation;
   bool _dismissRequested = false;
   Offset? _lastDoubleTapPos; // focal point for double-tap zoom
-  Offset? _lastTapPos; // local tap point for desktop image/background split
   bool _saving = false; // saving to gallery state
   bool _sharing = false; // sharing state
-  bool _copying = false; // copying to clipboard state
   bool _chromeVisible = true;
   bool _currentImageZoomed = false;
   late final FocusNode _focusNode;
@@ -278,11 +270,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   @visibleForTesting
   int get debugLiveImageSizeListenerCount => _imageSizeListeners.length;
-
-  bool get _isDesktop =>
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux ||
-      defaultTargetPlatform == TargetPlatform.macOS;
 
   bool get _hasImages => _images.isNotEmpty;
   bool get _hasMultipleImages => _images.length > 1;
@@ -354,10 +341,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
   @override
   void dispose() {
-    _zoomBadgeTimer?.cancel();
-    if (!_isDesktop) {
-      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
-    }
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     _controller.dispose();
     for (final c in _zoomCtrls) {
       c.removeListener(_handleZoomChanged);
@@ -435,15 +419,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   }
 
   void _syncSystemChrome() {
-    if (!_isDesktop) {
-      unawaited(
-        SystemChrome.setEnabledSystemUIMode(
-          _chromeVisible
-              ? SystemUiMode.edgeToEdge
-              : SystemUiMode.immersiveSticky,
-        ),
-      );
-    }
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        _chromeVisible ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky,
+      ),
+    );
   }
 
   bool _isZoomed(TransformationController ctrl) =>
@@ -457,13 +437,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     setState(() {
       _currentImageZoomed = zoomed;
       if (zoomed && !widget.dismissOnTap) _chromeVisible = false;
-      _zoomBadgeVisible = _isDesktop;
     });
     _syncSystemChrome();
-    _zoomBadgeTimer?.cancel();
-    _zoomBadgeTimer = Timer(const Duration(milliseconds: 900), () {
-      if (mounted) setState(() => _zoomBadgeVisible = false);
-    });
   }
 
   void _markImageSizeChanged() {
@@ -556,68 +531,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     }
   }
 
-  Rect _imageTapRect({
-    required int index,
-    required String src,
-    required Size pageSize,
-    required EdgeInsets padding,
-  }) {
-    Rect fitInto({
-      required Size outerSize,
-      required Offset outerTopLeft,
-      required Size sourceSize,
-    }) {
-      final fittedSource = sourceSize;
-      final fitted = applyBoxFit(BoxFit.contain, fittedSource, outerSize);
-      final outputSize = fitted.destination;
-      return Rect.fromLTWH(
-        outerTopLeft.dx + (outerSize.width - outputSize.width) / 2,
-        outerTopLeft.dy + (outerSize.height - outputSize.height) / 2,
-        outputSize.width,
-        outputSize.height,
-      );
-    }
-
-    Rect centeredSquare(Size outerSize, Offset outerTopLeft) {
-      final side = math.min(outerSize.width, outerSize.height);
-      return Rect.fromLTWH(
-        outerTopLeft.dx + (outerSize.width - side) / 2,
-        outerTopLeft.dy + (outerSize.height - side) / 2,
-        side,
-        side,
-      );
-    }
-
-    final naturalSize = _imageNaturalSizes[src];
-    final imageContext = _imageFrameKeys[index].currentContext;
-    final viewerContext = _viewerKey.currentContext;
-    final imageBox = imageContext?.findRenderObject();
-    final viewerBox = viewerContext?.findRenderObject();
-    if (imageBox is RenderBox &&
-        imageBox.hasSize &&
-        viewerBox is RenderBox &&
-        viewerBox.hasSize) {
-      final globalTopLeft = imageBox.localToGlobal(Offset.zero);
-      final localTopLeft = viewerBox.globalToLocal(globalTopLeft);
-      return localTopLeft & imageBox.size;
-    }
-
-    final contentSize = Size(
-      math.max(0.0, pageSize.width - padding.horizontal),
-      math.max(0.0, pageSize.height - padding.vertical),
-    );
-    final contentRect = padding.topLeft & contentSize;
-    if (naturalSize == null) {
-      return centeredSquare(contentSize, contentRect.topLeft);
-    }
-
-    return fitInto(
-      outerSize: contentSize,
-      outerTopLeft: contentRect.topLeft,
-      sourceSize: naturalSize,
-    );
-  }
-
   Size _displaySizeFor({
     required int index,
     required String src,
@@ -637,30 +550,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     return applyBoxFit(BoxFit.contain, fittedSource, availableSize).destination;
   }
 
-  void _handleImageTap({
-    required int index,
-    required String src,
-    required Size pageSize,
-    required EdgeInsets padding,
-  }) {
-    if (_qualityPanelOpen || !_isDesktop) {
-      _toggleChrome();
-      return;
-    }
-
-    final tapPos = _lastTapPos;
-    _lastTapPos = null;
-    if (tapPos != null &&
-        !_imageTapRect(
-          index: index,
-          src: src,
-          pageSize: pageSize,
-          padding: padding,
-        ).contains(tapPos)) {
-      Navigator.of(context).maybePop();
-      return;
-    }
-
+  void _handleImageTap() {
     _toggleChrome();
   }
 
@@ -913,10 +803,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   }
 
   Future<void> _saveCurrent() async {
-    if (_isDesktop) {
-      await _saveCurrentDesktop();
-      return;
-    }
     if (_saving) return;
     setState(() => _saving = true);
     final l10n = AppLocalizations.of(context)!;
@@ -980,18 +866,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         try {
           final file = File(p.join(directory.path, '$name.$format'));
           await file.writeAsBytes(bytes);
-          if (defaultTargetPlatform == TargetPlatform.iOS) {
-            result = {
-              'isSuccess': await NativeFileSave.saveImageToGallery(
-                sourcePath: file.path,
-              ),
-            };
-          } else {
-            result = await ImageGallerySaverPlus.saveFile(
-              file.path,
-              name: name,
-            );
-          }
+          result = await ImageGallerySaverPlus.saveFile(file.path, name: name);
         } finally {
           await directory.delete(recursive: true);
         }
@@ -1169,183 +1044,13 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     }
   }
 
-  String _normalizeSuggestedName(String? name, String format) {
-    final ext = format == 'jpeg' ? '.jpg' : '.$format';
-    final fallback = 'image$ext';
-    if (name == null || name.trim().isEmpty) return fallback;
-    final trimmed = name.trim();
-    if (p.extension(trimmed).toLowerCase() != ext) {
-      return p.setExtension(trimmed, ext);
-    }
-    return trimmed;
-  }
-
-  Future<_CopyPayload?> _loadCopyPayload(
-    void Function(String reason) setError,
-  ) async {
-    final src = _images[_index];
-    Uint8List? bytes;
-    String suggestedName = '';
-    String? sourcePath;
-
-    try {
-      if (isSvgImageSource(src)) {
-        bytes = await _svgPngBytes(src);
-        suggestedName = 'image.png';
-      } else if (src.startsWith('data:')) {
-        final marker = 'base64,';
-        final idx = src.indexOf(marker);
-        if (idx != -1) {
-          bytes = base64Decode(src.substring(idx + marker.length));
-        }
-        final format = detectClipboardImageFormat(
-          bytes: bytes ?? const <int>[],
-        );
-        if (format.isNotEmpty) {
-          suggestedName = 'image.${format == 'jpeg' ? 'jpg' : format}';
-        }
-      } else if (src.startsWith('http://') || src.startsWith('https://')) {
-        final uri = Uri.parse(src);
-        final resp = await http.get(uri);
-        if (resp.statusCode >= 200 && resp.statusCode < 300) {
-          bytes = resp.bodyBytes;
-          suggestedName = uri.pathSegments.isNotEmpty
-              ? uri.pathSegments.last
-              : '';
-        } else {
-          setError('http-${resp.statusCode}');
-          return null;
-        }
-      } else {
-        final file = _localImageFile(src);
-        if (await file.exists()) {
-          sourcePath = file.path;
-          bytes = await file.readAsBytes();
-          suggestedName = p.basename(file.path);
-        } else {
-          setError('file-missing');
-          return null;
-        }
-      }
-    } catch (_) {
-      setError('read-error');
-      return null;
-    }
-
-    if (bytes == null || bytes.isEmpty) {
-      setError('empty-bytes');
-      return null;
-    }
-
-    final prepared = await prepareClipboardImageBytes(bytes: bytes);
-    if (prepared == null) {
-      setError('unsupported-format');
-      return null;
-    }
-
-    suggestedName = _normalizeSuggestedName(suggestedName, prepared.format);
-
-    return _CopyPayload(
-      bytes: prepared.bytes,
-      format: prepared.format,
-      suggestedName: suggestedName,
-      sourcePath: resolveClipboardFallbackSourcePath(
-        sourcePath: sourcePath,
-        converted: prepared.converted,
-      ),
-    );
-  }
-
-  Future<bool> _writeClipboardPayload(_CopyPayload payload) async {
-    bool ok = false;
-    try {
-      ok = await writeClipboardImage(
-        payload.bytes,
-        format: payload.format,
-        suggestedName: payload.suggestedName,
-      );
-    } catch (_) {
-      ok = false;
-    }
-
-    if (!ok) {
-      try {
-        String? path = payload.sourcePath;
-        if (path == null) {
-          final dir = await getTemporaryDirectory();
-          final ext = payload.format == 'jpeg' ? '.jpg' : '.${payload.format}';
-          path = p.join(
-            dir.path,
-            'kelivo_clip_${DateTime.now().millisecondsSinceEpoch}$ext',
-          );
-          await File(path).writeAsBytes(payload.bytes);
-        }
-        ok = await ClipboardImages.setImagePath(path);
-      } catch (_) {
-        ok = false;
-      }
-    }
-    return ok;
-  }
-
-  Future<void> _copyCurrent() async {
-    if (_copying) return;
-    setState(() => _copying = true);
-    final l10n = AppLocalizations.of(context)!;
-    String failureReason = 'copy-failed';
-    bool ok = false;
-
-    try {
-      final payload = await _loadCopyPayload(
-        (reason) => failureReason = reason,
-      );
-      if (payload == null) {
-        if (mounted) {
-          showAppSnackBar(
-            context,
-            message: l10n.messageExportSheetExportFailed(failureReason),
-            type: NotificationType.error,
-          );
-        }
-        return;
-      }
-
-      if (_isDesktop) {
-        ok = await _writeClipboardPayload(payload);
-        if (!ok) {
-          failureReason = 'clipboard-unavailable';
-        }
-      } else {
-        failureReason = 'unsupported-platform';
-      }
-    } finally {
-      if (mounted) setState(() => _copying = false);
-    }
-
-    if (!mounted) return;
-    if (ok) {
-      showAppSnackBar(
-        context,
-        message: l10n.chatMessageWidgetCopiedToClipboard,
-        type: NotificationType.success,
-      );
-    } else {
-      showAppSnackBar(
-        context,
-        message: l10n.messageExportSheetExportFailed(failureReason),
-        type: NotificationType.error,
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final media = MediaQuery.of(context);
     final size = media.size;
     final compact = size.width < 700;
-    final topInset =
-        media.padding.top + (_isDesktop && Platform.isMacOS ? 22 : 0);
+    final topInset = media.padding.top;
     final chromeOpacity = _chromeVisible ? 1.0 : 0.0;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -1377,29 +1082,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
               _dragChrome(
                 Stack(
                   children: [
-                    if (_zoomBadgeVisible)
-                      Positioned(
-                        top: topInset + 14,
-                        left: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          child: Center(
-                            child: _GlassPanel(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 8,
-                              ),
-                              child: Text(
-                                '${((_currentZoomCtrl?.value.getMaxScaleOnAxis() ?? 1) * 100).round()}%',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
                     _buildTopBar(
                       context,
                       topInset: topInset,
@@ -1410,7 +1092,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                       ),
                     ),
                     if (_hasMultipleImages && !compact)
-                      _buildDesktopPageArrows(context, opacity: chromeOpacity),
+                      _buildPageArrows(context, opacity: chromeOpacity),
                     _buildActionChrome(
                       context,
                       compact: compact,
@@ -1612,92 +1294,68 @@ class _ImageViewerPageState extends State<ImageViewerPage>
               final canPan = scale > 1.01;
               final handleTaps =
                   !widget.dismissOnTap && !_failedImages.contains(src);
-              return Listener(
-                onPointerSignal: (event) {
-                  if (_isDesktop && event is PointerScrollEvent) {
-                    GestureBinding.instance.pointerSignalResolver.register(
-                      event,
-                      (_) => _zoomBy(
-                        math.exp(-event.scrollDelta.dy / 400),
-                        focal: event.localPosition,
-                      ),
-                    );
-                  }
-                },
-                child: InteractiveViewer(
-                  key: i == _index ? _viewerKey : null,
-                  transformationController: _zoomCtrls[i],
-                  minScale: 1.0,
-                  maxScale: 5.0,
-                  panEnabled: canPan,
-                  scaleEnabled: true,
-                  clipBehavior: compact ? Clip.hardEdge : Clip.none,
-                  boundaryMargin: compact
-                      ? EdgeInsets.zero
-                      : canPan
-                      ? const EdgeInsets.all(80)
-                      : EdgeInsets.zero,
-                  child: SizedBox.expand(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onTapDown: handleTaps
-                          ? (details) => _lastTapPos = details.localPosition
-                          : null,
-                      onTapCancel: handleTaps ? () => _lastTapPos = null : null,
-                      onDoubleTapDown: !handleTaps
-                          ? null
-                          : (details) =>
-                                _lastDoubleTapPos = details.localPosition,
-                      onTap: !handleTaps
-                          ? null
-                          : () => _handleImageTap(
-                              index: i,
-                              src: src,
-                              pageSize: pageSize,
-                              padding: padding,
-                            ),
-                      onDoubleTap: !handleTaps
-                          ? null
-                          : () {
-                              final focal =
-                                  _lastDoubleTapPos ??
-                                  pageSize.center(Offset.zero);
-                              _toggleZoomAt(_zoomCtrls[i], focal);
-                              _lastDoubleTapPos = null;
-                            },
-                      child: Padding(
-                        padding: padding,
-                        child: Center(
-                          child: SizedBox(
-                            key: _imageFrameKeys[i],
-                            width: displaySize.width,
-                            height: displaySize.height,
-                            child: Hero(
-                              createRectTween: ImageViewerPage.flightRect,
-                              tag: widget.heroTags?[i] ?? _imageFrameKeys[i],
-                              child: SizedBox.expand(
-                                child: Semantics(
-                                  image: true,
-                                  label: l10n.imageViewerPageImageLabel(
-                                    i + 1,
-                                    _images.length,
-                                  ),
-                                  child: Center(
-                                    child: SizedBox(
-                                      width: displaySize.width,
-                                      height: displaySize.height,
-                                      child: isSvgImageSource(src)
-                                          ? ColoredBox(
-                                              key: ValueKey(
-                                                'image-viewer-svg-surface-$i',
-                                              ),
-                                              color: Theme.of(
-                                                context,
-                                              ).colorScheme.surface,
-                                              child: image,
-                                            )
-                                          : image,
-                                    ),
+              return InteractiveViewer(
+                key: i == _index ? _viewerKey : null,
+                transformationController: _zoomCtrls[i],
+                minScale: 1.0,
+                maxScale: 5.0,
+                panEnabled: canPan,
+                scaleEnabled: true,
+                clipBehavior: compact ? Clip.hardEdge : Clip.none,
+                boundaryMargin: compact
+                    ? EdgeInsets.zero
+                    : canPan
+                    ? const EdgeInsets.all(80)
+                    : EdgeInsets.zero,
+                child: SizedBox.expand(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onDoubleTapDown: !handleTaps
+                        ? null
+                        : (details) =>
+                              _lastDoubleTapPos = details.localPosition,
+                    onTap: handleTaps ? _handleImageTap : null,
+                    onDoubleTap: !handleTaps
+                        ? null
+                        : () {
+                            final focal =
+                                _lastDoubleTapPos ??
+                                pageSize.center(Offset.zero);
+                            _toggleZoomAt(_zoomCtrls[i], focal);
+                            _lastDoubleTapPos = null;
+                          },
+                    child: Padding(
+                      padding: padding,
+                      child: Center(
+                        child: SizedBox(
+                          key: _imageFrameKeys[i],
+                          width: displaySize.width,
+                          height: displaySize.height,
+                          child: Hero(
+                            createRectTween: ImageViewerPage.flightRect,
+                            tag: widget.heroTags?[i] ?? _imageFrameKeys[i],
+                            child: SizedBox.expand(
+                              child: Semantics(
+                                image: true,
+                                label: l10n.imageViewerPageImageLabel(
+                                  i + 1,
+                                  _images.length,
+                                ),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: displaySize.width,
+                                    height: displaySize.height,
+                                    child: isSvgImageSource(src)
+                                        ? ColoredBox(
+                                            key: ValueKey(
+                                              'image-viewer-svg-surface-$i',
+                                            ),
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.surface,
+                                            child: image,
+                                          )
+                                        : image,
                                   ),
                                 ),
                               ),
@@ -1749,26 +1407,15 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                     ),
                   ),
                 Align(
-                  alignment: _isDesktop
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (_isDesktop && widget.draft != null) ...[
-                        _editButton(),
-                        const SizedBox(width: 10),
-                      ],
-                      _GlassCircleButton(
-                        label: l10n.imageViewerPageCloseButton,
-                        icon: Lucide.X,
-                        size: 40,
-                        onTap: () => Navigator.of(context).maybePop(),
-                      ),
-                    ],
+                  alignment: Alignment.centerLeft,
+                  child: _GlassCircleButton(
+                    label: l10n.imageViewerPageCloseButton,
+                    icon: Lucide.X,
+                    size: 40,
+                    onTap: () => Navigator.of(context).maybePop(),
                   ),
                 ),
-                if (!_isDesktop && widget.draft != null)
+                if (widget.draft != null)
                   Align(alignment: Alignment.centerRight, child: _editButton()),
               ],
             ),
@@ -1778,10 +1425,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     );
   }
 
-  Widget _buildDesktopPageArrows(
-    BuildContext context, {
-    required double opacity,
-  }) {
+  Widget _buildPageArrows(BuildContext context, {required double opacity}) {
     final l10n = AppLocalizations.of(context)!;
     return IgnorePointer(
       ignoring: opacity <= 0.01,
@@ -2051,13 +1695,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       loading: _saving,
       onTap: disabled || _saving ? null : _saveCurrent,
     );
-    Widget copy() => _GlassCircleButton(
-      size: 44,
-      label: l.imageViewerPageCopyButton,
-      icon: Lucide.Copy,
-      loading: _copying,
-      onTap: disabled || _copying ? null : _copyCurrent,
-    );
     Widget share() => _GlassCircleButton(
       size: 44,
       label: l.imageViewerPageShareButton,
@@ -2101,10 +1738,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                         children: [
                           if (!_qualityPanelOpen) save(),
                           Expanded(child: Center(child: slot)),
-                          if (!_qualityPanelOpen && _isDesktop) ...[
-                            copy(),
-                            const SizedBox(width: 6),
-                          ],
                           if (!_qualityPanelOpen) share(),
                         ],
                       )
@@ -2128,10 +1761,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                                 children: [
                                   save(),
                                   const SizedBox(width: 8),
-                                  if (_isDesktop) ...[
-                                    copy(),
-                                    const SizedBox(width: 8),
-                                  ],
                                   share(),
                                 ],
                               ),
@@ -2146,137 +1775,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       ),
     );
   }
-
-  // Desktop save: choose a location via file picker
-  Future<void> _saveCurrentDesktop() async {
-    if (_saving) return;
-    setState(() => _saving = true);
-    final l10n = AppLocalizations.of(context)!;
-    try {
-      final src = _images[_index];
-      Uint8List? bytes;
-      String ext = '.jpg';
-
-      if (isSvgImageSource(src)) {
-        bytes = await _svgPngBytes(src);
-        ext = '.png';
-      } else if (src.startsWith('data:')) {
-        final marker = 'base64,';
-        final idx = src.indexOf(marker);
-        if (idx != -1) {
-          bytes = base64Decode(src.substring(idx + marker.length));
-        }
-        final mimeEnd = src.indexOf(';');
-        if (mimeEnd != -1) {
-          final mime = src.substring(5, mimeEnd);
-          if (mime.contains('png')) {
-            ext = '.png';
-          } else if (mime.contains('jpeg') || mime.contains('jpg')) {
-            ext = '.jpg';
-          } else if (mime.contains('gif')) {
-            ext = '.gif';
-          } else if (mime.contains('webp')) {
-            ext = '.webp';
-          }
-        }
-      } else if (src.startsWith('http://') || src.startsWith('https://')) {
-        final resp = await http.get(Uri.parse(src));
-        if (resp.statusCode >= 200 && resp.statusCode < 300) {
-          bytes = resp.bodyBytes;
-          final urlExt = p.extension(Uri.parse(src).path);
-          if (urlExt.isNotEmpty) ext = urlExt;
-        } else {
-          if (!mounted) return;
-          showAppSnackBar(
-            context,
-            message: l10n.imageViewerPageSaveFailed('HTTP ${resp.statusCode}'),
-            type: NotificationType.error,
-          );
-          return;
-        }
-      } else {
-        final file = _localImageFile(src);
-        if (await file.exists()) {
-          bytes = await file.readAsBytes();
-          final pathExt = p.extension(file.path);
-          if (pathExt.isNotEmpty) ext = pathExt;
-        } else {
-          if (!mounted) return;
-          showAppSnackBar(
-            context,
-            message: l10n.imageViewerPageSaveFailed('file-missing'),
-            type: NotificationType.error,
-          );
-          return;
-        }
-      }
-
-      if (bytes == null || bytes.isEmpty) {
-        if (!mounted) return;
-        showAppSnackBar(
-          context,
-          message: l10n.imageViewerPageSaveFailed('empty-bytes'),
-          type: NotificationType.error,
-        );
-        return;
-      }
-
-      final defaultName = 'kelivo-${DateTime.now().millisecondsSinceEpoch}$ext';
-      final allowed = [ext.replaceFirst('.', '').toLowerCase()];
-      String? savePath = await FilePicker.platform.saveFile(
-        dialogTitle: l10n.imageViewerPageSaveButton,
-        fileName: defaultName,
-        type: FileType.custom,
-        allowedExtensions: allowed,
-      );
-      if (savePath == null) {
-        // user cancelled
-        return;
-      }
-      try {
-        await File(savePath).parent.create(recursive: true);
-        await File(savePath).writeAsBytes(bytes);
-      } catch (e) {
-        if (!mounted) return;
-        showAppSnackBar(
-          context,
-          message: l10n.imageViewerPageSaveFailed(e.toString()),
-          type: NotificationType.error,
-        );
-        return;
-      }
-
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.imageViewerPageSaveSuccess,
-        type: NotificationType.success,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        message: l10n.imageViewerPageSaveFailed(e.toString()),
-        type: NotificationType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-}
-
-class _CopyPayload {
-  _CopyPayload({
-    required this.bytes,
-    required this.format,
-    required this.suggestedName,
-    this.sourcePath,
-  });
-
-  final Uint8List bytes;
-  final String format; // png/jpeg/gif/webp
-  final String suggestedName;
-  final String? sourcePath;
 }
 
 class _GlassCircleButton extends StatefulWidget {

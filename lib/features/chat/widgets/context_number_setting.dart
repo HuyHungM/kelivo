@@ -2,15 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../../icons/lucide_adapter.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/responsive/screen_type_helper.dart';
-import '../../media/widgets/creation_picker.dart';
 import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/ios_form_text_field.dart';
 import '../../../shared/widgets/ios_settings_rows.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../shared/widgets/ios_text_button.dart';
 import '../../../theme/app_font_weights.dart';
-import '../../../utils/platform_utils.dart';
 import 'context_dialog.dart';
 
 /// Blank input clears optional values. A cancelled dialog never changes a preference.
@@ -50,33 +47,9 @@ class ContextNumberSetting extends StatelessWidget {
   Widget build(BuildContext context) => IosNavRow(
     label: label,
     padding: padding,
-    labelMaxLines: PlatformUtils.isMobileTarget ? null : 2,
-    subtitleMaxLines: PlatformUtils.isMobileTarget ? null : 1,
     detailText: value?.toString() ?? clearLabel,
     subtitle: value == null ? hint : null,
     onTap: () async {
-      final desktop =
-          PlatformUtils.isDesktopTarget || ResponsiveHelper.isDesktop(context);
-      if (desktop) {
-        final initial = value?.toString() ?? '';
-        final raw = await showCreationTextDialog(
-          context,
-          title: label,
-          initialValue: TextEditingValue(
-            text: initial,
-            selection: TextSelection(
-              baseOffset: 0,
-              extentOffset: initial.length,
-            ),
-          ),
-          hint: hint,
-          keyboardType: TextInputType.numberWithOptions(decimal: decimal),
-          isValid: (v) => _parse(v) != null,
-          clearLabel: clearLabel,
-        );
-        if (raw != null) await onChanged(_parse(raw)?.value);
-        return;
-      }
       final result = await showFormSheet<({num? value})>(
         context,
         builder: (_) => _NumberEditor(setting: this),

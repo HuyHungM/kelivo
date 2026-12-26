@@ -175,17 +175,9 @@ class SubagentReplyComposer extends StatelessWidget {
       asrProvider: asr,
       onConfigureVoice: asr == null
           ? null
-          : () {
-              if (PlatformUtils.isDesktopTarget) {
-                DesktopSettingsNavigationBus.instance.openVoice();
-              } else {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const TtsServicesPage(),
-                  ),
-                );
-              }
-            },
+          : () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const TtsServicesPage()),
+            ),
       onSend: onSend,
       backgroundImageActive: withBackdrop,
       inputBackgroundOpacityLight: settings.chatInputBackgroundOpacityLight,

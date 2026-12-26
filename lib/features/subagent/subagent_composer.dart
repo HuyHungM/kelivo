@@ -6,7 +6,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import '../../theme/app_font_weights.dart';
 import '../../theme/app_semantic_colors.dart';
-import '../../utils/platform_utils.dart';
 
 import '../../core/models/assistant.dart';
 import '../../core/providers/assistant_provider.dart';
@@ -174,10 +173,7 @@ class _SubagentMentionPickerState extends State<SubagentMentionPicker> {
     final openAbove = above >= _rowHeight(context) + 40 || above >= below;
     final height = math.min(240.0, openAbove ? above : below);
     if (height < _rowHeight(context)) return const SizedBox.shrink();
-    final width = math.min(
-      anchor.width,
-      PlatformUtils.isDesktopTarget ? 360.0 : layout.overlaySize.width,
-    );
+    final width = math.min(anchor.width, layout.overlaySize.width);
     final left = Directionality.of(context) == TextDirection.ltr
         ? anchor.left
         : anchor.right - width;
@@ -238,8 +234,7 @@ class _SubagentMentionPickerState extends State<SubagentMentionPicker> {
                                 onTap: () => widget.onPick(choice),
                                 pressedScale: 1,
                                 duration: Duration.zero,
-                                pressedBlendStrength:
-                                    PlatformUtils.isDesktopTarget ? 0 : null,
+                                pressedBlendStrength: null,
                                 borderRadius: BorderRadius.circular(9),
                                 baseColor: selected
                                     ? cs.primary.withValues(alpha: .10)
@@ -289,15 +284,6 @@ class _SubagentMentionPickerState extends State<SubagentMentionPicker> {
                                         ],
                                       ),
                                     ),
-                                    if (selected &&
-                                        PlatformUtils.isDesktopTarget) ...[
-                                      const SizedBox(width: 8),
-                                      Icon(
-                                        LucideIcons.cornerDownLeft,
-                                        size: 13,
-                                        color: secondary,
-                                      ),
-                                    ],
                                   ],
                                 ),
                               ),
@@ -421,7 +407,7 @@ class _SubagentBackgroundBarState extends State<SubagentBackgroundBar> {
                     child: IosIconButton(
                       icon: LucideIcons.square,
                       size: 13,
-                      minSize: PlatformUtils.isMobileTarget ? 40 : 32,
+                      minSize: 40,
                       visualSize: 26,
                       color: secondary,
                       tooltip: l.subagentStop,

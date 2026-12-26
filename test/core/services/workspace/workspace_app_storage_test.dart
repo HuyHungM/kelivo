@@ -192,7 +192,7 @@ void main() {
     final saved = await storage.write('x.txt', 'original', null);
     final skills = Directory('$root/skills')..createSync();
     final tools = authorizedHostFileTools(
-      WorkspacePaths.native(
+      WorkspacePaths.sandboxed(
         workspaceHostRoot: root,
         sessionHostDir: root,
         skillsHostDir: skills.path,
@@ -209,7 +209,7 @@ void main() {
     await entered.future;
     var done = false;
     final write = tools
-        .writeFile('notes.app.html.data/x.txt', 'AI update', cwd: root)
+        .writeFile('notes.app.html.data/x.txt', 'AI update', cwd: '/workspace')
         .then((v) {
           done = true;
           return v;

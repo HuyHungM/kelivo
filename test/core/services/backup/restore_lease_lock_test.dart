@@ -24,15 +24,36 @@ void main() {
     });
 
     test(
-      'reacquires after a previous isolate left its descriptor open',
+      Platform.isWindows
+          ? 'reacquires after a lock-holder process exits abruptly'
+          : 'reacquires after a previous isolate left its descriptor open',
       () async {
         final leakedPath = lockFile.path;
-        // A descriptor is not closed when its isolate goes away, which is what a
-        // hot restart and an Android engine recreation both leave behind.
-        await Isolate.run(() async {
-          final leaked = await RestoreLeaseLock.tryAcquire(File(leakedPath));
-          return leaked != null;
-        });
+        if (Platform.isWindows) {
+          final helper = File(p.join(root.path, 'abandon.dart'));
+          await helper.writeAsString('''
+import 'dart:io';
+import 'package:Kelivo/core/services/backup/restore_lease_lock.dart';
+Future<void> main(List<String> args) async {
+  final lease = await RestoreLeaseLock.tryAcquire(File(args.single));
+  if (lease == null) throw StateError('No lock');
+  exit(0);
+}
+''', flush: true);
+          final result = await Process.run('dart', [
+            '--packages=${p.absolute('.dart_tool', 'package_config.json')}',
+            helper.path,
+            leakedPath,
+          ]).timeout(const Duration(seconds: 15));
+          expect(result.exitCode, 0, reason: result.stderr.toString());
+        } else {
+          // Android engine recreation leaves the old isolate's descriptor open.
+          final acquired = await Isolate.run(() async {
+            final leaked = await RestoreLeaseLock.tryAcquire(File(leakedPath));
+            return leaked != null;
+          });
+          expect(acquired, isTrue);
+        }
 
         final lock = await RestoreLeaseLock.tryAcquire(lockFile);
         expect(

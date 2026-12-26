@@ -1,5 +1,4 @@
 import '../../../support/business_test_harness.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -188,29 +187,14 @@ void main() {
         ),
       );
       final trigger = find.byType(TokenDisplayWidget);
-      final desktop = defaultTargetPlatform == TargetPlatform.macOS;
-      final mouse = desktop
-          ? await tester.createGesture(kind: PointerDeviceKind.mouse)
-          : null;
-      await mouse?.addPointer(location: Offset.zero);
       Future<void> open() async {
-        if (mouse == null) {
-          await tester.tap(trigger);
-        } else {
-          await mouse.moveTo(tester.getCenter(trigger));
-          await tester.pump(const Duration(milliseconds: 220));
-        }
+        await tester.tap(trigger);
         await tester.pumpAndSettle();
         expect(find.byType(TokenDetailPopup), findsOneWidget);
       }
 
       Future<void> close() async {
-        if (mouse == null) {
-          await tester.tapAt(const Offset(5, 5));
-        } else {
-          await mouse.moveTo(Offset.zero);
-          await tester.pump(const Duration(milliseconds: 300));
-        }
+        await tester.tapAt(const Offset(5, 5));
         await tester.pumpAndSettle();
         expect(find.byType(TokenDetailPopup), findsNothing);
       }
@@ -240,13 +224,9 @@ void main() {
       expect(find.text('286,540'), findsOneWidget);
       expect(find.text(r'$0.75'), findsOneWidget);
       expect(chat.ledger.reads, hasLength(3));
-      await mouse?.removePointer();
       await tester.pumpWidget(const SizedBox());
     },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.iOS,
-      TargetPlatform.macOS,
-    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('conversation tokens stay fixed across scopes without pricing', (
@@ -304,137 +284,9 @@ void main() {
     expect(chat.ledger.backfills, 1);
   });
 
-  for (final top in [32.0, 830.0]) {
-    testWidgets(
-      'stationary mouse keeps its click cursor as the usage popup opens at $top',
-      (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(800, 900);
-        addTearDown(tester.view.reset);
-        final settings = _PricedSettings();
-        addTearDown(settings.dispose);
-        await tester.pumpWidget(
-          _harness(
-            settings: settings,
-            child: Stack(
-              children: [Positioned(top: top, right: 16, child: _fullStats)],
-            ),
-          ),
-        );
-        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-        await mouse.addPointer(location: Offset.zero);
-        addTearDown(mouse.removePointer);
-        final footer = tester.getRect(find.byType(TokenDisplayWidget));
-        // Hover the edge nearest the opening card on each side of the screen.
-        final y = top < 450 ? footer.bottom - 1 : footer.top + 1;
-        await mouse.moveTo(Offset(footer.center.dx, y));
-        final tracker = tester.binding.mouseTracker;
-        expect(tracker.debugDeviceActiveCursor(1), SystemMouseCursors.click);
-        await tester.pump(const Duration(milliseconds: 200));
-        expect(find.byType(TokenDetailPopup), findsOneWidget);
-        for (var frame = 0; frame < 14; frame++) {
-          expect(
-            tracker.debugDeviceActiveCursor(1),
-            SystemMouseCursors.click,
-            reason: 'The pointer stayed on the footer at frame $frame',
-          );
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        await mouse.moveTo(tester.getCenter(find.byType(TokenDetailPopup)));
-        await tester.pump(const Duration(milliseconds: 350));
-        expect(find.byType(TokenDetailPopup), findsOneWidget);
-        await mouse.moveTo(Offset.zero);
-        await tester.pump(const Duration(milliseconds: 350));
-        await tester.pumpAndSettle();
-        expect(find.byType(TokenDetailPopup), findsNothing);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-    );
-  }
-
-  for (final dwellMs in [30, 190, 210]) {
-    testWidgets(
-      'click after ${dwellMs}ms of hover keeps the desktop popup open until dismissed',
-      (tester) async {
-        final settings = _PricedSettings();
-        addTearDown(settings.dispose);
-        await tester.pumpWidget(
-          _harness(
-            settings: settings,
-            child: const Align(
-              alignment: Alignment.bottomRight,
-              child: _fullStats,
-            ),
-          ),
-        );
-        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-        await mouse.addPointer(location: Offset.zero);
-        addTearDown(mouse.removePointer);
-        final footer = tester.getCenter(find.byType(TokenDisplayWidget));
-        final popup = find.byType(TokenDetailPopup);
-        Future<void> click(Offset point, {bool hold = false}) async {
-          await mouse.down(point);
-          if (hold) await tester.pump(const Duration(milliseconds: 20));
-          await mouse.up();
-          await tester.pump();
-        }
-
-        await mouse.moveTo(footer);
-        await tester.pump(Duration(milliseconds: dwellMs));
-        // At 190ms the hover opens between pointer down and up.
-        await click(footer, hold: true);
-        final fade = find
-            .ancestor(of: popup, matching: find.byType(FadeTransition))
-            .first;
-        var lastOpacity = 0.0;
-        for (var frame = 0; frame < 20; frame++) {
-          expect(popup, findsOneWidget);
-          final opacity = tester.widget<FadeTransition>(fade).opacity.value;
-          expect(opacity, greaterThanOrEqualTo(lastOpacity));
-          lastOpacity = opacity;
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        expect(lastOpacity, 1);
-        await mouse.moveTo(Offset.zero);
-        await tester.pump(const Duration(milliseconds: 350));
-        await tester.pumpAndSettle();
-        expect(popup, findsOneWidget);
-
-        await mouse.moveTo(footer);
-        await click(footer);
-        await tester.pumpAndSettle();
-        await tester.pump(const Duration(milliseconds: 350));
-        expect(popup, findsNothing);
-
-        // Leaving and hovering again should still work. An outside click
-        // dismisses a pinned popup without waiting for the hover timeout.
-        await mouse.moveTo(Offset.zero);
-        await mouse.moveTo(footer);
-        await tester.pump(const Duration(milliseconds: 201));
-        await tester.pumpAndSettle();
-        expect(popup, findsOneWidget);
-        await click(footer);
-        await mouse.moveTo(Offset.zero);
-        await click(Offset.zero);
-        await tester.pumpAndSettle();
-        expect(popup, findsNothing);
-
-        // A second rapid click dismisses before the original hover delay ends.
-        await mouse.moveTo(footer);
-        await click(footer);
-        await tester.pump(const Duration(milliseconds: 32));
-        await click(footer);
-        await tester.pumpAndSettle();
-        await tester.pump(const Duration(milliseconds: 350));
-        expect(popup, findsNothing);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-    );
-  }
-
   for (final closing in [false, true]) {
     testWidgets(
-      'leaving the desktop chat clears a ${closing ? 'closing' : 'pinned'} token popup',
+      'leaving chat clears a ${closing ? 'closing' : 'pinned'} token popup',
       (tester) async {
         final settings = _PricedSettings();
         addTearDown(settings.dispose);
@@ -460,7 +312,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(popup.hitTestable(), findsOneWidget);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
@@ -485,11 +337,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(popup, findsNothing);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(
-    'iOS popup stays open across repeated window metrics notifications',
+    'Android popup stays open across repeated window metrics notifications',
     (tester) async {
       final settings = _PricedSettings();
       addTearDown(settings.dispose);
@@ -504,7 +356,7 @@ void main() {
       await tester.pump();
       expect(find.byType(TokenDetailPopup), findsOneWidget);
 
-      // iOS can send a metrics notification just after the opening tap,
+      // Android can send a metrics notification just after the opening tap,
       // without changing the window geometry.
       tester.binding.handleMetricsChanged();
       await tester.pumpAndSettle();
@@ -519,7 +371,7 @@ void main() {
       expect(find.byType(TokenDetailPopup), findsNothing);
       expect(tester.takeException(), isNull);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('open popup adapts to window resize and keyboard insets', (
@@ -568,7 +420,7 @@ void main() {
     expect(keyboardPopup.left, greaterThanOrEqualTo(8));
     expect(keyboardPopup.right, lessThanOrEqualTo(692));
     expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('popup updates keyboard bounds without moving its anchor', (
     tester,
@@ -603,7 +455,7 @@ void main() {
     expect(popup.top, greaterThanOrEqualTo(8));
     expect(popup.bottom, lessThanOrEqualTo(332));
     expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'popup follows message layout changes without rebuilding the token label',
@@ -637,15 +489,7 @@ void main() {
           ),
         ),
       );
-      TestGesture? mouse;
-      if (defaultTargetPlatform == TargetPlatform.macOS) {
-        mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-        await mouse.addPointer(location: Offset.zero);
-        await mouse.moveTo(tester.getCenter(find.byType(TokenDisplayWidget)));
-        await tester.pump(const Duration(milliseconds: 201));
-      } else {
-        await tester.tap(find.byType(TokenDisplayWidget));
-      }
+      await tester.tap(find.byType(TokenDisplayWidget));
       await tester.pumpAndSettle();
       final tokenWidget = tester.widget(find.byType(TokenDisplayWidget));
       final beforeAnchor = tester.getRect(find.byType(TokenDisplayWidget));
@@ -671,11 +515,10 @@ void main() {
       expect(topPopup.top, greaterThanOrEqualTo(8));
       expect(topPopup.bottom, lessThanOrEqualTo(1092));
       expect(tester.takeException(), isNull);
-      await mouse?.removePointer();
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
     },
-    variant: TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.macOS}),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('full popup with 1.2x text stays inside the viewport', (
@@ -813,15 +656,7 @@ void main() {
             ),
           ),
         );
-        TestGesture? mouse;
-        if (defaultTargetPlatform == TargetPlatform.macOS) {
-          mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-          await mouse.addPointer(location: Offset.zero);
-          await mouse.moveTo(tester.getCenter(find.byType(TokenDisplayWidget)));
-          await tester.pump(const Duration(milliseconds: 201));
-        } else {
-          await tester.tap(find.byType(TokenDisplayWidget));
-        }
+        await tester.tap(find.byType(TokenDisplayWidget));
 
         void expectInsideViewport() {
           final popup = tester.getRect(find.byType(TokenDetailPopup));
@@ -853,14 +688,10 @@ void main() {
         expect(cost.top, greaterThanOrEqualTo(popup.top));
         expect(cost.bottom, lessThanOrEqualTo(popup.bottom));
         expect(tester.takeException(), isNull);
-        await mouse?.removePointer();
         await tester.pump(const Duration(milliseconds: 350));
         await tester.pumpAndSettle();
       },
-      variant: TargetPlatformVariant({
-        TargetPlatform.iOS,
-        TargetPlatform.macOS,
-      }),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
@@ -918,43 +749,33 @@ void main() {
     expect(find.text('30'), findsOneWidget);
   });
 
-  testWidgets(
-    'tap or hover opens the popup with only a zero-ms first response',
-    (tester) async {
-      final settings = SettingsProvider(createBusinessTestPreferences());
-      addTearDown(settings.dispose);
-      await tester.pumpWidget(
-        _harness(
-          settings: settings,
-          child: const Center(
-            child: TokenDisplayWidget(
-              data: MessageTokenUsage(
-                turn: TokenUsage(totalTokens: 0),
-                firstResponseMs: 0,
-              ),
+  testWidgets('tap opens the popup with only a zero-ms first response', (
+    tester,
+  ) async {
+    final settings = SettingsProvider(createBusinessTestPreferences());
+    addTearDown(settings.dispose);
+    await tester.pumpWidget(
+      _harness(
+        settings: settings,
+        child: const Center(
+          child: TokenDisplayWidget(
+            data: MessageTokenUsage(
+              turn: TokenUsage(totalTokens: 0),
+              firstResponseMs: 0,
             ),
           ),
         ),
-      );
-      await tester.pump();
+      ),
+    );
+    await tester.pump();
 
-      if (defaultTargetPlatform == TargetPlatform.macOS) {
-        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-        await mouse.addPointer(location: Offset.zero);
-        await mouse.moveTo(tester.getCenter(find.byType(TokenDisplayWidget)));
-        await tester.pump(const Duration(milliseconds: 201));
-        addTearDown(mouse.removePointer);
-      } else {
-        await tester.tap(find.byType(TokenDisplayWidget));
-      }
-      await tester.pumpAndSettle();
+    await tester.tap(find.byType(TokenDisplayWidget));
+    await tester.pumpAndSettle();
 
-      expect(find.text('0.00s'), findsOneWidget);
-      expect(find.text('First output'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.macOS}),
-  );
+    expect(find.text('0.00s'), findsOneWidget);
+    expect(find.text('First output'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('shows reasoning and cache write rows when non-zero', (
     tester,
@@ -1453,31 +1274,27 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Escape dismisses a mouse-pinned popup while composing a message',
-    (tester) async {
-      await tester.pumpWidget(
-        _harness(
-          child: const Column(
-            children: [TextField(autofocus: true), _fullStats],
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final editor = tester.widget<EditableText>(find.byType(EditableText));
-      expect(editor.focusNode.hasPrimaryFocus, isTrue);
-      await tester.tap(
-        find.byType(TokenDisplayWidget),
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(TokenDetailPopup), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(find.byType(TokenDetailPopup), findsNothing);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
+  testWidgets('Escape dismisses a popup while composing a message', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _harness(
+        child: const Column(children: [TextField(autofocus: true), _fullStats]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final editor = tester.widget<EditableText>(find.byType(EditableText));
+    expect(editor.focusNode.hasPrimaryFocus, isTrue);
+    await tester.tap(
+      find.byType(TokenDisplayWidget),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TokenDetailPopup), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(TokenDetailPopup), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   testWidgets(
     'a single request without selected metrics retains a keyboard-accessible total',
     (tester) async {
@@ -1516,7 +1333,7 @@ void main() {
       await tester.pump();
       expect(find.text('3.2k tokens'), findsOneWidget);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets('the footer and popup distinguish partial cache hits', (

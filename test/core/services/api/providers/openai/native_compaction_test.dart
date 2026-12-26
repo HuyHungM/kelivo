@@ -639,4 +639,42 @@ void main() {
       }
     },
   );
+
+  test('OpenCode rejects native compaction entry points before I/O', () async {
+    var sends = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      sends++;
+      await request.drain<void>();
+      request.response.write(jsonEncode({'output': output}));
+      await request.response.close();
+    });
+    final openCode = ProviderConfig.defaultsFor(
+      'OpenCode Free',
+    ).copyWith(baseUrl: 'http://127.0.0.1:${server.port}/inference/v1');
+    const messages = [
+      {'role': 'user', 'content': 'hello'},
+    ];
+
+    await expectLater(
+      ChatApiService.prepareNativeCompactionBody(
+        config: openCode,
+        modelId: 'big-pickle',
+        messages: messages,
+      ),
+      throwsUnsupportedError,
+    );
+    await expectLater(
+      ChatApiService.compactHistory(
+        config: openCode,
+        modelId: 'big-pickle',
+        messages: messages,
+        requestId: 'opencode-compaction-rejected',
+        conversationId: 'conversation',
+      ),
+      throwsUnsupportedError,
+    );
+    expect(sends, 0);
+  });
 }

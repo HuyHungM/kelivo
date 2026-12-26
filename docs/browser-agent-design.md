@@ -60,5 +60,5 @@ KELIVO_PLAYWRIGHT_MODULE=/path/to/playwright node tool/browser_dom_smoke.mjs
 ```
 
 The latter runs the exact embedded JavaScript in real Chromium against a local
-fixture. It validates DOM behavior, not Android/iOS WebView integration or a live
+fixture. It validates DOM behavior, not Android WebView integration or a live
 model/provider account.

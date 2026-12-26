@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -330,6 +329,13 @@ class _LocalSnapshotsPageState extends State<LocalSnapshotsPage> {
   ) async {
     final l10n = AppLocalizations.of(context)!;
     MaterializedLocalCopy? materialized;
+    var released = false;
+    Future<void> release(MaterializedLocalCopy? prepared) async {
+      if (released || prepared == null) return;
+      released = true;
+      await vm.releaseMaterialized(prepared);
+    }
+
     final done = await runBackupTask(
       context,
       title: l10n.localSnapshotExportPreparing,
@@ -343,9 +349,17 @@ class _LocalSnapshotsPageState extends State<LocalSnapshotsPage> {
       errorMessage: (error) => l10n.localSnapshotExportFailed(
         backupRestoreErrorMessage(l10n, error),
       ),
+      onSettled: (result, detached) async {
+        if (detached || !context.mounted || !result.isSuccess) {
+          await release(materialized);
+        }
+      },
     );
     final prepared = materialized;
-    if (!done || prepared == null) return;
+    if (!done || prepared == null) {
+      await release(prepared);
+      return;
+    }
     final fileName = vm.exportFileNameFor(copy);
     try {
       // Held for the whole handover: the picker takes the file by path, and
@@ -368,38 +382,20 @@ class _LocalSnapshotsPageState extends State<LocalSnapshotsPage> {
         type: NotificationType.error,
       );
     } finally {
-      await vm.releaseMaterialized(prepared);
+      await release(prepared);
     }
   }
 
-  /// Hands [source] to whichever save flow the platform actually has.
-  ///
-  /// Desktop has no native save channel, so it goes through the file picker
-  /// the rest of the backup screen already uses; calling the mobile-only path
-  /// there would throw and leave a recovered database with no way off the
-  /// machine.
+  /// Hands [source] to the Android system save flow.
   Future<bool> _saveExport(
     File source,
     String fileName,
     AppLocalizations l10n,
-  ) async {
-    if (Platform.isAndroid || Platform.isIOS) {
-      return NativeFileSave.saveFileFromPath(
-        sourcePath: source.path,
-        fileName: fileName,
-      );
-    }
-    final savePath = await FilePicker.platform.saveFile(
-      dialogTitle: l10n.localSnapshotActionExport,
+  ) {
+    return NativeFileSave.saveFileFromPath(
+      sourcePath: source.path,
       fileName: fileName,
-      type: FileType.custom,
-      allowedExtensions: const ['zip'],
     );
-    if (savePath == null) return false;
-    final target = File(savePath);
-    await target.parent.create(recursive: true);
-    await source.copy(target.path);
-    return true;
   }
 
   Future<void> _restore(

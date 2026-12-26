@@ -45,7 +45,6 @@ class _CreationVideoPlayerState extends State<CreationVideoPlayer> {
   }
 
   Future<void> _openPlayer() async {
-    if (Platform.isLinux) return;
     final path = SandboxPathResolver.resolveForIo(widget.item.path);
     if (path == null) return;
     final player = VideoPlayerController.file(

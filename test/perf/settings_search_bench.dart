@@ -9,7 +9,7 @@ void main() {
     final build = Stopwatch()..start();
     final index = SettingsSearchIndex(
       AppLocalizationsZh(),
-      platform: TargetPlatform.macOS,
+      platform: TargetPlatform.android,
     );
     build.stop();
     const queries = [

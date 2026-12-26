@@ -373,8 +373,8 @@ void main() {
     },
   );
 
-  testWidgets('macOS 消息列表滚动不主动清除文本选区焦点', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+  testWidgets('Android 消息列表滚动不主动清除文本选区焦点', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     final scrollController = ScrollController();
     final listController = ListController();
     final processingFilesMessageId = ValueNotifier<String?>(null);
@@ -1253,60 +1253,6 @@ void main() {
     listController.dispose();
   });
 
-  testWidgets('fixed code size follows only the system scale in chat', (
-    tester,
-  ) async {
-    final listController = ListController();
-    addTearDown(listController.dispose);
-    final messages = _estimatorMessages(
-      'bodySample `inlineSample`\n\n```text\nblockSample\n```',
-    ).take(1).toList();
-    Future<void> pump(double chatScale, double? size) async {
-      await _pumpEstimatorHarness(
-        tester,
-        messages,
-        listController,
-        textScale: 1.25,
-        chatFontScale: chatScale,
-        codeFontSize: size,
-      );
-      await tester.pumpAndSettle();
-    }
-
-    double measuredSize(String text) {
-      final p = markdownParagraph(tester, text);
-      // Inline code is a WidgetSpan scaled by its parent paragraph.
-      final transform =
-          (p.localToGlobal(const Offset(1, 0)) - p.localToGlobal(Offset.zero))
-              .distance;
-      return p.textScaler.scale(p.text.style!.fontSize!) * transform;
-    }
-
-    await pump(.9375, null);
-    expect(measuredSize('blockSample'), closeTo(13 * .9375 * 1.25, .001));
-    expect(
-      measuredSize('inlineSample'),
-      closeTo(14 * .86 * .9375 * 1.25, .001),
-    );
-    for (final scale in [.9375, 1.25]) {
-      await pump(scale, 13.6);
-      final settings = tester
-          .element(find.byType(MessageListView))
-          .read<SettingsProvider>();
-      for (final legacy in [true, false]) {
-        await settings.setUseLegacyCodeBlockStyle(legacy);
-        await settings.setUseLegacyInlineCodeStyle(legacy);
-        await tester.pumpAndSettle();
-        expect(measuredSize('bodySample'), closeTo(14 * scale * 1.25, .001));
-        expect(measuredSize('blockSample'), closeTo(13.6 * 1.25, .001));
-        expect(measuredSize('inlineSample'), closeTo(13.6 * 1.25, .001));
-      }
-    }
-    await pump(1, null);
-    expect(measuredSize('blockSample'), closeTo(13 * 1.25, .001));
-    expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
-
   testWidgets('代码块换行时估算高度按换行折算', (tester) async {
     final listController = ListController();
     final codeLine = 'x' * 4000;
@@ -1320,9 +1266,9 @@ void main() {
     );
     final tail = listController.extentForIndex(39);
 
-    // Desktop (and mobile with the wrap setting on) renders the same line as
-    // dozens of rows; the horizontal-scroll case above estimates it at under
-    // 300px, so treating every renderer as scrolling under-estimates badly.
+    // Wrapping renders the same line as dozens of rows; the horizontal-scroll
+    // case above estimates it at under 300px, so treating every renderer as
+    // scrolling under-estimates badly.
     expect(tail.$2, isTrue);
     expect(tail.$1, greaterThan(900));
 

@@ -28,7 +28,7 @@ class ResolvedPath {
   final WorkspaceZone zone;
 }
 
-/// Maps model-visible paths to host directories in sandboxed or native mode.
+/// Maps Android guest paths to their mounted host directories.
 class WorkspacePaths {
   WorkspacePaths.sandboxed({
     required String workspaceHostRoot,
@@ -37,25 +37,11 @@ class WorkspacePaths {
     List<Mount> externalMounts = const [],
     this.loadExternalMounts,
   }) : _externalMounts = List.unmodifiable(externalMounts),
-       sandboxed = true,
        workspaceHostRoot = _canonHost(workspaceHostRoot),
        sessionHostDir = _canonHost(sessionHostDir),
        skillsHostDir = _canonHost(skillsHostDir),
        tmpHostRoot = _canonHost(p.join(sessionHostDir, 'tmp'));
 
-  WorkspacePaths.native({
-    required String workspaceHostRoot,
-    required String sessionHostDir,
-    required String skillsHostDir,
-  }) : _externalMounts = const [],
-       loadExternalMounts = null,
-       sandboxed = false,
-       workspaceHostRoot = _canonHost(workspaceHostRoot),
-       sessionHostDir = _canonHost(sessionHostDir),
-       skillsHostDir = _canonHost(skillsHostDir),
-       tmpHostRoot = _canonHost(p.join(sessionHostDir, 'tmp'));
-
-  final bool sandboxed;
   final String workspaceHostRoot;
   final String sessionHostDir;
   final String skillsHostDir;
@@ -79,14 +65,13 @@ class WorkspacePaths {
   static const String guestSkills = '/skills';
   static const String guestTmp = '/tmp';
 
-  String get modelRoot => sandboxed ? guestWorkspace : workspaceHostRoot;
+  String get modelRoot => guestWorkspace;
 
-  String get modelSessionDir => sandboxed ? guestChat : sessionHostDir;
+  String get modelSessionDir => guestChat;
 
-  String get modelSkillsDir => sandboxed ? guestSkills : skillsHostDir;
+  String get modelSkillsDir => guestSkills;
 
   List<Mount> get mounts {
-    if (!sandboxed) return const <Mount>[];
     return [
       Mount(host: workspaceHostRoot, guest: guestWorkspace),
       Mount(host: sessionHostDir, guest: guestChat),
@@ -126,19 +111,15 @@ class WorkspacePaths {
     final lexical = resolve(modelPath, cwd: cwd);
     final realHost = await resolveHostPath(lexical.hostPath);
     final zone = _classifyHost(realHost);
-    if (sandboxed) {
-      return ResolvedPath(
-        hostPath: realHost,
-        modelPath: toModelPath(realHost),
-        zone: zone,
-      );
-    }
-    return ResolvedPath(hostPath: realHost, modelPath: realHost, zone: zone);
+    return ResolvedPath(
+      hostPath: realHost,
+      modelPath: toModelPath(realHost),
+      zone: zone,
+    );
   }
 
   /// Inverse of [resolve] for a host path that sits under a known root.
   String toModelPath(String hostPath) {
-    if (!sandboxed) return _canonHost(hostPath);
     final skillsRel = relativeToHostRoot(skillsHostDir, hostPath);
     if (skillsRel != null) {
       return _guestJoin(guestSkills, skillsRel);
@@ -166,7 +147,7 @@ class WorkspacePaths {
     if (cwd == null || cwd.isEmpty) return modelRoot;
     try {
       final resolved = _resolveWithBase(cwd, modelRoot);
-      if (sandboxed && resolved.zone == WorkspaceZone.outside) return modelRoot;
+      if (resolved.zone == WorkspaceZone.outside) return modelRoot;
       return resolved.modelPath;
     } on PathResolutionException {
       return modelRoot;
@@ -176,10 +157,7 @@ class WorkspacePaths {
   ResolvedPath _resolveWithBase(String modelPath, String base) {
     _rejectNul(modelPath);
     _rejectNul(base);
-    if (sandboxed) {
-      return _resolveSandboxed(modelPath, base);
-    }
-    return _resolveNative(modelPath, base);
+    return _resolveSandboxed(modelPath, base);
   }
 
   ResolvedPath _resolveSandboxed(String modelPath, String base) {
@@ -205,13 +183,6 @@ class WorkspacePaths {
       );
     }
     return mapped;
-  }
-
-  ResolvedPath _resolveNative(String modelPath, String base) {
-    final raw = p.isAbsolute(modelPath) ? modelPath : p.join(base, modelPath);
-    final canonical = _canonHost(raw);
-    final zone = _classifyHost(canonical);
-    return ResolvedPath(hostPath: canonical, modelPath: canonical, zone: zone);
   }
 
   /// Directory the path starts in: everything before the first `..` segment.

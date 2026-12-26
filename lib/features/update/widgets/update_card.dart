@@ -5,7 +5,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/providers/update_provider.dart';
-import '../../../core/services/update/update_manifest.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/interactive_drawer.dart';
 import '../../../shared/widgets/ios_tactile.dart';
@@ -14,14 +13,13 @@ import '../pages/update_install_action.dart';
 import 'update_controls.dart';
 
 class UpdateCard extends StatelessWidget {
-  const UpdateCard({super.key, required this.desktop});
-  final bool desktop;
+  const UpdateCard({super.key});
   @override
   Widget build(BuildContext context) {
     final u = context.watch<UpdateProvider?>();
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : Duration(milliseconds: desktop ? 260 : 320);
+        : const Duration(milliseconds: 320);
     return AnimatedSize(
       duration: duration,
       curve: Curves.easeOutCubic,
@@ -29,17 +27,16 @@ class UpdateCard extends StatelessWidget {
       child: u == null || !u.visible
           ? const SizedBox.shrink()
           : Padding(
-              padding: EdgeInsets.fromLTRB(12, 8, 12, desktop ? 10 : 0),
-              child: _CardContent(u: u, desktop: desktop),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: _CardContent(u: u),
             ),
     );
   }
 }
 
 class _CardContent extends StatefulWidget {
-  const _CardContent({required this.u, required this.desktop});
+  const _CardContent({required this.u});
   final UpdateProvider u;
-  final bool desktop;
 
   @override
   State<_CardContent> createState() => _CardContentState();
@@ -60,21 +57,18 @@ class _CardContentState extends State<_CardContent> {
   @override
   Widget build(BuildContext context) {
     final u = widget.u;
-    final desktop = widget.desktop;
     final l = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     final version = u.release!.version;
     final dark = cs.brightness == Brightness.dark;
-    final failed =
-        u.phase == UpdatePhase.failed || u.phase == UpdatePhase.unreadable;
+    final failed = u.phase == UpdatePhase.failed;
     final accent = failed ? cs.error : cs.primary;
-    final shape = BorderRadius.circular(desktop ? 14 : 16);
-    final android = u.platform.target == UpdateTarget.android;
+    final shape = BorderRadius.circular(16);
     final external = u.external;
     final reduce = MediaQuery.disableAnimationsOf(context);
     void details() {
       showUpdateDetails(context);
-      if (!desktop) InteractiveDrawer.maybeControllerOf(context)?.close();
+      InteractiveDrawer.maybeControllerOf(context)?.close();
     }
 
     final (icon, title, sub, label, action) = switch (u.phase) {
@@ -82,9 +76,7 @@ class _CardContentState extends State<_CardContent> {
         LucideIcons.circleArrowUp,
         l.appUpdateNew(version),
         external
-            ? u.platform.target == UpdateTarget.appStore
-                  ? l.appUpdateStoreHint
-                  : l.appUpdateReleaseHint
+            ? l.appUpdateReleaseHint
             : '${l.appUpdateCurrent(u.currentVersion)} · ${updateSize(u.total)}',
         external ? l.appUpdateView : l.appUpdateUpdate,
         external ? details : u.download,
@@ -105,39 +97,17 @@ class _CardContentState extends State<_CardContent> {
         u.invalidPackage ? l.appUpdateDownloadAgain : l.appUpdateResume,
         u.download,
       ),
-      UpdatePhase.unreadable => (
-        LucideIcons.triangleAlert,
-        l.appUpdateCannotRead,
-        l.appUpdateCannotReadHint,
-        u.waitingForReplies ? l.homePageCancel : l.retry,
-        u.waitingForReplies ? u.cancelWaiting : () => runUpdateInstall(context),
-      ),
       UpdatePhase.ready => (
         LucideIcons.circleCheck,
         l.appUpdateReady,
-        u.waitingForReplies
-            ? l.appUpdateWaiting
-            : android
-            ? l.appUpdateInstallHint(version)
-            : l.appUpdateRestartHint(version),
-        u.waitingForReplies
-            ? l.homePageCancel
-            : android
-            ? l.appUpdateInstall
-            : l.appUpdateRestart,
-        u.waitingForReplies ? u.cancelWaiting : () => runUpdateInstall(context),
-      ),
-      UpdatePhase.manual => (
-        LucideIcons.package,
-        l.appUpdateManualTitle(version),
-        l.appUpdateManualHint,
-        l.workspacePreviewOpen,
+        l.appUpdateInstallHint(version),
+        l.appUpdateInstall,
         () => runUpdateInstall(context),
       ),
       UpdatePhase.installing => (
         LucideIcons.refreshCw,
         l.appUpdateInstalling(version),
-        android ? l.appUpdateDownloaded : l.appUpdateReopen,
+        l.appUpdateDownloaded,
         '',
         null,
       ),
@@ -180,16 +150,11 @@ class _CardContentState extends State<_CardContent> {
                 ),
               ConstrainedBox(
                 // The surrounding card border takes one point on either side.
-                constraints: BoxConstraints(minHeight: desktop ? 54 : 62),
+                constraints: const BoxConstraints(minHeight: 62),
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    desktop ? 12 : 14,
-                    desktop ? 8 : 10,
-                    desktop ? 10 : 12,
-                    desktop ? 8 : 10,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
                   child: Row(
-                    spacing: desktop ? 10 : 12,
+                    spacing: 12,
                     children: [
                       AnimatedSwitcher(
                         duration: reduce
@@ -200,7 +165,7 @@ class _CardContentState extends State<_CardContent> {
                           icon,
                           key: ValueKey(icon),
                           color: accent,
-                          size: desktop ? 18 : 20,
+                          size: 20,
                         ),
                       ),
                       Expanded(
@@ -224,7 +189,7 @@ class _CardContentState extends State<_CardContent> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: desktop ? 13 : 15,
+                                  fontSize: 15,
                                   fontWeight: FontWeight.w600,
                                   height: 1.35,
                                 ),
@@ -234,7 +199,7 @@ class _CardContentState extends State<_CardContent> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: desktop ? 12 : 13,
+                                  fontSize: 13,
                                   height: 1.33,
                                   color: cs.onSurfaceVariant,
                                   fontFeatures: const [
@@ -251,8 +216,8 @@ class _CardContentState extends State<_CardContent> {
                           IosIconButton(
                             icon: LucideIcons.x,
                             size: 16,
-                            minSize: desktop ? 28 : 40,
-                            borderRadius: desktop ? 14 : 20,
+                            minSize: 40,
+                            borderRadius: 20,
                             tooltip: label,
                             onTap: action,
                           )

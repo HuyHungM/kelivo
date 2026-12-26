@@ -99,16 +99,15 @@ but are not a filesystem-wide compare-and-swap guarantee. Atomic replacement
 protects against partial publication, not arbitrary external concurrent writers
 or power loss guarantees beyond the filesystem.
 
-Android and Windows require a Chromium engine of version 152 or later, which
-enforces `Connection-Allowlist: ()` at the network layer (including WebRTC in
-initial empty frames). Android also requires native Web Message Listener and
-document-start script support. The version comes from the loaded native provider
-or the current WebView2 instance, never the page's user agent. Unsupported
-engines reject application loading; there is no fallback to the unrestricted
-legacy JavaScript interface. See the [Chromium policy documentation](https://developer.chrome.com/blog/connection-allowlist-announcement).
-Windows origin/frame metadata is supplied by the native execution context.
-Apple platforms use WebKit's native frame origin. Page-supplied origins are
-never authorization evidence.
+Android requires a Chromium engine of version 152 or later, which enforces
+`Connection-Allowlist: ()` at the network layer (including WebRTC in initial
+empty frames). It also requires native Web Message Listener and document-start
+script support. The version comes from the loaded native provider, never the
+page's user agent. Unsupported engines reject application loading; there is no
+fallback to the unrestricted legacy JavaScript interface. See the
+[Chromium policy documentation](https://developer.chrome.com/blog/connection-allowlist-announcement).
+Origin/frame metadata is supplied by the native execution context. Page-supplied
+origins are never authorization evidence.
 
 Functional runtime check (use an isolated runner/device):
 
@@ -125,5 +124,5 @@ dart run test/perf/browser_workspace_storage_bench.dart
 ```
 
 The benchmark excludes WebView IPC and production permission lookups. Use the
-integration test and real target devices to assess end-to-end latency; a desktop
-timing alone does not establish mobile performance.
+integration test and real devices to assess end-to-end latency; a host-run
+timing alone does not establish device performance.

@@ -15,7 +15,7 @@ import 'package:Kelivo/core/database/chat_database_repository.dart';
 import 'package:Kelivo/core/models/message_part.dart';
 import 'package:Kelivo/core/models/chat_message.dart';
 import 'package:Kelivo/core/models/conversation.dart';
-import 'package:Kelivo/desktop/hotkeys/chat_action_bus.dart';
+import 'package:Kelivo/features/home/services/chat_action_bus.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/chat/chat_service.dart';
 import 'package:Kelivo/utils/icon_cache.dart';
@@ -26,6 +26,7 @@ import 'package:Kelivo/shared/widgets/ios_checkbox.dart';
 import 'package:Kelivo/shared/widgets/ios_tile_button.dart';
 import 'package:Kelivo/shared/widgets/snackbar.dart';
 
+import '../../../support/pending_images.dart';
 import '../../../support/storage_images_test_fixture.dart';
 
 Future<void> _until(WidgetTester tester, bool Function() ready) async {
@@ -122,6 +123,7 @@ void main() {
     await tester.tap(find.text('全选'));
     await tester.pump();
     expect(find.text('已选 1 项'), findsOneWidget);
+    await drainPendingImages(tester);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
@@ -165,6 +167,7 @@ void main() {
     await _until(tester, () => find.text('正在检查附件使用情况…').evaluate().isEmpty);
     expect(find.textContaining('删除 1 张本地图片'), findsNothing);
     expect(photo.existsSync(), isTrue);
+    await drainPendingImages(tester);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
@@ -216,11 +219,11 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
-  for (final desktop in [false, true]) {
+  for (final width in [400.0, 1200.0]) {
     testWidgets(
-      'gallery selects used images before any reference scan, desktop=$desktop',
+      'gallery selects used images before any reference scan, width=$width',
       (tester) async {
-        tester.view.physicalSize = Size(desktop ? 1200 : 420, 900);
+        tester.view.physicalSize = Size(width, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final fixture = (await tester.runAsync(StorageImagesFixture.create))!;
@@ -252,7 +255,7 @@ void main() {
         addTearDown(() => AttachmentFileLock.unregisterTransientOwner(owner));
         await tester.pumpWidget(_storagePage(fixture));
         await _until(tester, () => find.text('图片').evaluate().isNotEmpty);
-        if (!desktop) await tester.tap(find.text('图片').last);
+        await tester.tap(find.text('图片').last);
         final a = find.byKey(ValueKey('storage-image-${files.first.path}'));
         final b = find.byKey(ValueKey('storage-image-${files[1].path}'));
         await _until(tester, () => find.text('使用情况').evaluate().isNotEmpty);
@@ -298,17 +301,16 @@ void main() {
         AppSnackBarManager().dismissAll();
         await tester.pump(const Duration(seconds: 3));
         await tester.pumpAndSettle();
+        await drainPendingImages(tester);
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();
       },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.android,
-      ),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
     testWidgets(
-      'tapping a chat source opens only that message and preserves the image, desktop=$desktop',
+      'tapping a chat source opens only that message and preserves the image, width=$width',
       (tester) async {
-        tester.view.physicalSize = Size(desktop ? 1200 : 400, 900);
+        tester.view.physicalSize = Size(width, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final fixture = (await tester.runAsync(StorageImagesFixture.create))!;
@@ -338,7 +340,7 @@ void main() {
         addTearDown(sub.cancel);
         await tester.pumpWidget(_storagePage(fixture, chat: chat));
         await _until(tester, () => find.text('图片').evaluate().isNotEmpty);
-        if (!desktop) await tester.tap(find.text('图片').last);
+        await tester.tap(find.text('图片').last);
         await _showUsage(tester);
         final details = find.textContaining('对话：');
         await _until(tester, () => details.evaluate().isNotEmpty);
@@ -357,17 +359,15 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
       },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.android,
-      ),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
 
-  for (final desktop in [false, true]) {
+  for (final width in [400.0, 1200.0]) {
     testWidgets(
-      'file metadata is browsable while the database is busy, desktop=$desktop',
+      'file metadata is browsable while the database is busy, width=$width',
       (tester) async {
-        tester.view.physicalSize = Size(desktop ? 1200 : 400, 900);
+        tester.view.physicalSize = Size(width, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final fixture = (await tester.runAsync(StorageImagesFixture.create))!;
@@ -437,10 +437,8 @@ void main() {
         expect(find.byType(IosCheckbox), findsOneWidget);
         final firstCheck = scans;
         expect(firstCheck, greaterThan(0));
-        if (!desktop) {
-          await tester.binding.handlePopRoute();
-          await tester.pumpAndSettle();
-        }
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
         await tester.tap(find.text('图片').last);
         await tester.pumpAndSettle();
         await _showUsage(tester);
@@ -454,12 +452,11 @@ void main() {
               find.text('未使用').evaluate().isNotEmpty,
         );
         expect(scans, firstCheck);
+        await drainPendingImages(tester);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
       },
-      variant: TargetPlatformVariant.only(
-        desktop ? TargetPlatform.macOS : TargetPlatform.android,
-      ),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
   }
   testWidgets(
@@ -678,16 +675,14 @@ void main() {
     await tester.pumpAndSettle();
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  for (final desktop in [false, true]) {
-    final platform = TargetPlatformVariant.only(
-      desktop ? TargetPlatform.macOS : TargetPlatform.android,
-    );
+  for (final width in [400.0, 1200.0]) {
+    final platform = TargetPlatformVariant.only(TargetPlatform.android);
     testWidgets(
-      'image thumbnails preserve aspect ratio and crop centrally, desktop=$desktop',
+      'image thumbnails preserve aspect ratio and crop centrally, width=$width',
       (tester) async {
         tester.view.devicePixelRatio = 4;
         tester.view.physicalSize =
-            Size(desktop ? 1200 : 400, 900) * tester.view.devicePixelRatio;
+            Size(width, 900) * tester.view.devicePixelRatio;
         addTearDown(tester.view.reset);
         final fixture = (await tester.runAsync(StorageImagesFixture.create))!;
         addTearDown(fixture.dispose);
@@ -708,7 +703,7 @@ void main() {
         });
         await tester.pumpWidget(_storagePage(fixture));
         await _until(tester, () => find.text('图片').evaluate().isNotEmpty);
-        if (!desktop) await tester.tap(find.text('图片').last);
+        await tester.tap(find.text('图片').last);
 
         for (final sample in expectedSizes.entries) {
           final tile = find.byKey(ValueKey('storage-image-${sample.key.path}'));
@@ -728,167 +723,159 @@ void main() {
           expect(thumbnail.fit, BoxFit.cover);
           expect(thumbnail.alignment, Alignment.center);
         }
+        await drainPendingImages(tester);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
       },
       variant: platform,
     );
 
-    testWidgets(
-      'image filters, counts and protected selection, desktop=$desktop',
-      (tester) async {
-        tester.view.physicalSize = Size(desktop ? 1200 : 400, 900);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final fixture = (await tester.runAsync(StorageImagesFixture.create))!;
-        addTearDown(fixture.dispose);
-        final bytes = img.encodePng(img.Image(width: 2, height: 2));
-        late File active;
-        late File unused;
-        await tester.runAsync(() async {
-          await fixture.file('upload/chat.png', bytes);
-          await fixture.file('images/mcp_img_preview.png', bytes);
-          active = await fixture.file('avatars/active.png', bytes);
-          unused = await fixture.file('avatars/unused.png', bytes);
-          await fixture.assistants([
-            {'id': 'a', 'name': 'A', 'avatar': active.path},
-          ]);
-        });
-        await tester.pumpWidget(_storagePage(fixture));
-        await _until(tester, () => find.text('图片').evaluate().isNotEmpty);
-        expect(find.text('助手'), findsNothing);
-        if (!desktop) {
-          await tester.tap(find.text('图片').last);
-        }
-        final toolType = find.text('工具图片');
-        await _until(tester, () => toolType.evaluate().isNotEmpty);
-        await tester.pumpAndSettle();
-        expect(find.text('清理未使用'), findsNothing);
-        await tester.tap(toolType);
-        await _until(tester, () => find.text('共 1 项').evaluate().isNotEmpty);
-        expect(find.text('使用中'), findsNothing);
-        final toolImage = find.byKey(
-          ValueKey(
-            'storage-image-${fixture.root.path}/images/mcp_img_preview.png',
-          ),
-        );
-        expect(toolImage, findsOneWidget);
-        await _showUsage(tester);
-        await _until(tester, () => find.text('未使用').evaluate().isNotEmpty);
-        expect(find.text('清理未使用'), findsOneWidget);
-        expect(find.text('共 1 项'), findsOneWidget);
-        expect(toolImage, findsOneWidget);
-        await _showUsage(tester);
-        await _until(tester, () => find.text('清理未使用').evaluate().isEmpty);
-        expect(toolImage, findsOneWidget);
-        expect(find.text('共 1 项'), findsOneWidget);
-        await tester.tap(find.text('全部'));
-        await _until(tester, () => find.text('共 4 项').evaluate().isNotEmpty);
-        await _showUsage(tester);
-        await _until(tester, () => find.text('使用中').evaluate().isNotEmpty);
-        await tester.pumpAndSettle();
-        expect(find.text('使用中'), findsOneWidget);
-        expect(find.text('用户上传'), findsNothing);
-        expect(find.text('助手发出'), findsNothing);
-        expect(
-          tester
-              .widget<Text>(find.byKey(const ValueKey('storage-visible-bytes')))
-              .data,
-          '${bytes.length * 4} B',
-        );
-        await tester.tap(find.text('全选'));
-        await tester.pumpAndSettle();
-        expect(find.text('已选 3 项'), findsOneWidget);
+    testWidgets('image filters, counts and protected selection, width=$width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final fixture = (await tester.runAsync(StorageImagesFixture.create))!;
+      addTearDown(fixture.dispose);
+      final bytes = img.encodePng(img.Image(width: 2, height: 2));
+      late File active;
+      late File unused;
+      late File preview;
+      await tester.runAsync(() async {
+        await fixture.file('upload/chat.png', bytes);
+        preview = await fixture.file('images/mcp_img_preview.png', bytes);
+        active = await fixture.file('avatars/active.png', bytes);
+        unused = await fixture.file('avatars/unused.png', bytes);
+        await fixture.assistants([
+          {'id': 'a', 'name': 'A', 'avatar': active.path},
+        ]);
+      });
+      await tester.pumpWidget(_storagePage(fixture));
+      await _until(tester, () => find.text('图片').evaluate().isNotEmpty);
+      expect(find.text('助手'), findsNothing);
+      await tester.tap(find.text('图片').last);
+      final toolType = find.text('工具图片');
+      await _until(tester, () => toolType.evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(find.text('清理未使用'), findsNothing);
+      await tester.tap(toolType);
+      await _until(tester, () => find.text('共 1 项').evaluate().isNotEmpty);
+      expect(find.text('使用中'), findsNothing);
+      final toolImage = find.byKey(ValueKey('storage-image-${preview.path}'));
+      expect(toolImage, findsOneWidget);
+      await _showUsage(tester);
+      await _until(tester, () => find.text('未使用').evaluate().isNotEmpty);
+      expect(find.text('清理未使用'), findsOneWidget);
+      expect(find.text('共 1 项'), findsOneWidget);
+      expect(toolImage, findsOneWidget);
+      await _showUsage(tester);
+      await _until(tester, () => find.text('清理未使用').evaluate().isEmpty);
+      expect(toolImage, findsOneWidget);
+      expect(find.text('共 1 项'), findsOneWidget);
+      await tester.tap(find.text('全部'));
+      await _until(tester, () => find.text('共 4 项').evaluate().isNotEmpty);
+      await _showUsage(tester);
+      await _until(tester, () => find.text('使用中').evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(find.text('使用中'), findsOneWidget);
+      expect(find.text('用户上传'), findsNothing);
+      expect(find.text('助手发出'), findsNothing);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('storage-visible-bytes')))
+            .data,
+        '${bytes.length * 4} B',
+      );
+      await tester.tap(find.text('全选'));
+      await tester.pumpAndSettle();
+      expect(find.text('已选 3 项'), findsOneWidget);
 
-        Future<void> filter(String label) async {
-          await tester.ensureVisible(find.text(label));
-          await tester.tap(find.text(label));
-          await tester.pumpAndSettle();
-        }
+      Future<void> filter(String label) async {
+        await tester.ensureVisible(find.text(label));
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
 
-        await filter('工具图片');
-        expect(find.text('共 1 项'), findsOneWidget);
-        expect(find.text('全选'), findsOneWidget);
-        expect(
-          tester
-              .widget<Text>(find.byKey(const ValueKey('storage-visible-bytes')))
-              .data,
-          '${bytes.length} B',
-        );
-        await filter('头像与背景');
-        expect(find.text('共 2 项'), findsOneWidget);
-        final activeTile = find.byKey(ValueKey('storage-image-${active.path}'));
-        expect(
-          find.descendant(of: activeTile, matching: find.byType(IosCheckbox)),
-          findsNothing,
-        );
-        await tester.longPress(activeTile);
-        await tester.pumpAndSettle();
-        expect(find.text('共 2 项'), findsOneWidget);
-        await tester.tap(find.text('全选'));
-        await tester.pumpAndSettle();
-        expect(find.text('已选 1 项'), findsOneWidget);
-        await tester.tap(find.text('删除'));
-        await tester.pumpAndSettle();
-        await _until(
-          tester,
-          () => find.textContaining('未被对话使用').evaluate().isNotEmpty,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.widgetWithText(IosTileButton, '删除').hitTestable().last,
-        );
-        await _until(
-          tester,
-          () => find.text('已删除 1 个项目').evaluate().isNotEmpty,
-        );
-        await _until(tester, () => find.text('共 1 项').evaluate().isNotEmpty);
-        AppSnackBarManager().dismissAll();
-        await tester.pump(const Duration(seconds: 3));
-        await tester.pumpAndSettle();
-        expect(active.existsSync(), isTrue);
-        expect(unused.existsSync(), isFalse);
-        expect(
-          tester
-              .widget<IosTileButton>(find.widgetWithText(IosTileButton, '全选'))
-              .enabled,
-          isFalse,
-        );
-        await _until(tester, () => find.text('正在检查附件使用情况…').evaluate().isEmpty);
-        await filter('聊天图片');
-        await _until(
-          tester,
-          () => tester
-              .widget<IosTileButton>(find.widgetWithText(IosTileButton, '全选'))
-              .enabled,
-        );
-        expect(find.text('共 1 项'), findsOneWidget);
-        await tester.tap(find.text('全选'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('删除'));
-        await tester.pumpAndSettle();
-        await _until(
-          tester,
-          () => find.textContaining('未被对话使用').evaluate().isNotEmpty,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.widgetWithText(IosTileButton, '删除').hitTestable().last,
-        );
-        await _until(tester, () => find.text('共 0 项').evaluate().isNotEmpty);
-        expect(find.text('工具图片'), findsOneWidget);
-        expect(find.text('头像与背景'), findsOneWidget);
-        AppSnackBarManager().dismissAll();
-        await tester.pump(const Duration(seconds: 3));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        tester.view.physicalSize = Size(desktop ? 1200 : 400, 320);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-      },
-      variant: platform,
-    );
+      await filter('工具图片');
+      expect(find.text('共 1 项'), findsOneWidget);
+      expect(find.text('全选'), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('storage-visible-bytes')))
+            .data,
+        '${bytes.length} B',
+      );
+      await filter('头像与背景');
+      expect(find.text('共 2 项'), findsOneWidget);
+      final activeTile = find.byKey(ValueKey('storage-image-${active.path}'));
+      expect(
+        find.descendant(of: activeTile, matching: find.byType(IosCheckbox)),
+        findsNothing,
+      );
+      await tester.longPress(activeTile);
+      await tester.pumpAndSettle();
+      expect(find.text('共 2 项'), findsOneWidget);
+      await tester.tap(find.text('全选'));
+      await tester.pumpAndSettle();
+      expect(find.text('已选 1 项'), findsOneWidget);
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      await _until(
+        tester,
+        () => find.textContaining('未被对话使用').evaluate().isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(IosTileButton, '删除').hitTestable().last,
+      );
+      await _until(tester, () => find.text('已删除 1 个项目').evaluate().isNotEmpty);
+      await _until(tester, () => find.text('共 1 项').evaluate().isNotEmpty);
+      AppSnackBarManager().dismissAll();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(active.existsSync(), isTrue);
+      expect(unused.existsSync(), isFalse);
+      expect(
+        tester
+            .widget<IosTileButton>(find.widgetWithText(IosTileButton, '全选'))
+            .enabled,
+        isFalse,
+      );
+      await _until(tester, () => find.text('正在检查附件使用情况…').evaluate().isEmpty);
+      await filter('聊天图片');
+      await _until(
+        tester,
+        () => tester
+            .widget<IosTileButton>(find.widgetWithText(IosTileButton, '全选'))
+            .enabled,
+      );
+      expect(find.text('共 1 项'), findsOneWidget);
+      await tester.tap(find.text('全选'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      await _until(
+        tester,
+        () => find.textContaining('未被对话使用').evaluate().isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(IosTileButton, '删除').hitTestable().last,
+      );
+      await _until(tester, () => find.text('共 0 项').evaluate().isNotEmpty);
+      expect(find.text('工具图片'), findsOneWidget);
+      expect(find.text('头像与背景'), findsOneWidget);
+      AppSnackBarManager().dismissAll();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      tester.view.physicalSize = Size(width, 320);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await drainPendingImages(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }, variant: platform);
   }
 }

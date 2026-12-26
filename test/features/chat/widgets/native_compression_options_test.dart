@@ -187,17 +187,15 @@ void main() {
     },
   );
 
-  for (final mobile in [false, true]) {
-    testWidgets('native choice is unrestricted and independent mobile=$mobile', (
+  for (final wide in [false, true]) {
+    testWidgets('native choice is unrestricted and independent wide=$wide', (
       tester,
     ) async {
-      debugDefaultTargetPlatformOverride = mobile
-          ? TargetPlatform.iOS
-          : TargetPlatform.macOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = mobile
-          ? const Size(393, 852)
-          : const Size(1200, 900);
+      tester.view.physicalSize = wide
+          ? const Size(1200, 900)
+          : const Size(393, 852);
       late SettingsProvider settings;
       late AssistantProvider assistants;
       late ChatService chat;

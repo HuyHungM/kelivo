@@ -7,7 +7,6 @@ import 'package:mcp_client/mcp_client.dart' as mcp;
 import '../database/business_preferences.dart';
 import '../services/mcp/kelivo_fetch/kelivo_fetch_server.dart';
 import '../services/mcp/mcp_oauth_service.dart';
-import '../services/mcp/stdio_command_resolver.dart';
 import '../services/mcp/workspace_stdio_transport.dart';
 import '../services/mcp/workspace_stdio_command.dart';
 import '../services/workspace/workspace_runtime.dart';
@@ -22,7 +21,7 @@ import 'package:uuid/uuid.dart';
 
 part 'mcp_workspace_pool.dart';
 
-/// Transport type: SSE, Streamable HTTP, and STDIO (host desktop or mobile workspace environment).
+/// Transport type: SSE, Streamable HTTP, and workspace STDIO.
 enum McpTransportType { sse, http, stdio, inmemory }
 
 /// Connection status for an MCP server.
@@ -184,7 +183,7 @@ class McpServerConfig {
   final McpOAuthState? oauth;
   final McpOAuthClientRegistration? oauthClient;
   final String? oauthRedirectUri;
-  // For STDIO (host desktop or mobile workspace environment)
+  // For workspace STDIO
   final String? command;
   final List<String> args;
   final Map<String, String> env;
@@ -443,16 +442,12 @@ class McpProvider extends ChangeNotifier {
   Future<void> _serverMutationTail = Future<void>.value();
   Duration _requestTimeout = const Duration(seconds: 30);
   bool _disposed = false;
-  final McpStdioCommandResolver _stdioCommandResolver =
-      McpStdioCommandResolver();
-
   final WorkspaceRuntimeProvider? workspaceRuntime;
   final EnvironmentProvider? environment;
   final WorkspaceProvider? workspaces;
   bool _stdioWasAvailable = false;
 
-  bool get supportsStdioWorkspaceBinding =>
-      !kIsWeb && !_isDesktopPlatform() && workspaces != null;
+  bool get supportsStdioWorkspaceBinding => !kIsWeb && workspaces != null;
 
   void _onWorkspacesChanged() {
     if (_disposed || !supportsStdioWorkspaceBinding) return;
@@ -487,11 +482,10 @@ class McpProvider extends ChangeNotifier {
   }
 
   bool get supportsStdio =>
-      _isDesktopPlatform() ||
-      (!kIsWeb &&
-          workspaceRuntime?.runtime is WorkspaceStdioRuntime &&
-          workspaceRuntime?.lastStatus?.ready == true &&
-          environment?.state.phase == EnvironmentPhase.ready);
+      !kIsWeb &&
+      workspaceRuntime?.runtime is WorkspaceStdioRuntime &&
+      workspaceRuntime?.lastStatus?.ready == true &&
+      environment?.state.phase == EnvironmentPhase.ready;
 
   void _onEnvironmentChanged() {
     if (_disposed) return;
@@ -1655,21 +1649,6 @@ class McpProvider extends ChangeNotifier {
       if (!persisted) return false;
       state.reRegisterDynamicClient = false;
       session.moveTo(McpOAuthStage.reconnect);
-      final connected = await session.wait(
-        _connect(server.id, retryUnauthorized: false),
-      );
-      if (connected ||
-          !_isDesktopPlatform() ||
-          state.status != McpStatus.error ||
-          !_authorizationIsCurrent(server, state, generation)) {
-        return connected;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      if (state.status != McpStatus.error ||
-          !_authorizationIsCurrent(server, state, generation)) {
-        return false;
-      }
-      _resetConnectionRetry(state);
       return await session.wait(_connect(server.id, retryUnauthorized: false));
     } on McpOAuthCancelled {
       if (_authorizationIsCurrent(server, state, generation)) {
@@ -2001,8 +1980,7 @@ class McpProvider extends ChangeNotifier {
           server.workspaceId != null &&
           !supportsStdioWorkspaceBinding) {
         throw StateError(
-          'Workspace binding requires the mobile Linux environment. '
-          'Unbind the workspace to run this server on desktop.',
+          'Workspace binding requires the mobile Linux environment.',
         );
       }
 
@@ -2011,8 +1989,7 @@ class McpProvider extends ChangeNotifier {
         await client.connect(
           KelivoInMemoryClientTransport(KelivoFetchMcpServerEngine()),
         );
-      } else if (server.transport == McpTransportType.stdio &&
-          !_isDesktopPlatform()) {
+      } else if (server.transport == McpTransportType.stdio) {
         final runtime = workspaceRuntime?.runtime;
         if (!supportsStdio || runtime is! WorkspaceStdioRuntime) {
           throw StateError('Workspace environment is not ready');
@@ -2192,28 +2169,7 @@ class McpProvider extends ChangeNotifier {
         terminateOnClose: false,
       );
     }
-    if (!_isDesktopPlatform()) {
-      throw StateError('STDIO transport not supported on this platform');
-    }
-    final command = server.command;
-    if (command == null || command.isEmpty) {
-      throw StateError('STDIO command is empty');
-    }
-    final environment = await _stdioCommandResolver.resolveEnvironmentWithPath(
-      server.env,
-    );
-    if (!await _stdioCommandResolver.commandExists(command, environment)) {
-      throw StateError(
-        'Command "$command" not found in PATH. '
-        'Ensure the command is installed and accessible.',
-      );
-    }
-    return mcp.TransportConfig.stdio(
-      command: command,
-      arguments: server.args,
-      workingDirectory: server.workingDirectory,
-      environment: environment.isEmpty ? null : environment,
-    );
+    throw StateError('STDIO transport requires the workspace environment');
   }
 
   Future<bool> _requiresOAuthAuthorization(
@@ -3668,12 +3624,5 @@ class McpProvider extends ChangeNotifier {
       throw StateError('Bound workspace folder is unavailable: $root');
     }
     return [Mount(host: root, guest: '/workspace')];
-  }
-
-  bool _isDesktopPlatform() {
-    if (kIsWeb) return false;
-    return defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux ||
-        defaultTargetPlatform == TargetPlatform.macOS;
   }
 }

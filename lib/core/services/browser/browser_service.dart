@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter/material.dart' show Theme;
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 import '../../../l10n/app_localizations.dart';
@@ -26,15 +25,7 @@ class BrowserService extends ChangeNotifier with WidgetsBindingObserver {
     BrowserEngineFactory? engineFactory,
     this._supported,
     int? liveViewLimit,
-  }) : liveViewLimit =
-           liveViewLimit ??
-           (const {
-                 TargetPlatform.macOS,
-                 TargetPlatform.windows,
-                 TargetPlatform.linux,
-               }.contains(defaultTargetPlatform)
-               ? maxLiveViews
-               : 3),
+  }) : liveViewLimit = liveViewLimit ?? 3,
        _store = store ?? BrowserStore(),
        _engineFactory = engineFactory ?? NativeBrowserEngine.create;
 
@@ -122,20 +113,11 @@ class BrowserService extends ChangeNotifier with WidgetsBindingObserver {
   final Set<String> _tabsAwaitingObservation = {};
   _BrowserAction? _runningAgentGuard;
   // Content mode follows the host OS, never a tablet/window-width breakpoint.
-  BrowserSettings _settings = BrowserSettings(
-    desktopMode:
-        !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux),
-  );
+  BrowserSettings _settings = BrowserSettings();
   String? persistenceError;
 
-  bool get isSupported =>
-      _supported ??
-      (!kIsWeb &&
-          (Platform.isAndroid ||
-              Platform.isIOS ||
-              Platform.isMacOS ||
-              Platform.isWindows));
-  bool get supportsWebsiteDataClear => isSupported && !Platform.isWindows;
+  bool get isSupported => _supported ?? (!kIsWeb && Platform.isAndroid);
+  bool get supportsWebsiteDataClear => isSupported;
   bool get isInitialized => _initialized;
   List<BrowserTab> get tabs => List.unmodifiable(_tabs);
   List<BrowserTab> tabsForSession(String? sessionId) => _tabs
@@ -910,8 +892,7 @@ class BrowserService extends ChangeNotifier with WidgetsBindingObserver {
                 host._previewVisible &&
                 !host._duplicate &&
                 host._nativeView != null &&
-                (defaultTargetPlatform != TargetPlatform.android ||
-                    !host._attaching),
+                !host._attaching,
           ) ??
           false) &&
       _engines.containsKey(tab.id) &&
@@ -2235,65 +2216,21 @@ class _BrowserTabViewportState extends State<_BrowserTabViewport> {
         _visited[active.id] = active.runtimeVersion;
       }
       final activeId = active?.id;
-      // AppKit remounts platform-view mutators when their paint is omitted;
-      // keeping its small native pool in the scene prevents desktop tab flashes.
-      // UIKit/Android must not pay that composition cost for covered web pages.
-      // Stable outer keys still retain their engines and navigation state.
-      if (defaultTargetPlatform != TargetPlatform.macOS) {
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            for (final id in _visited.keys)
-              Positioned.fill(
-                key: ValueKey(id),
-                child: Visibility(
-                  visible: id == activeId,
-                  maintainState: true,
-                  child: service.buildView(
-                    id,
-                    visible: id == activeId,
-                    deferCreation: widget.deferNewViews,
-                    previewTopInset: widget.previewTopInset,
-                  ),
-                ),
-              ),
-          ],
-        );
-      }
-      final hidden = _visited.keys.where((id) => id != activeId);
-      final background = Theme.of(context).colorScheme.surface;
+      // Stable outer keys retain engines without compositing covered pages.
       return Stack(
         fit: StackFit.expand,
         children: [
-          // Offstage preserves Dart state but removes the native NSView from
-          // Flutter's compositor. Keep the bounded native pool in the scene;
-          // switching tabs only changes its z order, never its attachment.
-          for (final id in hidden)
+          for (final id in _visited.keys)
             Positioned.fill(
               key: ValueKey(id),
-              child: ExcludeFocus(
-                child: ExcludeSemantics(
-                  child: IgnorePointer(
-                    child: service.buildView(id, visible: false),
-                  ),
-                ),
-              ),
-            ),
-          // A new tab's renderer may not exist yet and some pages are clear.
-          // Never expose another tab through either gap. This backing stays
-          // below the active WebView and outside the browser's glass chrome.
-          ColoredBox(color: background),
-          if (_visited.containsKey(activeId))
-            Positioned.fill(
-              key: ValueKey(activeId!),
-              child: ExcludeFocus(
-                excluding: false,
-                child: ExcludeSemantics(
-                  excluding: false,
-                  child: IgnorePointer(
-                    ignoring: false,
-                    child: service.buildView(activeId),
-                  ),
+              child: Visibility(
+                visible: id == activeId,
+                maintainState: true,
+                child: service.buildView(
+                  id,
+                  visible: id == activeId,
+                  deferCreation: widget.deferNewViews,
+                  previewTopInset: widget.previewTopInset,
                 ),
               ),
             ),
@@ -2365,13 +2302,10 @@ class _BrowserViewHostState extends State<_BrowserViewHost> {
 
   bool get _presentationSettled =>
       !widget.deferCreation &&
-      (defaultTargetPlatform == TargetPlatform.macOS ||
-          defaultTargetPlatform == TargetPlatform.windows ||
-          defaultTargetPlatform == TargetPlatform.linux ||
-          ((_entryAnimation == null ||
-                  _entryAnimation!.status == AnimationStatus.completed) &&
-              (_coverAnimation == null ||
-                  _coverAnimation!.status == AnimationStatus.dismissed)));
+      (_entryAnimation == null ||
+          _entryAnimation!.status == AnimationStatus.completed) &&
+      (_coverAnimation == null ||
+          _coverAnimation!.status == AnimationStatus.dismissed);
 
   void _startEngineWhenSettled() {
     if (_engineStarted ||
@@ -2502,9 +2436,7 @@ class _BrowserViewHostState extends State<_BrowserViewHost> {
     if (mounted && epoch == _attachmentEpoch) {
       setState(() => _attaching = false);
       widget.service._notify();
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        widget.service._captureLoadedPreview(widget.tabId);
-      }
+      widget.service._captureLoadedPreview(widget.tabId);
     }
   }
 

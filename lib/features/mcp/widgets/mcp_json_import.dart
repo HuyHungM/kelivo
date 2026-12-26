@@ -11,21 +11,16 @@ import '../../../shared/widgets/adaptive_form.dart';
 import '../../../shared/widgets/ios_text_button.dart';
 import 'package:Kelivo/theme/app_font_weights.dart';
 
-Future<void> showMcpJsonImport(
-  BuildContext context, {
-  bool desktop = false,
-}) async {
+Future<void> showMcpJsonImport(BuildContext context) async {
   final provider = context.read<McpProvider>();
   await showAdaptiveForm<void>(
     context,
-    desktop: desktop,
-    builder: (_) => _McpJsonImport(provider: provider, desktop: desktop),
+    builder: (_) => _McpJsonImport(provider: provider),
   );
 }
 
 class _McpJsonImport extends StatefulWidget {
-  const _McpJsonImport({required this.provider, required this.desktop});
-  final bool desktop;
+  const _McpJsonImport({required this.provider});
   final McpProvider provider;
   @override
   State<_McpJsonImport> createState() => _McpJsonImportState();
@@ -74,8 +69,6 @@ class _McpJsonImportState extends State<_McpJsonImport> {
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     return AdaptiveForm(
-      desktop: widget.desktop,
-      width: 640,
       title: l10n.mcpImportJson,
       actions: Row(
         children: [

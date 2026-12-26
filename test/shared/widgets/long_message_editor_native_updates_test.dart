@@ -5,19 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:re_editor/re_editor.dart';
 
 void main() {
-  // Separate invocations exercise the dependency's platform-specific IME
-  // prefix. Its platform constants are initialized once per test isolate.
+  // Separate mobile invocations exercise the dependency's platform-specific
+  // IME prefix. Its platform constants are initialized once per test isolate.
   const platform = String.fromEnvironment('EDITOR_INPUT_TEST_PLATFORM');
-  final target = switch (platform) {
-    'ios' => TargetPlatform.iOS,
-    'macos' => TargetPlatform.macOS,
-    'windows' => TargetPlatform.windows,
-    'linux' => TargetPlatform.linux,
-    _ => TargetPlatform.android,
-  };
+  final target = platform == 'ios'
+      ? TargetPlatform.iOS
+      : TargetPlatform.android;
   final source = 'abc\n${'long message\n' * 222}abcdefghijk';
-  final prefix =
-      target == TargetPlatform.android || target == TargetPlatform.iOS ? 1 : 0;
+  const prefix = 1;
 
   void testInput(String description, WidgetTesterCallback callback) {
     testWidgets(

@@ -1370,23 +1370,6 @@ Inline ***strong emphasis*** text.
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
-
-    testWidgets(
-      'desktop code and tables have no mobile reader action',
-      (tester) async {
-        await tester.pumpWidget(
-          _markdownHarness(
-            '~~~dart\nfinal x = 1;\n~~~\n\n| A | B |\n| - | - |\n| a | b |',
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(open, findsNothing);
-        expect(_action(MarkstreamActionKind.copyCode), findsOneWidget);
-      },
-      variant: const TargetPlatformVariant(<TargetPlatform>{
-        TargetPlatform.macOS,
-      }),
-    );
   });
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
@@ -1438,83 +1421,6 @@ Inline ***strong emphasis*** text.
             findsNothing,
           );
           expect(tester.takeException(), isNull);
-        } finally {
-          debugDefaultTargetPlatformOverride = previous;
-        }
-      },
-    );
-  }
-
-  for (final width in [360.0, 700.0]) {
-    testWidgets(
-      'desktop table floats only five buttons without reserving space at $width',
-      (tester) async {
-        final previous = debugDefaultTargetPlatformOverride;
-        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-        try {
-          await tester.pumpWidget(
-            _markdownHarness(
-              '| A | B |\n| - | - |\n| alpha | beta |',
-              width: width,
-            ),
-          );
-          await tester.pumpAndSettle();
-          final toolbar = find.byKey(
-            const ValueKey('markstream-table-hover-toolbar'),
-          );
-          expect(
-            find.byKey(const ValueKey('markdown-mobile-table-toolbar')),
-            findsNothing,
-          );
-          expect(
-            find.descendant(of: toolbar, matching: find.byType(IosIconButton)),
-            findsNWidgets(5),
-          );
-          final bounds = tester.getRect(find.byType(Table));
-          expect(
-            bounds.top,
-            closeTo(
-              tester.getTopLeft(find.byType(MarkstreamTableBlock)).dy + 4,
-              .1,
-            ),
-          );
-          final blockBounds = tester.getRect(find.byType(MarkstreamTableBlock));
-          expect(blockBounds.height, closeTo(bounds.height + 8, .01));
-          expect(tester.widget<AnimatedOpacity>(toolbar).opacity, 0);
-          final mouse = await tester.createGesture(
-            kind: ui.PointerDeviceKind.mouse,
-          );
-          await mouse.addPointer(location: Offset.zero);
-          await mouse.moveTo(bounds.center);
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 80));
-          final fade = find
-              .descendant(of: toolbar, matching: find.byType(FadeTransition))
-              .first;
-          expect(
-            tester.widget<FadeTransition>(fade).opacity.value,
-            inExclusiveRange(0, 1),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.widget<AnimatedOpacity>(toolbar).opacity, 1);
-          expect(tester.getRect(find.byType(Table)), bounds);
-          expect(
-            tester.getRect(find.byType(MarkstreamTableBlock)),
-            blockBounds,
-          );
-          final buttons = tester.getRect(toolbar);
-          expect(buttons.width, closeTo(5 * 28, .01));
-          expect(buttons.height, closeTo(28, .01));
-          expect(buttons.right, closeTo(bounds.right, .01));
-          expect(buttons.overlaps(bounds), isFalse);
-          await mouse.moveTo(tester.getCenter(toolbar));
-          await tester.pumpAndSettle();
-          expect(tester.widget<AnimatedOpacity>(toolbar).opacity, 1);
-          await mouse.moveTo(Offset.zero);
-          await tester.pumpAndSettle();
-          expect(tester.widget<AnimatedOpacity>(toolbar).opacity, 0);
-          expect(tester.getRect(find.byType(Table)), bounds);
-          await mouse.removePointer();
         } finally {
           debugDefaultTargetPlatformOverride = previous;
         }
@@ -2014,7 +1920,7 @@ Inline ***strong emphasis*** text.
         await tester.pump();
       }
     }
-  }, variant: TargetPlatformVariant.desktop());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   for (final longReply in [false, true]) {
     testWidgets(
@@ -3462,34 +3368,6 @@ A-->B
       await tester.pump();
 
       expect(_findMathWidget(), findsNWidgets(2));
-    },
-  );
-
-  testWidgets(
-    'MarkdownWithCodeHighlight forwards Windows CJK fonts to math fallbacks',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-      try {
-        await tester.pumpWidget(
-          _markdownHarness(
-            r'出现 \(0 = \text{非零常数的矛盾}\)',
-            theme: buildLightThemeForScheme(ThemePalettes.defaultPalette.light),
-          ),
-        );
-        await tester.pump();
-
-        final cjkGlyph = markdownParagraphs(
-          tester,
-        ).firstWhere((widget) => widget.text.toPlainText() == '非');
-
-        expect(cjkGlyph.text.style?.fontFamily, contains('KaTeX_Main'));
-        expect(
-          cjkGlyph.text.style?.fontFamilyFallback,
-          containsAllInOrder(kWindowsFontFamilyFallback),
-        );
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-      }
     },
   );
 

@@ -289,7 +289,7 @@ class DefaultModelPage extends StatelessWidget {
       resetTooltip: l10n.defaultModelPageResetDefault,
       onReset: () => settings.setCreationModel(slot, null),
       configAction: slot == CreationModelSlot.promptEnhance
-          ? () => editCreationEnhancePrompt(context, desktop: false)
+          ? () => editCreationEnhancePrompt(context)
           : null,
     );
   }

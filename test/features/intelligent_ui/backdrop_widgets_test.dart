@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:markstream/markstream.dart';
 import 'package:provider/provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
-import 'package:Kelivo/desktop/widgets/desktop_select_dropdown.dart';
 import 'package:Kelivo/features/intelligent_ui/host/gallery/web_gallery.dart';
 import 'package:Kelivo/features/intelligent_ui/host/ui_web_document.dart';
 import 'package:Kelivo/features/intelligent_ui/runtime/ui_surface_controller.dart';
@@ -294,7 +293,7 @@ planField = Select(label="Plan",bind=$plan,options=[{"value":"a","label":"Plan A
         await tester.pumpAndSettle();
         expect(
           tester.widget<Text>(find.text('Plan A')).style!.color,
-          (dark ? Colors.white : Colors.black).withValues(alpha: .88),
+          dark ? Colors.white : Colors.black,
         );
         final native = palette(tester);
         expect(
@@ -308,10 +307,6 @@ planField = Select(label="Plan",bind=$plan,options=[{"value":"a","label":"Plan A
           ),
           greaterThanOrEqualTo(4.5),
         );
-        final menu = tester.widget<DesktopSelectDropdown<Object?>>(
-          find.byType(DesktopSelectDropdown<Object?>),
-        );
-        expect(menu.menuBackgroundColor!.a, 1);
         final appInk = (dark ? buildDarkTheme(null) : buildLightTheme(null))
             .colorScheme
             .onSurface;
@@ -329,13 +324,10 @@ planField = Select(label="Plan",bind=$plan,options=[{"value":"a","label":"Plan A
         await tester.pumpAndSettle();
         await tester.tap(find.text('Plan A'));
         await tester.pumpAndSettle();
-        expect(
-          tester.widget<Text>(find.text('Plan B')).style!.color,
-          appInk.withValues(alpha: .88),
-        );
+        expect(tester.widget<Text>(find.text('Plan B')).style!.color, appInk);
         expect(tester.takeException(), isNull);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
     testWidgets('native and Web cards share Markdown backdrop, dark=$dark', (

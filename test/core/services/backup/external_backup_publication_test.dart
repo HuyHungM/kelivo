@@ -1,12 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:Kelivo/core/services/backup/backup_cancel_token.dart';
 import 'package:Kelivo/core/services/backup/backup_partials.dart';
 import 'package:Kelivo/core/services/backup/backup_staging.dart';
-import 'package:Kelivo/core/services/backup/local_folder_backup.dart';
 
 import '../../../support/business_test_harness.dart';
 
@@ -99,81 +96,6 @@ void main() {
       finish.complete();
       await publish;
       expect(journal.marked(scope), isEmpty);
-    },
-  );
-
-  test(
-    'local publication repairs manifest, prunes only after success and skips foreign files',
-    () async {
-      const id = '12345678-1234-1234-1234-123456789abc';
-      final temp = await Directory.systemTemp.createTemp();
-      addTearDown(() => temp.delete(recursive: true));
-      final dest = await Directory('${temp.path}/chosen').create();
-      final src = File('${temp.path}/archive.zip')
-        ..writeAsStringSync('archive');
-      final local = LocalFolderBackup(dest, id, const BackupPartials(null));
-      final epoch = DateTime.utc(2026);
-      File output(int i) => File(
-        '${dest.path}/kelivo_auto_${id}_${epoch.add(Duration(seconds: i)).microsecondsSinceEpoch}.zip',
-      );
-      final manual = File('${dest.path}/kelivo_backup_manual.zip')
-        ..createSync();
-      final other = File(
-        '${dest.path}/kelivo_auto_87654321-1234-1234-1234-123456789abc_1767225600000000.zip',
-      )..createSync();
-      final manifest = File('${dest.path}/.kelivo-autobackup-$id.json');
-      output(0).writeAsStringSync('survived crash');
-      await local.cleanup();
-      expect(
-        jsonDecode(manifest.readAsStringSync())['files'],
-        contains(output(0).uri.pathSegments.last),
-      );
-      for (var i = 1; i <= 10; i++) {
-        await local.publish(
-          src,
-          retention: 0,
-          now: epoch.add(Duration(seconds: i)),
-        );
-      }
-      expect(output(0).existsSync(), isTrue);
-      await expectLater(
-        local.publish(
-          File('${temp.path}/missing.zip'),
-          retention: 3,
-          now: epoch.add(const Duration(seconds: 11)),
-        ),
-        throwsA(isA<FileSystemException>()),
-      );
-      final token = BackupCancelToken()..cancel();
-      addTearDown(token.dispose);
-      await expectLater(
-        local.publish(
-          src,
-          retention: 3,
-          now: epoch.add(const Duration(seconds: 11)),
-          cancelToken: token,
-        ),
-        throwsA(isA<BackupCancelledException>()),
-      );
-      expect(output(0).existsSync(), isTrue);
-      for (final (i, keep) in [(11, 10), (12, 5), (13, 3)]) {
-        await local.publish(
-          src,
-          retention: keep,
-          now: epoch.add(Duration(seconds: i)),
-        );
-        expect(
-          jsonDecode(manifest.readAsStringSync())['files'],
-          hasLength(keep),
-        );
-        expect(output(i - keep).existsSync(), isFalse);
-        expect(output(i).readAsStringSync(), 'archive');
-      }
-      expect(manual.existsSync() && other.existsSync(), isTrue);
-      expect(
-        dest.listSync().where((f) => f.path.endsWith('.partial')),
-        isEmpty,
-      );
     },
   );
 }

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:drift/native.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,11 +15,11 @@ import 'package:Kelivo/core/database/business_repository.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/core/services/browser/browser_service.dart';
 import 'package:Kelivo/core/services/browser/browser_store.dart';
+import 'package:Kelivo/features/browser/browser_management_route.dart';
 import 'package:Kelivo/features/browser/pages/browser_management_page.dart';
 import 'package:Kelivo/features/browser/pages/browser_page.dart';
 import 'package:Kelivo/features/browser/widgets/browser_controls.dart';
 import 'package:Kelivo/features/browser/widgets/browser_tabs.dart';
-import 'package:Kelivo/features/browser/widgets/native_browser_glass.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
 
 // Explicit runtime probe, intentionally outside the default *_test.dart glob.
@@ -163,7 +162,7 @@ void main() {
                 builder: (context) => Center(
                   child: TextButton(
                     onPressed: () => Navigator.of(context).push(
-                      CupertinoPageRoute<void>(
+                      BrowserManagementRoute<void>(
                         builder: (_) => BrowserPage(
                           service: service,
                           conversationId: 'navigation-perf',
@@ -194,7 +193,6 @@ void main() {
           'devicePixelRatio': media.devicePixelRatio,
           'imageCacheBytes':
               PaintingBinding.instance.imageCache.maximumSizeBytes,
-          'nativeGlass': NativeBrowserGlass.isSupported,
           'shaderFilters': ui.ImageFilter.isShaderFilterSupported,
           'rounds': ['cold', 'warm1', 'warm2'],
           'quietWindowMs': 200,

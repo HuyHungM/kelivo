@@ -209,10 +209,7 @@ class _CheckRowState extends State<_CheckRow>
     final failed = !busy && widget.check == UpdateCheck.failed;
     final found = !busy && !failed && u.visible;
     final current = !busy && widget.check == UpdateCheck.current;
-    void check() => u.checkForUpdates(
-      manual: true,
-      country: WidgetsBinding.instance.platformDispatcher.locale.countryCode,
-    );
+    void check() => u.checkForUpdates(manual: true);
     final subtitle = busy
         ? l.appUpdateChecking
         : failed

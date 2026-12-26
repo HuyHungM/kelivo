@@ -9,7 +9,7 @@ const {chromium} = require(process.env.KELIVO_PLAYWRIGHT_MODULE || 'playwright')
 const source = readFileSync(new URL('../lib/core/services/browser/browser_automation_script.dart', import.meta.url),'utf8');
 const implementation = source.match(/static const _implementation = r'''([\s\S]*?)''';/)[1];
 const browser = await chromium.launch({
-  executablePath:process.env.KELIVO_CHROME_EXECUTABLE || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  executablePath:process.env.KELIVO_CHROME_EXECUTABLE || undefined,
   headless:true,
 });
 let checks = 0, snapshotId = 0;

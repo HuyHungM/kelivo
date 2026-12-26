@@ -95,6 +95,7 @@ class ContextCompressionService extends ChangeNotifier {
   bool consumeAutomaticSkip(String id) => _skipNextTurn.remove(id);
   void clearAutomaticSkip(String id) => _skipNextTurn.remove(id);
   final Map<String, Future<void>> _writes = {};
+  bool _writesClosed = false;
   final Map<String, Future<void>> _runs = {};
   final Map<String, int> _contextChanges = {};
   final Map<String, List<Completer<void>>> _idleWaiters = {};
@@ -629,6 +630,7 @@ class ContextCompressionService extends ChangeNotifier {
       _contextChanges.containsKey(id);
 
   Future<void> restore() async {
+    _writesClosed = false;
     _tasks.clear();
     final saved = await chat.readCompressionTaskRecords();
     for (final entry in saved.entries) {
@@ -698,7 +700,11 @@ class ContextCompressionService extends ChangeNotifier {
     ContextCompressionTask task, {
     bool dismissed = false,
   }) async {
-    if (_disposed || !identical(_tasks[task.conversationId], task)) return;
+    if (_disposed ||
+        _writesClosed ||
+        !identical(_tasks[task.conversationId], task)) {
+      return;
+    }
     final record = {...task.toJson(), if (dismissed) 'dismissed': true};
     final previous = _writes[task.conversationId] ?? Future<void>.value();
     final write = previous
@@ -974,7 +980,10 @@ class ContextCompressionService extends ChangeNotifier {
         materials: chunks,
         background: background,
         check: () => _check(task),
-        publish: () => _publish(task),
+        publish: () async {
+          if (chat.isReplacingData && !task.active) return;
+          await _publish(task);
+        },
       );
       _check(task);
       final summary = result.summary;
@@ -1493,21 +1502,63 @@ class ContextCompressionService extends ChangeNotifier {
       }
     }
     _idleWaiters.clear();
+    Object? firstError;
+    StackTrace? firstStack;
+    Future<void> capture(Future<void> Function() action) async {
+      try {
+        await action();
+      } catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+      }
+    }
+
     final applying = <Future<void>>[];
     for (final task in _tasks.values.toList()) {
       if (task.phase == CompressionPhase.applying) {
         final run = _runs[task.conversationId];
         if (run != null) applying.add(run);
       } else {
-        final wasActive = task.active;
-        await cancel(task.conversationId);
-        if (interrupted && wasActive) {
-          task.phase = CompressionPhase.interrupted;
-          await _publish(task);
+        await capture(() async {
+          final wasActive = task.active;
+          await cancel(task.conversationId);
+          if (interrupted && wasActive) {
+            task.phase = CompressionPhase.interrupted;
+            await _publish(task);
+          }
+        });
+      }
+    }
+    for (final run in applying) {
+      await capture(() => run);
+    }
+    await capture(drainWrites);
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError!, firstStack!);
+    }
+  }
+
+  Future<void> finishWrites() async {
+    _writesClosed = true;
+    await drainWrites();
+  }
+
+  Future<void> drainWrites() async {
+    Object? firstError;
+    StackTrace? firstStack;
+    while (_writes.isNotEmpty) {
+      for (final write in _writes.values.toList()) {
+        try {
+          await write;
+        } catch (error, stack) {
+          firstError ??= error;
+          firstStack ??= stack;
         }
       }
     }
-    await Future.wait(applying);
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
+    }
   }
 
   @override

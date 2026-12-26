@@ -6,10 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:Kelivo/l10n/app_localizations.dart';
-import 'package:Kelivo/shared/responsive/screen_type_helper.dart';
 import 'package:Kelivo/shared/widgets/app_selection_area.dart';
 import 'package:Kelivo/shared/widgets/ios_tactile.dart';
-import 'package:Kelivo/features/settings/widgets/custom_theme_widgets.dart';
 import '../catalog/ui_budgets.dart';
 import 'genui_surface.dart';
 import 'genui_theme.dart';
@@ -191,7 +189,7 @@ class _GenUiExpansionState extends State<GenUiExpansion>
     }
   }
 
-  Widget _routeContent(bool desktop) => ListenableBuilder(
+  Widget _routeContent() => ListenableBuilder(
     listenable: _updates,
     builder: (context, _) => !_expanded
         ? const SizedBox.shrink()
@@ -207,7 +205,6 @@ class _GenUiExpansionState extends State<GenUiExpansion>
                 child: _ExpandedSurface(
                   surface: _surface,
                   content: _sharedContent(_surface),
-                  desktop: desktop,
                 ),
               ),
             ),
@@ -216,7 +213,6 @@ class _GenUiExpansionState extends State<GenUiExpansion>
 
   Future<void> _expand() async {
     if (_expanded) return;
-    final desktop = !ResponsiveHelper.isMobile(context);
     final controller = _surface.controller;
     final token = controller.token;
     _activeToken = token;
@@ -243,25 +239,15 @@ class _GenUiExpansionState extends State<GenUiExpansion>
       return;
     }
     try {
-      if (desktop) {
-        await showAppDialog<void>(
-          context,
-          maxWidth: 960,
-          waitForExit: true,
-          onRoute: _watchRoute,
-          child: _routeContent(true),
-        );
-      } else {
-        final route = _GenUiPageRoute(
-          reduceMotion: MediaQuery.disableAnimationsOf(context),
-          builder: (_) => _routeContent(false),
-        );
-        // Navigator installs the animation before the first route build.
-        final pushed = navigator.push(route);
-        _watchRoute(route);
-        await pushed;
-        await route.completed;
-      }
+      final route = _GenUiPageRoute(
+        reduceMotion: MediaQuery.disableAnimationsOf(context),
+        builder: (_) => _routeContent(),
+      );
+      // Navigator installs the animation before the first route build.
+      final pushed = navigator.push(route);
+      _watchRoute(route);
+      await pushed;
+      await route.completed;
     } finally {
       _restoreInline();
       _route = null;
@@ -349,14 +335,9 @@ class GenUiExpandedStub extends StatelessWidget {
 }
 
 class _ExpandedSurface extends StatelessWidget {
-  const _ExpandedSurface({
-    required this.surface,
-    required this.content,
-    required this.desktop,
-  });
+  const _ExpandedSurface({required this.surface, required this.content});
   final GenUiSurface surface;
   final Widget content;
-  final bool desktop;
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -376,49 +357,31 @@ class _ExpandedSurface extends StatelessWidget {
       },
       child: Focus(
         autofocus: true,
-        child: desktop
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppDialogHeader(title: title),
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: theme.md),
-                    child: Text(
-                      l10n.genuiExpandedSharedState,
-                      style: theme.caption,
-                    ),
-                  ),
-                  Flexible(child: scrollContent),
-                ],
-              )
-            : Scaffold(
-                appBar: AppBar(
-                  title: Text(title),
-                  leading: IosIconButton(
-                    icon: LucideIcons.chevronLeft,
-                    tooltip: MaterialLocalizations.of(
-                      context,
-                    ).backButtonTooltip,
-                    onTap: () => Navigator.of(context).maybePop(),
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(title),
+            leading: IosIconButton(
+              icon: LucideIcons.chevronLeft,
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              onTap: () => Navigator.of(context).maybePop(),
+            ),
+          ),
+          body: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: EdgeInsets.all(theme.md),
+                  child: Text(
+                    l10n.genuiExpandedSharedState,
+                    style: theme.caption,
                   ),
                 ),
-                body: SafeArea(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.all(theme.md),
-                        child: Text(
-                          l10n.genuiExpandedSharedState,
-                          style: theme.caption,
-                        ),
-                      ),
-                      Expanded(child: scrollContent),
-                    ],
-                  ),
-                ),
-              ),
+                Expanded(child: scrollContent),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

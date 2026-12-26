@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:Kelivo/core/services/network/request_logger.dart';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/material.dart';
@@ -89,16 +90,11 @@ void main() {
   });
 
   tearDown(() async {
+    await server.close(force: true);
+    await chatService.close().timeout(const Duration(seconds: 10));
+    await repository.close().timeout(const Duration(seconds: 10));
+    await RequestLogger.setEnabled(false);
     PathProviderPlatform.instance = previousPathProvider;
-    try {
-      await server.close(force: true);
-    } catch (_) {}
-    try {
-      await chatService.close().timeout(const Duration(seconds: 10));
-    } catch (_) {}
-    try {
-      await repository.close().timeout(const Duration(seconds: 10));
-    } catch (_) {}
     if (await directory.exists()) await directory.delete(recursive: true);
   });
 

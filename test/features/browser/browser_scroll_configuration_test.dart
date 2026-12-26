@@ -153,46 +153,6 @@ void main() {
     },
   );
 
-  browserTest('iOS keeps its original behavior and real bouncing offset', (
-    tester,
-  ) async {
-    final controller = ScrollController();
-    addTearDown(controller.dispose);
-    late ScrollBehavior original;
-    late ScrollBehavior inherited;
-    await mount(
-      tester,
-      Builder(
-        builder: (context) {
-          original = ScrollConfiguration.of(context);
-          return BrowserScrollConfiguration(
-            child: Builder(
-              builder: (context) {
-                inherited = ScrollConfiguration.of(context);
-                return Scaffold(body: rows(controller));
-              },
-            ),
-          );
-        },
-      ),
-      platform: TargetPlatform.iOS,
-    );
-    expect(identical(inherited, original), isTrue);
-    expect(find.byType(StretchingOverscrollIndicator), findsNothing);
-    expect(find.byType(GlowingOverscrollIndicator), findsNothing);
-    final finger = await tester.startGesture(
-      tester.getCenter(find.byType(ListView)),
-    );
-    await finger.moveBy(const Offset(0, 30));
-    await finger.moveBy(const Offset(0, 110));
-    await tester.pump(const Duration(milliseconds: 16));
-    expect(controller.offset, lessThan(0));
-    await finger.up();
-    await tester.pumpAndSettle();
-    expect(controller.offset, closeTo(0, .01));
-    expect(tester.takeException(), isNull);
-  });
-
   browserTest('browser scope retains custom scrollbars and mouse drag policy', (
     tester,
   ) async {
@@ -262,14 +222,14 @@ void main() {
   );
 
   browserTest(
-    'Android embedded settings dialog also keeps scrolling outside stretch filters',
+    'wide Android settings page also keeps scrolling outside stretch filters',
     (tester) async {
       final service = BrowserService(store: _MemoryStore(), supported: true);
       await service.initialize();
       try {
         await mount(
           tester,
-          BrowserPage(service: service, embedded: true),
+          BrowserPage(service: service),
           size: const Size(1100, 700),
         );
         await tester.tap(find.byTooltip('More').last);
@@ -277,8 +237,7 @@ void main() {
         expect(find.byType(StretchingOverscrollIndicator), findsNothing);
         await tester.tap(find.text('Browser settings'));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('browserPanel')), findsOneWidget);
-        expect(find.byType(BrowserManagementPage), findsNothing);
+        expect(find.byType(BrowserManagementPage), findsOneWidget);
         final panel = find.byType(BrowserSettingsPanel);
         final list = find.descendant(
           of: panel,

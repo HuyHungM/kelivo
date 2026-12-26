@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:provider/provider.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import '../../../support/business_test_harness.dart';
+import '../../../support/pending_images.dart';
 import 'dart:io';
 import 'package:Kelivo/core/models/image_edit_document.dart';
 import 'package:Kelivo/features/chat/pages/image_editor_page.dart';
@@ -82,7 +83,7 @@ void main() {
         break;
       }
     }
-    await tester.pumpAndSettle();
+    await drainPendingImages(tester);
   }
 
   testWidgets(
@@ -405,40 +406,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
-
-  testWidgets(
-    'Cancel, Revert and Done fit beside the window controls on a narrow Mac',
-    (tester) async {
-      tester.platformDispatcher.localesTestValue = const [Locale('zh')];
-      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
-      await open(
-        tester,
-        size: const Size(375, 640),
-        images: [
-          EditorImage(
-            id: 1,
-            path: path,
-            document: const ImageEditDocument(quarterTurns: 1),
-          ),
-        ],
-      );
-      for (final label in ['取消', '还原', '完成']) {
-        final text = find.text(label);
-        expect(
-          tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
-          isFalse,
-          reason: label,
-        );
-        expect(text.hitTestable(), findsOneWidget, reason: label);
-      }
-      final cancel = find.ancestor(
-        of: find.text('取消'),
-        matching: find.byType(IosCardPress),
-      );
-      expect(tester.getRect(cancel).left, greaterThanOrEqualTo(84));
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
 
   testWidgets('Done keeps its button state and bounds when Revert appears', (
     tester,

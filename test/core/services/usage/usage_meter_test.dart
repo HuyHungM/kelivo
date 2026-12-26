@@ -85,6 +85,38 @@ void main() {
     expect(events.single.status, UsageStatus.ok);
   });
 
+  test(
+    'OpenCode backoff clears in-flight charge and only the served retry bills',
+    () {
+      const price = UsagePrice.perRequest(micros: 500000, currency: 'USD');
+      const retry = RetryPending(
+        attempt: 1,
+        maxRetries: 7,
+        delay: Duration(milliseconds: 800),
+        errorText: 'OpenCode overloaded',
+      );
+      final cancelled = meter(price: price);
+      cancelled.dispatched();
+      cancelled.add(retry);
+      cancelled.finish(UsageStatus.cancelled);
+      expect(events, isEmpty);
+
+      final served = meter(price: price);
+      served.dispatched();
+      served.add(retry);
+      // The transport's real dispatch callback starts the next request; no
+      // synthetic RetryAttemptStart or Usage chunk is needed.
+      served.dispatched();
+      served.add(const TextDelta(id: 't', text: 'ok'));
+      served.finish(UsageStatus.ok);
+
+      expect(events, hasLength(1));
+      expect(events.single.status, UsageStatus.ok);
+      expect(events.single.costMicros, 500000);
+      expect(events.single.usage.completionTokens, 1);
+    },
+  );
+
   test('one request with trailing usage is recorded once and priced', () {
     final m = meter(
       price: const UsagePrice(
