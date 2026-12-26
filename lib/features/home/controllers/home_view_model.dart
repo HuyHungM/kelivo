@@ -24,6 +24,8 @@ import '../../../core/services/chat/context_compression_service.dart';
 import '../../../core/providers/assistant_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/services/api/chat_api_service.dart';
+import '../../../core/services/api/opencode_free.dart'
+    show openCodeFreeQuotaMessage;
 import '../../../core/services/chat/chat_service.dart';
 import '../../../core/services/logging/flutter_logger.dart';
 import '../../../core/services/model_spec/model_spec_resolver.dart';
@@ -511,13 +513,18 @@ class HomeViewModel extends ChangeNotifier {
 
   final _pendingAutoTitles = <String>{};
 
-  void _onMaybeGenerateTitle(String conversationId, {String? firstUserText}) {
+  void _onMaybeGenerateTitle(
+    String conversationId, {
+    String? firstUserText,
+    String? expectedProviderKey,
+  }) {
     if (!_pendingAutoTitles.add(conversationId)) return;
     _runBackgroundTask(
       BackgroundTaskKind.title,
       _maybeGenerateTitleFor(
         conversationId,
         firstUserText: firstUserText,
+        expectedProviderKey: expectedProviderKey,
       ).whenComplete(() => _pendingAutoTitles.remove(conversationId)),
     );
   }
@@ -1898,6 +1905,7 @@ class HomeViewModel extends ChangeNotifier {
     String conversationId, {
     bool force = false,
     String? firstUserText,
+    String? expectedProviderKey,
   }) async {
     final convo = _chatService.getConversation(conversationId);
     if (convo == null) return;
@@ -1925,6 +1933,8 @@ class HomeViewModel extends ChangeNotifier {
     final provKey = settings.titleModelProvider ?? chatModel.providerKey;
     final mdlId = settings.titleModelId ?? chatModel.modelId;
     if (provKey == null || mdlId == null) return;
+    // A provider change while the reply was streaming cancels the deferred title.
+    if (expectedProviderKey != null && provKey != expectedProviderKey) return;
     final cfg = settings.getProviderConfig(provKey);
     final reasoning = settings.titleGenerationReasoningFor(assistant);
     final locale = Localizations.localeOf(_contextProvider).toLanguageTag();
@@ -1972,7 +1982,10 @@ class HomeViewModel extends ChangeNotifier {
         '[TitleGen] Generation failed: $e',
         tag: 'HomeViewModel',
       );
-      onBackgroundTaskError?.call(BackgroundTaskKind.title, e);
+      onBackgroundTaskError?.call(
+        BackgroundTaskKind.title,
+        openCodeFreeQuotaMessage(cfg, e) ?? e,
+      );
     }
   }
 

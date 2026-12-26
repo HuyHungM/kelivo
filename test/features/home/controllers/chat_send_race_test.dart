@@ -41,6 +41,7 @@ import 'package:sqlite3/sqlite3.dart' as sqlite;
 import '../../../support/business_test_harness.dart';
 import '../../../support/gated_xfile.dart';
 import '../../../support/native_message_input_harness.dart';
+import '../../../support/opencode_native_loopback.dart';
 import 'package:Kelivo/shared/text_input/message_editing_controller.dart';
 import 'package:Kelivo/core/database/chat_database_repository.dart';
 import 'package:Kelivo/core/database/business_preferences.dart';
@@ -249,10 +250,23 @@ class _GatedChatService extends ChatService {
   bool holdBeforeFailedWrite = false;
   final beforeFailedWrite = Completer<String>();
   bool failContextRead = false;
+  int titleSourceReads = 0;
 
   String? holdTimelineFor;
   final timelineRead = Completer<LoadedTimelinePage?>();
   final releaseTimeline = Completer<void>();
+
+  @override
+  Future<String> generateTitleSource(
+    String conversationId, {
+    String? firstUserText,
+  }) {
+    titleSourceReads++;
+    return super.generateTitleSource(
+      conversationId,
+      firstUserText: firstUserText,
+    );
+  }
 
   @override
   Future<LoadedTimelinePage?> loadTimelinePage(
@@ -1086,10 +1100,130 @@ void main() {
     },
   );
 
-  for (final mode in ['first message', 'first reply', 'file only']) {
+  Future<void> rejectFreeUsage(HttpRequest request) async {
+    request.response.statusCode = HttpStatus.tooManyRequests;
+    request.response.headers.contentType = ContentType.json;
+    request.response.write(
+      '{"type":"error","error":{"type":"FreeUsageLimitError",'
+      '"message":"Free usage limit reached."}}',
+    );
+    await request.response.close();
+  }
+
+  testWidgets('a deferred OpenCode Free title cannot switch providers', (
+    tester,
+  ) async {
+    final controller = await pumpHarness(tester);
+    await tester.runAsync(() async {
+      mockOpenCodeNativeLoopback(server.port);
+      await settings.setCurrentModel('OpenCode Free', 'big-pickle');
+      final convo = await service.createConversation(title: 'New Chat');
+      await controller.chatController.setCurrentConversationAndLoad(convo);
+      final finishReply = streamHold = Completer<void>();
+      try {
+        await controller.sendMessage(const ChatInputData(text: 'Private chat'));
+        await waitFor(() => streamRequestCount == 1, 'first chat request');
+        await settings.setTitleModel('SiliconFlow', 'title-model');
+      } finally {
+        finishReply.complete();
+      }
+      await waitFor(() => !controller.isCurrentConversationLoading, 'reply');
+      expect(controller.messages.last.content, 'ok');
+      expect(service.titleSourceReads, 0);
+      expect(titlePrompts, isEmpty);
+      expect(service.getConversation(convo.id)?.title, 'New Chat');
+    });
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final outcome in ['success', 'chat quota', 'title quota']) {
+    testWidgets('OpenCode Free prioritizes the first reply: $outcome', (
+      tester,
+    ) async {
+      final controller = await pumpHarness(tester);
+      await tester.runAsync(() async {
+        mockOpenCodeNativeLoopback(server.port);
+        await settings.setCurrentModel('OpenCode Free', 'big-pickle');
+        if (outcome != 'success') {
+          await settings.setTitleModel('OpenCode Free', 'title-free');
+        }
+        await settings.setTitlePrompt('Title: {content}');
+        final convo = await service.createConversation(title: 'New Chat');
+        await controller.chatController.setCurrentConversationAndLoad(convo);
+        final errors = <String>[];
+        controller.debugViewModel.onError = errors.add;
+        controller.debugViewModel.onBackgroundTaskError = (task, error) =>
+            errors.add('${task.name}: $error');
+        final prompts = <String>[];
+        apiOverride = (request, body) async {
+          final prompt = (body['messages'] as List).last['content'] as String;
+          prompts.add(prompt);
+          final title = prompt.startsWith('Title:');
+          final overlapping =
+              prompts.length > 1 && service.terminalWrites.isEmpty;
+          if (overlapping ||
+              outcome == (title ? 'title quota' : 'chat quota')) {
+            return rejectFreeUsage(request);
+          }
+          final answer = title ? 'Travel plans' : 'ok';
+          request.response.headers.contentType = ContentType(
+            'text',
+            'event-stream',
+          );
+          request.response.write(
+            'data: {"choices":[{"delta":{"content":"$answer"},"finish_reason":"stop"}]}\n\n'
+            'data: [DONE]\n\n',
+          );
+          await request.response.close();
+        };
+        expect(
+          await controller.sendMessage(
+            const ChatInputData(text: 'Plan a trip'),
+          ),
+          ChatInputSubmissionResult.sent,
+        );
+        await waitFor(
+          () =>
+              !controller.isCurrentConversationLoading &&
+              (errors.isNotEmpty ||
+                  service.getConversation(convo.id)?.title == 'Travel plans'),
+          'reply and automatic title',
+        );
+        const quota = 'OpenCode Free (HTTP 429): Free usage limit reached.';
+        expect(errors, [
+          if (outcome == 'chat quota') quota,
+          if (outcome == 'title quota') 'title: $quota',
+        ], reason: 'Request order: $prompts');
+        expect(prompts, [
+          'Plan a trip',
+          if (outcome != 'chat quota') 'Title: User: Plan a trip',
+        ]);
+        expect(controller.messages.first.content, 'Plan a trip');
+        expect(service.titleSourceReads, outcome == 'chat quota' ? 0 : 1);
+        if (outcome == 'chat quota') {
+          expect(service.terminalWrites, [GenerationRunState.failed]);
+          expect(service.getConversation(convo.id)?.title, 'New Chat');
+        } else {
+          expect(controller.messages.last.content, 'ok');
+        }
+      });
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final mode in [
+    'first message',
+    'first reply',
+    'file only',
+    'separate title provider',
+  ]) {
     testWidgets('automatic chat title timing: $mode', (tester) async {
       final controller = await pumpHarness(tester);
       await tester.runAsync(() async {
+        if (mode == 'separate title provider') {
+          mockOpenCodeNativeLoopback(server.port);
+          await settings.setCurrentModel('OpenCode Free', 'big-pickle');
+        }
         await settings.setTitleModel('SiliconFlow', 'title-model');
         await settings.setTitlePrompt('{content}');
         if (mode == 'first reply') await settings.setTitleOnFirstMessage(false);
@@ -1115,7 +1249,7 @@ void main() {
             ChatInputSubmissionResult.sent,
           );
           await waitFor(() => streamRequestCount == 1, 'chat request');
-          if (mode == 'first message') {
+          if (mode == 'first message' || mode == 'separate title provider') {
             await waitFor(
               () => service.getConversation(convo.id)?.title == 'Test title',
               'early title',
@@ -1136,7 +1270,8 @@ void main() {
         );
         expect(titlePrompts, [
           switch (mode) {
-            'first message' => 'User: Discuss the itinerary',
+            'first message' ||
+            'separate title provider' => 'User: Discuss the itinerary',
             'first reply' => 'User: Discuss the itinerary\n\nAssistant: ok',
             _ => 'Assistant: ok',
           },

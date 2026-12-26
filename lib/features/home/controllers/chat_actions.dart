@@ -19,6 +19,7 @@ import '../../chat/utils/image_generation_error.dart';
 import 'dart:math' as math;
 import '../../../core/models/native_compaction.dart';
 import '../../../core/services/api/native_compaction_context.dart';
+import '../../../core/services/api/opencode_free.dart';
 import '../../../core/services/chat/chat_context_reader.dart';
 import '../../../core/models/model_spec.dart';
 import '../../../core/models/compression_config.dart';
@@ -629,7 +630,11 @@ class ChatActions {
   onContextOverflow;
 
   /// Called on the first send or on reply completion, according to title timing.
-  void Function(String conversationId, {String? firstUserText})?
+  void Function(
+    String conversationId, {
+    String? firstUserText,
+    String? expectedProviderKey,
+  })?
   onMaybeGenerateTitle;
 
   /// Called when summary may need to be generated (every N messages).
@@ -1594,18 +1599,26 @@ class ChatActions {
     _sendInFlightClaims.remove(conversation.id);
 
     // Presets can precede the first submitted message in a new chat.
-    final generateTitleNow =
+    final useFirstMessageForTitle =
         conversation.subagent == null &&
         settings.isTitleGenerationEnabled &&
         settings.titleOnFirstMessage &&
         (wasNewEntry || chatService.getMessageCount(conversation.id) == 2) &&
         input.text.trim().isNotEmpty &&
         userMessage.content.trim().isNotEmpty;
-    if (generateTitleNow) {
-      onMaybeGenerateTitle?.call(
-        conversation.id,
-        firstUserText: userMessage.quotedContent((n) => '[$n]'),
-      );
+    var generateTitleOnFinish = conversation.subagent == null;
+    String? deferredTitleText;
+    if (useFirstMessageForTitle) {
+      final text = userMessage.quotedContent((n) => '[$n]');
+      final titleProvider = settings.titleModelProvider ?? providerKey;
+      // Give the chat the first request when both calls share OpenCode Free quota.
+      if (titleProvider == providerKey &&
+          isOpenCodeFreeProvider(settings.getProviderConfig(providerKey))) {
+        deferredTitleText = text;
+      } else {
+        generateTitleOnFinish = false;
+        onMaybeGenerateTitle?.call(conversation.id, firstUserText: text);
+      }
     }
 
     // Pre-create streaming notifier BEFORE adding message to list
@@ -1631,8 +1644,8 @@ class ChatActions {
     unawaited(
       _trackGenerationPreparation(
         () => _runSendGeneration(
-          generateTitleOnFinish:
-              conversation.subagent == null && !generateTitleNow,
+          generateTitleOnFinish: generateTitleOnFinish,
+          deferredTitleText: deferredTitleText,
           input: input,
           conversation: conversation,
           settings: settings,
@@ -1659,6 +1672,7 @@ class ChatActions {
 
   Future<void> _runSendGeneration({
     required bool generateTitleOnFinish,
+    required String? deferredTitleText,
     required ChatInputData input,
     required Conversation conversation,
     required SettingsProvider settings,
@@ -1762,6 +1776,7 @@ class ChatActions {
         scheduledNotify: scheduledNotify,
         scheduledPreview: scheduledPreview,
         generateTitleOnFinish: generateTitleOnFinish,
+        deferredTitleText: deferredTitleText,
         generationRunId: generationRunId,
       );
 
@@ -3837,10 +3852,17 @@ class ChatActions {
 
     final shouldGenerateTitle =
         generateTitle && state.ctx.generateTitleOnFinish && !state.titleQueued;
+    void requestTitle() => onMaybeGenerateTitle?.call(
+      conversationId,
+      firstUserText: state.ctx.deferredTitleText,
+      expectedProviderKey: state.ctx.deferredTitleText == null
+          ? null
+          : state.ctx.providerKey,
+    );
     if (state.finishHandled) {
       if (shouldGenerateTitle) {
         state.titleQueued = true;
-        onMaybeGenerateTitle?.call(conversationId);
+        requestTitle();
       }
       return;
     }
@@ -3947,7 +3969,7 @@ class ChatActions {
         await onAssistantMessageFinished?.call(finalizedMessage);
 
         if (shouldGenerateTitle) {
-          onMaybeGenerateTitle?.call(conversationId);
+          requestTitle();
         }
 
         // Trigger summary generation check (actual logic in HomeViewModel)
@@ -4047,7 +4069,9 @@ class ChatActions {
           )
         : null;
     var errorText = oauthFailure ? '' : e.toString();
-    if (e is ImageContextBudgetException && contextProvider.mounted) {
+    if (openCodeFreeQuotaMessage(state.ctx.config, e) case final quota?) {
+      errorText = quota;
+    } else if (e is ImageContextBudgetException && contextProvider.mounted) {
       errorText = formatImageContextBudgetError(
         e,
         AppLocalizations.of(contextProvider)!,

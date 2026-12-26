@@ -5,6 +5,7 @@ import 'dart:math';
 
 import '../../providers/settings_provider.dart';
 import '../../utils/provider_url.dart';
+import '../network/provider_http_exception.dart';
 import 'request_image_context.dart';
 
 const _openCodeFingerprintDefinitions = <String, Map<String, dynamic>>{
@@ -424,6 +425,27 @@ Future<({List<int> bytes, OpenCodeFreeBody policy})> encodeOpenCodeFreeBody(
 
 bool isOpenCodeFreeProvider(ProviderConfig config) =>
     config.id.toLowerCase() == 'opencode free';
+
+String? openCodeFreeQuotaMessage(ProviderConfig config, Object error) {
+  if (error is! ProviderHttpException ||
+      error.statusCode != HttpStatus.tooManyRequests ||
+      error.message.length > 64 * 1024 ||
+      !isOpenCodeFreeProvider(config)) {
+    return null;
+  }
+  final body = error.responseBody;
+  if (body == null) return null;
+  try {
+    if (jsonDecode(body) case {
+      'error': {'type': 'FreeUsageLimitError', 'message': String message},
+    } when message.trim().isNotEmpty) {
+      return 'OpenCode Free (HTTP 429): ${message.trim()}';
+    }
+  } on FormatException {
+    return null;
+  }
+  return null;
+}
 
 bool isOpenCodeFreeModelId(String id) =>
     id == 'big-pickle' ||

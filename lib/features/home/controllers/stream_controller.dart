@@ -1724,6 +1724,7 @@ class GenerationContext {
     required this.streamOutput,
     this.ocrActive = false,
     this.generateTitleOnFinish = true,
+    this.deferredTitleText,
     this.generationRunId,
     this.isContinuation = false,
     this.scheduled = false,
@@ -1753,6 +1754,7 @@ class GenerationContext {
   final bool streamOutput;
   final bool ocrActive;
   final bool generateTitleOnFinish;
+  final String? deferredTitleText;
   final String? generationRunId;
 
   /// This request resumes an existing message after a recovered tool answer.

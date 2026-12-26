@@ -7,11 +7,13 @@ import 'package:http/http.dart' as http;
 
 /// Keep the provider's retry verdict when converting an HTTP error response.
 class ProviderHttpException extends HttpException {
+  static String _prefix(int statusCode) => 'HTTP $statusCode: ';
+
   ProviderHttpException(http.BaseResponse response, String body)
     : statusCode = response.statusCode,
       headers = Map.unmodifiable(response.headers),
       bodyReadError = null,
-      super('HTTP ${response.statusCode}: $body');
+      super('${_prefix(response.statusCode)}$body');
 
   ProviderHttpException.bodyReadFailure(
     this.statusCode,
@@ -19,10 +21,14 @@ class ProviderHttpException extends HttpException {
     Object error,
   ) : headers = Map.unmodifiable(headers),
       bodyReadError = error,
-      super('HTTP $statusCode: $error');
+      super('${_prefix(statusCode)}$error');
 
   final int statusCode;
   final Map<String, String> headers;
+
+  String? get responseBody => bodyReadError == null
+      ? message.substring(_prefix(statusCode).length)
+      : null;
 
   /// Preserve network retry/cancellation policy when the error body itself
   /// failed, while retaining the HTTP response's explicit no-retry verdict.

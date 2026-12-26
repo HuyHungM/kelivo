@@ -11,6 +11,7 @@ import 'package:Kelivo/core/services/api/request_timeout.dart';
 import 'package:Kelivo/core/services/network/dio_http_client.dart';
 import 'package:Kelivo/core/services/network/opencode_free_client.dart';
 import 'package:Kelivo/core/services/network/provider_http_client.dart';
+import 'package:Kelivo/core/services/network/provider_http_exception.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -163,6 +164,35 @@ class _LocalClient implements HttpClient {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('only structured OpenCode Free quota failures get the quota label', () {
+    final free = ProviderConfig.defaultsFor('OpenCode Free');
+    const body =
+        '{"error":{"type":"FreeUsageLimitError","message":"Limit reached"}}';
+    final error = ProviderHttpException(_response(429, body), body);
+    expect(
+      openCodeFreeQuotaMessage(free, error),
+      'OpenCode Free (HTTP 429): Limit reached',
+    );
+    expect(
+      openCodeFreeQuotaMessage(
+        ProviderConfig.defaultsFor('OpenCode Zen'),
+        error,
+      ),
+      isNull,
+    );
+    for (final other in [
+      ProviderHttpException(_response(403, body), body),
+      ProviderHttpException(_response(429, ''), '{"error":'),
+      ProviderHttpException(
+        _response(429, ''),
+        '{"error":{"type":"overloaded","message":"busy"}}',
+      ),
+      ProviderHttpException.bodyReadFailure(429, const {}, body),
+    ]) {
+      expect(openCodeFreeQuotaMessage(free, other), isNull);
+    }
+  });
 
   test(
     'success after overload replays identical bytes, headers, and session',
