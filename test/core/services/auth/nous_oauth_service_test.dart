@@ -24,9 +24,10 @@ const _default = 'https://inference-api.nousresearch.com/v1';
 const _welcome = 'https://welcome-api.nousresearch.com/v1';
 const _tokenUrl = 'https://portal.nousresearch.com/api/oauth/token';
 const _chat = '/chat/completions';
+const _free = {'prompt': '0', 'completion': '0'};
 const _catalog = {
   'data': [
-    {'id': 'hermes'},
+    {'id': 'hermes', 'pricing': _free},
   ],
 };
 const _rotated = {
@@ -174,6 +175,104 @@ void main() {
     );
     expect(restored.expiresAt.isUtc, isTrue);
   }
+
+  test('Nous discovery, sync and metadata use the same free models', () async {
+    final original = await account();
+    const paid = {'prompt': '0.0001', 'completion': '0.0002'};
+    var rows = [
+      {'id': 'paid', 'pricing': paid, 'context_length': 4096},
+      {'id': 'free', 'pricing': _free, 'context_length': 8192},
+    ];
+    final service = serviceWith((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.toString(), '$_default/models');
+      expect(request.headers['authorization'], 'Bearer old-access');
+      return _json({'data': rows});
+    });
+
+    expect((await service.models(original)).map((m) => m.id), ['free']);
+    await service.syncModels(nousProviderId);
+    final cache = ModelListMetadataCache.instance;
+    expect(saved().models, ['free']);
+    expect(saved().modelOverrides, isNot(contains('paid')));
+    expect(cache.lookup(current(), 'paid'), isNull);
+    expect(cache.lookup(current(), 'free')?.contextWindow, 8192);
+
+    rows = [
+      {'id': 'free', 'pricing': paid},
+    ];
+    await service.syncModels(nousProviderId);
+    expect(saved().models, isEmpty);
+    expect(cache.lookup(current(), 'free'), isNull);
+  });
+
+  test(
+    'startup replaces an old Nous list once and hides it while offline',
+    () async {
+      final old = (await account()).copyWith(
+        models: ['paid', 'hermes'],
+        oauthModelsSyncedAt: DateTime.utc(2026),
+        disabledModels: {'hermes'},
+        modelOverrides: {
+          'hermes': {'name': 'My Hermes'},
+        },
+      );
+      await settings.setProviderConfig(old.id, old);
+      await settings.setProviderConfig(
+        'disabled',
+        old.copyWith(id: 'disabled', enabled: false),
+      );
+      var calls = 0;
+      final service = serviceWith((request) async {
+        expect(request.url.toString(), '$_default/models');
+        if (++calls == 1) return _json({'error': 'unavailable'}, 503);
+        return _json(_catalog);
+      });
+      await service.syncOutdatedModels(settings);
+      expect(calls, 1);
+      expect(current().models, isEmpty);
+      expect(saved().toJson(), old.toJson());
+
+      await service.syncOutdatedModels(settings);
+      expect(saved().models, ['hermes']);
+      expect(saved().enabledModels, isEmpty);
+      expect(saved().modelOverrides['hermes']['name'], 'My Hermes');
+      await service.syncOutdatedModels(settings);
+      expect(calls, 2);
+    },
+  );
+
+  test('a changed Nous inference endpoint requires its own catalog', () async {
+    await account();
+    final service = serviceWith((request) async {
+      if (request.url.toString() == _tokenUrl) return _json(_rotated);
+      if (request.url.toString() == '$_welcome/models') {
+        return _json({
+          'data': [
+            {'id': 'nous/welcome', 'pricing': _free},
+          ],
+        });
+      }
+      return _json(_catalog);
+    });
+    await service.syncModels(nousProviderId);
+    expect(current().models, ['hermes']);
+    await service.resolve(current(), force: true);
+    expect(current().models, isEmpty);
+    expect(current().oauthModelsSyncedAt, isNull);
+    await service.syncModels(nousProviderId);
+    expect(current().models, ['nous/welcome']);
+  });
+
+  test('a signed-out Nous account cannot offer its previous models', () async {
+    await account();
+    final service = serviceWith((_) async => _json(_catalog));
+    await service.syncModels(nousProviderId);
+    expect(current().models, ['hermes']);
+    await service.logout(nousProviderId);
+    expect(current().models, isEmpty);
+    expect(saved().toJson()['models'], ['hermes']);
+  });
 
   test('Nous rollback during a refresh preserves a terminal refusal', () async {
     final original = await account(expired: true);
@@ -498,7 +597,7 @@ void main() {
           2 => _json({..._rotated, 'inference_base_url': to}),
           _ => _json({
             'data': [
-              {'id': 'hermes', 'context_window': 8192},
+              {'id': 'hermes', 'context_window': 8192, 'pricing': _free},
             ],
           }),
         };
@@ -562,7 +661,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         final newCatalog = _json({
           'data': [
-            {'id': 'current', 'context_window': 8192},
+            {'id': 'current', 'context_window': 8192, 'pricing': _free},
           ],
         });
         if (newestFirst) {
@@ -572,7 +671,7 @@ void main() {
         old.complete(
           _json({
             'data': [
-              {'id': 'stale', 'context_window': 4096},
+              {'id': 'stale', 'context_window': 4096, 'pricing': _free},
             ],
           }),
         );
@@ -627,7 +726,7 @@ void main() {
       response.complete(
         _json({
           'data': [
-            {'id': 'stale-replay', 'context_window': 12345},
+            {'id': 'stale-replay', 'context_window': 12345, 'pricing': _free},
           ],
         }),
       );
@@ -686,7 +785,7 @@ void main() {
         }
         return _json({
           'data': [
-            {'id': 'other'},
+            {'id': 'other', 'pricing': _free},
           ],
         });
       });

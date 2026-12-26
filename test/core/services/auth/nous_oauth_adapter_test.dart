@@ -347,12 +347,94 @@ void main() {
   );
 
   test(
+    'Nous only lists free chat models in the authenticated catalog',
+    () async {
+      const free = {'prompt': '0', 'completion': '0.000000'};
+      const welcome = {'id': 'nous/welcome', 'pricing': free};
+      const promo = {
+        'id': 'vendor/promo:free',
+        'pricing': {
+          'prompt': 0,
+          'completion': 0.0,
+          'input_cache_read': '0',
+          'original': {'prompt': '0.01', 'completion': '0.02'},
+        },
+        'architecture': {
+          'output_modalities': ['text'],
+        },
+        'endpoints': ['/api/v1/chat/completions'],
+        'context_length': 8192,
+      };
+      final rows = await NousOAuthAdapter().models(
+        _reply(
+          _json({
+            'data': [
+              welcome,
+              {
+                'id': 'vendor/promo',
+                'pricing': {'prompt': '0.01', 'completion': '0.02'},
+              },
+              {
+                'id': 'misleading:free',
+                'pricing': {...free, 'prompt': '1e-8'},
+              },
+              {
+                'id': 'output-billed',
+                'pricing': {...free, 'completion': 0.001},
+              },
+              {
+                'id': 'per-request',
+                'pricing': {...free, 'request': '0.01'},
+              },
+              {
+                'id': 'subscription',
+                'pricing': free,
+                'billing_mode': 'subscription',
+              },
+              {'id': 'no-price:free'},
+              {
+                'id': 'partial',
+                'pricing': {'prompt': 0},
+              },
+              {
+                'id': 'unknown',
+                'pricing': {...free, 'completion': 'n/a'},
+              },
+              {'id': 'unavailable', 'available': false, 'pricing': free},
+              {
+                'id': 'batch',
+                'pricing': free,
+                'endpoints': ['/api/v1/batches'],
+              },
+              {
+                'id': 'audio',
+                'pricing': free,
+                'architecture': {
+                  'output_modalities': ['audio'],
+                },
+              },
+              promo,
+            ],
+          }),
+        ),
+        _stored,
+      );
+      expect(rows.map((row) => row['id']), [welcome['id'], promo['id']]);
+      expect(rows.last, promo);
+    },
+  );
+
+  test(
     'model discovery validates the supplied URL before sending a bearer',
     () async {
       final adapter = NousOAuthAdapter();
       final requests = <http.Request>[];
       const rows = [
-        {'id': 'model', 'context_window': 1234},
+        {
+          'id': 'model',
+          'context_window': 1234,
+          'pricing': {'prompt': '0', 'completion': '0'},
+        },
       ];
       final wire = OAuthWire(
         MockClient((request) async {

@@ -7756,7 +7756,14 @@ class ProviderConfig {
   final String? projectId; // google vertex ai only
   // Google Vertex AI via service account JSON (paste or import)
   final String? serviceAccountJson; // google vertex ai only
-  final List<String> models;
+  // Keep saved preferences across logout and failed refreshes. Only publish a
+  // free catalog for the connected Nous account.
+  final List<String> _models;
+  bool get needsNousModelSync =>
+      oauthProvider == OAuthProvider.nous &&
+      (oauthCredentials?.requiresLogin != false ||
+          oauthModelsClientVersion != nousFreeCatalogVersion);
+  List<String> get models => needsNousModelSync ? const [] : _models;
   // Keep user choices separate from the catalog refreshed by OAuth discovery.
   // Retain disabled IDs even if a model temporarily disappears from that catalog.
   final Set<String> disabledModels;
@@ -7912,7 +7919,7 @@ class ProviderConfig {
     this.location,
     this.projectId,
     this.serviceAccountJson,
-    this.models = const [],
+    this._models = const [],
     this.disabledModels = const {},
     this.modelOverrides = const {},
     this.defaultContextWindow,
@@ -8043,7 +8050,7 @@ class ProviderConfig {
     location: location ?? this.location,
     projectId: projectId ?? this.projectId,
     serviceAccountJson: serviceAccountJson ?? this.serviceAccountJson,
-    models: models ?? this.models,
+    models: models ?? _models,
     disabledModels: disabledModels ?? this.disabledModels,
     modelOverrides: modelOverrides ?? this.modelOverrides,
     defaultContextWindow: identical(defaultContextWindow, _sentinel)
@@ -8118,7 +8125,7 @@ class ProviderConfig {
     'location': location,
     'projectId': projectId,
     'serviceAccountJson': serviceAccountJson,
-    'models': models,
+    'models': _models,
     'disabledModels': disabledModels.toList(),
     'modelOverrides': modelOverrides,
     if (!requestBudget.isEmpty) 'requestBudget': requestBudget.toJson(),

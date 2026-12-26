@@ -286,6 +286,50 @@ void main() {
   );
 
   test(
+    'Nous rejects stale utility choices and paid model overrides before dispatch',
+    () async {
+      final harness = await createBusinessTestHarness(
+        initial: {'request_log_enabled_v1': false},
+      );
+      final settings = SettingsProvider(harness.preferences);
+      addTearDown(settings.dispose);
+      await settings.loaded;
+      final config = ProviderConfig.defaultsFor(nousProviderId).copyWith(
+        enabled: true,
+        oauthCredentials: grok.oauthCredentials,
+        models: ['nous/welcome', 'alias'],
+        oauthModelsClientVersion: nousFreeCatalogVersion,
+        modelOverrides: {
+          'alias': {'apiModelId': 'paid'},
+        },
+      );
+      await settings.setProviderConfig(config.id, config);
+      final sent = await _captureRequests(() async {
+        for (final model in ['paid', 'alias', 'nous/welcome']) {
+          await expectLater(
+            ChatApiService.generateText(
+              config: config,
+              modelId: model,
+              prompt: 'title',
+              extraBody: model == 'nous/welcome' ? {'model': 'paid'} : null,
+            ),
+            rejected,
+          );
+        }
+        expect(
+          await ChatApiService.generateText(
+            config: config,
+            modelId: 'nous/welcome',
+            prompt: 'title',
+          ),
+          'ok',
+        );
+      });
+      expect(jsonDecode(sent.single.body)['model'], 'nous/welcome');
+    },
+  );
+
+  test(
     'Nous and Free auth conflicts cannot use a copied account or an API key',
     () async {
       final harness = await createBusinessTestHarness(

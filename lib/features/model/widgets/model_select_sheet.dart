@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/models/media_creation.dart';
 import '../../../core/models/model_spec.dart';
+import '../../../core/models/provider_oauth.dart';
 import '../../../core/providers/assistant_provider.dart';
 import '../../../core/providers/model_provider.dart';
 import '../../../core/providers/settings_provider.dart';

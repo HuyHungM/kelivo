@@ -1,5 +1,6 @@
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/models/assistant.dart';
+import '../../../core/models/provider_oauth.dart';
 import '../../../core/services/model_spec/model_spec_resolver.dart';
 import '../../../core/models/conversation.dart';
 
@@ -59,6 +60,11 @@ class ModelDisplayInfo {
   ]) {
     if (providerKey == null || modelId == null) continue;
     final provider = settings.getProviderConfig(providerKey);
+    // Never silently reroute a saved Nous selection to another account.
+    if (provider.oauthProvider == OAuthProvider.nous &&
+        !provider.isModelEnabled(modelId)) {
+      return (providerKey: null, modelId: null);
+    }
     if (ModelSpecResolver.instance.spec(provider, modelId).type.isMedia) {
       continue;
     }

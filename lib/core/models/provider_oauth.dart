@@ -7,6 +7,7 @@ bool isOpenCodeZenId(String? id) =>
     id?.toLowerCase() == openCodeZenProviderId.toLowerCase();
 
 const nousProviderId = 'Nous Research';
+const nousFreeCatalogVersion = 'nous-free-v1';
 
 bool providerAuthConflict(String? id, String? oauth, {String? storageKey}) {
   // Account lookups use exact map keys, even for case-insensitive built-ins.

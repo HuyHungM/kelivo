@@ -1109,7 +1109,33 @@ class NousOAuthAdapter extends ProviderOAuthAdapter {
         )) {
       throw const ProviderOAuthException(ProviderOAuthFailure.invalidResponse);
     }
-    return rows.cast<Map<String, dynamic>>();
+    return rows.cast<Map<String, dynamic>>().where(_isFreeChatModel).toList();
+  }
+
+  static bool _isFreeChatModel(Map<String, dynamic> row) {
+    if (row['available'] == false || row['billing_mode'] == 'subscription') {
+      return false;
+    }
+    // Welcome omits endpoints. The main catalog also lists batch-only models.
+    final endpoints = row['endpoints'];
+    if (endpoints != null &&
+        (endpoints is! List ||
+            !endpoints.any(
+              (path) => path is String && path.endsWith('/chat/completions'),
+            ))) {
+      return false;
+    }
+    final outputs = oauthMap(row['architecture'])['output_modalities'];
+    if (outputs != null && (outputs is! List || !outputs.contains('text'))) {
+      return false;
+    }
+    // Require explicit zero rates, including surcharges. `original` is the pre-sale price.
+    final pricing = oauthMap(row['pricing']);
+    return pricing.containsKey('prompt') &&
+        pricing.containsKey('completion') &&
+        pricing.entries.every(
+          (rate) => rate.key == 'original' || oauthNumber(rate.value) == 0,
+        );
   }
 
   @override

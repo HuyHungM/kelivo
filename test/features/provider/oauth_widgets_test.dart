@@ -941,7 +941,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.currentModelKey, isNull);
       expect(settings.getProviderConfig(id).enabled, isFalse);
-      expect(settings.getProviderConfig(id).models, ['hermes']);
+      expect(settings.getProviderConfig(id).models, isEmpty);
+      expect(settings.getProviderConfig(id).toJson()['models'], ['hermes']);
       expect(settings.getProviderConfig(account.id).toJson(), account.toJson());
       expect(tester.widget<IosSwitch>(toggle).value, isFalse);
       expect(tester.widget<IosSwitch>(toggle).onChanged, isNull);

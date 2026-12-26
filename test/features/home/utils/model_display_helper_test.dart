@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:Kelivo/core/models/assistant.dart';
 import 'package:Kelivo/core/models/conversation.dart';
+import 'package:Kelivo/core/models/provider_oauth.dart';
 import 'package:Kelivo/core/providers/settings_provider.dart';
 import 'package:Kelivo/features/home/utils/model_display_helper.dart';
 
@@ -61,6 +62,37 @@ void main() {
     expect(resolved.providerKey, 'AssistantProvider');
     expect(resolved.modelId, 'assistant-model');
   });
+
+  test(
+    'a removed Nous model cannot send through a saved pin or a different provider',
+    () async {
+      const id = 'Nous Research';
+      await settings.setProviderConfig(
+        id,
+        settings
+            .getProviderConfig(id)
+            .copyWith(
+              enabled: true,
+              models: ['free'],
+              oauthModelsClientVersion: nousFreeCatalogVersion,
+              oauthCredentials: ProviderOAuthCredentials(
+                accessToken: 'test-access',
+                refreshToken: 'test-refresh',
+                expiresAt: DateTime.utc(2100),
+                sessionId: 'test-session',
+              ),
+            ),
+      );
+      final resolved = resolveChatModel(
+        settings,
+        assistant: assistantWithModel(providerKey: id, modelId: 'paid'),
+      );
+      expect(resolved.providerKey, isNull);
+      expect(resolved.modelId, isNull);
+      await settings.setCurrentModel(id, 'free');
+      expect(resolveChatModel(settings).modelId, 'free');
+    },
+  );
 
   test('the conversation outranks the assistant when enabled', () async {
     await settings.setPerChatModelEnabled(true);

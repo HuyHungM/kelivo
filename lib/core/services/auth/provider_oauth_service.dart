@@ -447,9 +447,19 @@ class ProviderOAuthService extends ChangeNotifier {
         );
       }
       // Keep edits made while the refresh was in flight.
-      final next = _requireCurrentSession(original).copyWith(
+      final current = _requireCurrentSession(original);
+      final changedCatalog =
+          adapter is NousOAuthAdapter &&
+          adapter.inferenceBaseUrl != _nousEndpoint(current);
+      final next = current.copyWith(
         baseUrl: adapter is NousOAuthAdapter ? adapter.inferenceBaseUrl : null,
         oauthCredentials: refreshed,
+        oauthModelsSyncedAt: changedCatalog
+            ? null
+            : current.oauthModelsSyncedAt,
+        oauthModelsClientVersion: changedCatalog
+            ? null
+            : current.oauthModelsClientVersion,
       );
       _claudeRenewals.remove(_sessionKey(original));
       await settings.setProviderConfig(next.id, next);
@@ -715,15 +725,28 @@ class ProviderOAuthService extends ChangeNotifier {
     return _OAuthModelSpec(row: row, base: spec);
   }
 
-  /// Like OMP's versioned Codex cache, refresh each account after a client
-  /// version change. Keep its saved models usable if discovery is unavailable.
+  /// Refresh catalogs after a Codex client change or a Nous filtering change.
   Future<void> syncOutdatedModels(SettingsProvider settings) async {
     await settings.loaded;
-    if (!identical(settings, _settings) ||
-        !settings.providerConfigs.values.any(_canSyncCodexModels)) {
-      return;
-    }
+    if (!identical(settings, _settings)) return;
+    final accounts = settings.providerConfigs.values;
+    final codex = accounts.any(_canSyncCodexModels);
+    final nous = accounts.where(
+      (config) =>
+          config.needsNousModelSync &&
+          config.enabled &&
+          !config.hasAuthConflict &&
+          config.oauthCredentials?.requiresLogin == false,
+    );
+    if (!codex && nous.isEmpty) return;
     settings.applyGlobalProxyOverridesIfNeeded();
+    await Future.wait([
+      for (final config in nous) _trySyncAccountModels(settings, config),
+      if (codex) _syncCodexOnStartup(settings),
+    ]);
+  }
+
+  Future<void> _syncCodexOnStartup(SettingsProvider settings) async {
     await _currentCodexVersion();
     if (!identical(settings, _settings)) return;
     await Future.wait([
@@ -765,11 +788,18 @@ class ProviderOAuthService extends ChangeNotifier {
           _hasCurrentCodexModels(config, _effectiveCodexVersion.version)) {
         continue;
       }
-      try {
-        await _syncAccountModels(settings, config);
-      } catch (_) {
-        // Leave the version unchanged so the next launch or manual sync retries.
-      }
+      await _trySyncAccountModels(settings, config);
+    }
+  }
+
+  Future<void> _trySyncAccountModels(
+    SettingsProvider settings,
+    ProviderConfig config,
+  ) async {
+    try {
+      await _syncAccountModels(settings, config);
+    } catch (_) {
+      // Leave the version unchanged so the next launch or manual sync retries.
     }
   }
 
@@ -970,7 +1000,9 @@ class ProviderOAuthService extends ChangeNotifier {
         models: list.map((e) => e.id).toList(),
         modelOverrides: overrides,
         oauthModelsSyncedAt: DateTime.now(),
-        oauthModelsClientVersion: codexVersion?.version,
+        oauthModelsClientVersion: provider == OAuthProvider.nous
+            ? nousFreeCatalogVersion
+            : codexVersion?.version,
       ),
     );
   }

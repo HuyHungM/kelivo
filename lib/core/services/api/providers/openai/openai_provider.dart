@@ -15,6 +15,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../../../../models/model_spec.dart';
+import '../../../../models/provider_oauth.dart';
 import '../../../../models/token_usage.dart';
 import '../../../../utils/token_estimator.dart';
 import '../../../../providers/model_provider.dart';
@@ -301,6 +302,17 @@ Stream<StreamChunk> sendOpenAIStream(
   // Custom body keys go last so they win over the reasoning dialect.
   validateNativeCompactionOverrides(body, extraBodyCfg);
   CustomRequestMerger.applyBody(body, extraBodyCfg);
+  // Saved utility models and custom request bodies can bypass the model picker.
+  if (config.oauthProvider == OAuthProvider.nous) {
+    final target = body['model'];
+    if (target is! String || !config.isModelEnabled(target)) {
+      throw ProviderOAuthException(
+        ProviderOAuthFailure.requestRejected,
+        providerId: config.id,
+        code: 'model_unavailable',
+      );
+    }
+  }
   media?.restoreVideoTool(body);
   applyServiceTier(body, config, serviceTier);
   if (promptCacheKey != null) {

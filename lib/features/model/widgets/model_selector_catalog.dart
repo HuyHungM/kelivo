@@ -114,7 +114,10 @@ List<_PickerModel> _pickerModels(
     final enabled = cfg.enabledModels.toSet();
     if (enabled.isEmpty) continue;
     final providerModels = <_PickerModel>[];
-    for (final id in {...enabled, ...?pinnedIds[key]}) {
+    for (final id in {
+      ...enabled,
+      if (cfg.oauthProvider != OAuthProvider.nous) ...?pinnedIds[key],
+    }) {
       if (cfg.disabledModels.contains(id)) continue;
       final spec = ModelSpecResolver.instance.spec(cfg, id);
       if (slot == null) {

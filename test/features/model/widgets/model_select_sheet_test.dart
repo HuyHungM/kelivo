@@ -1908,6 +1908,37 @@ void main() {
     }),
   );
 
+  final connectedNous = ProviderConfig.defaultsFor(nousProviderId).copyWith(
+    enabled: true,
+    oauthModelsClientVersion: nousFreeCatalogVersion,
+    oauthCredentials: ProviderOAuthCredentials(
+      accessToken: 'test-access',
+      refreshToken: 'test-refresh',
+      expiresAt: DateTime.utc(2100),
+      sessionId: 'test-session',
+    ),
+  );
+
+  testWidgets(
+    'Nous favorites cannot restore a model missing from the account catalog',
+    (tester) async {
+      final settings = await _settingsForRail(1);
+      addTearDown(settings.dispose);
+      const id = 'oauth_nous_second';
+      await settings.setProviderConfig(
+        id,
+        connectedNous.copyWith(id: id, models: ['still-free']),
+      );
+      await settings.togglePinModel(id, 'now-paid');
+      await settings.togglePinModel(id, 'still-free');
+      await _pumpModelSelector(tester, settings: settings);
+      await tester.pumpAndSettle();
+      expect(find.text('still-free'), findsWidgets);
+      expect(find.text('now-paid'), findsNothing);
+      expect(settings.isModelPinned(id, 'now-paid'), isTrue);
+    },
+  );
+
   testWidgets('long-pressing Nous opens only the mobile OAuth editor', (
     tester,
   ) async {
@@ -1918,9 +1949,7 @@ void main() {
     const id = 'Nous Research';
     await settings.setProviderConfig(
       id,
-      settings
-          .getProviderConfig(id)
-          .copyWith(enabled: true, models: ['hermes']),
+      connectedNous.copyWith(models: ['hermes']),
     );
     await settings.setProvidersOrder([id, ...settings.providersOrder]);
     await settings.setCurrentModel(id, 'hermes');
@@ -1933,6 +1962,11 @@ void main() {
     final page = find.byType(OAuthProviderDetailPage);
     expect(tester.widget<OAuthProviderDetailPage>(page).providerId, id);
     expect(find.byType(ProviderDetailPage), findsNothing);
+    await settings.setProviderConfig(
+      id,
+      connectedNous.copyWith(oauthCredentials: null),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Log in again'), findsOneWidget);
     Navigator.of(tester.element(page)).pop();
     await tester.pumpAndSettle();
